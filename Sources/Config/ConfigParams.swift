@@ -139,6 +139,8 @@ enum ConfigParams {
         t["volumetric"] = flag("volumetric") { c, v in c.volumetric = v }
         t["glyphFlip"] = flag("glyphFlip") { c, v in c.glyphFlip = v }
         t["skipIntro"] = flag("skipIntro") { c, v in c.skipIntro = v }
+        // Not in the original's parameter table; see MatrixConfig.
+        t["skipBlankGlyphs"] = flag("skipBlankGlyphs") { c, v in c.skipBlankGlyphs = v }
         t["isometric"] = flag("isometric") { c, v in c.isometric = v }
         t["loops"] = flag("loops") { c, v in c.loops = v }
 

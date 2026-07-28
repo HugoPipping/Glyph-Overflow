@@ -181,6 +181,7 @@ final class RainRenderer {
     private let baseTexture: MTLTexture
     private let glintTexture: MTLTexture
     private let paletteTexture: MTLTexture
+    private let glyphIndexTexture: MTLTexture
     private let stripeTexture: MTLTexture
     private let backgroundTexture: MTLTexture
     private let blackTexture: MTLTexture
@@ -274,6 +275,16 @@ final class RainRenderer {
             RainRenderer.fail("could not build palette texture"); return nil
         }
         paletteTexture = palette
+
+        // Table of atlas cells the symbol pass may pick from. With
+        // skipBlankGlyphs off this is the identity, matching the original.
+        let font = Fonts.all[config.font]
+        let usable = font?.usableGlyphIndices(skippingBlanks: config.skipBlankGlyphs)
+            ?? Array(0..<config.glyphSequenceLength)
+        guard let indexTable = TextureLoader.makeGlyphIndexTexture(usable, device: device) else {
+            RainRenderer.fail("could not build the glyph index table"); return nil
+        }
+        glyphIndexTexture = indexTable
 
         endEffect = EndEffect(configEffect: config.effect)
         stripeTexture = TextureLoader.make1DTexture(
@@ -632,7 +643,7 @@ final class RainRenderer {
                        inputs: [raindropState[back], introState[front]],
                        commandBuffer: commandBuffer)
         runComputePass(symbolPipeline, target: symbolState[front],
-                       inputs: [symbolState[back], raindropState[front]],
+                       inputs: [symbolState[back], raindropState[front], glyphIndexTexture],
                        commandBuffer: commandBuffer)
         runComputePass(effectPipeline, target: effectState[front],
                        inputs: [effectState[back]], commandBuffer: commandBuffer)

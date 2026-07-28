@@ -230,10 +230,22 @@ fragment float4 raindropFragment(ComputeVaryings in [[stage_in]],
 // MARK: - Symbol pass
 // R: glyph index   G: age
 
+// Glyph index table. Entry i holds the atlas cell to draw for the i-th usable
+// glyph, and the table's width is how many usable glyphs there are. That lets
+// blank cells be excluded on the CPU without the shader knowing which ones —
+// and with the identity table it reproduces the original's plain
+// floor(sequenceLength * random) exactly.
+static inline float pickGlyph(float r, texture2d<float> table) {
+    uint n = max(table.get_width(), 1u);
+    uint i = min(uint(r * float(n)), n - 1);
+    return round(table.read(uint2(i, 0)).r * 255.0);
+}
+
 fragment float4 symbolFragment(ComputeVaryings in [[stage_in]],
                                constant RainUniforms &u [[buffer(0)]],
                                texture2d<float> previousState [[texture(0)]],
-                               texture2d<float> raindropState [[texture(1)]]) {
+                               texture2d<float> raindropState [[texture(1)]],
+                               texture2d<float> glyphIndices [[texture(2)]]) {
     GridCoords g = gridCoords(in.position, u);
     float simTime = u.time * u.animationSpeed;
     bool isFirstFrame = u.tick <= 1.0;
@@ -250,7 +262,7 @@ fragment float4 symbolFragment(ComputeVaryings in [[stage_in]],
     }
     if (resetGlyph) {
         previousAge = randomFloat(g.screenPos + 0.5);
-        previousSymbol = floor(u.glyphSequenceLength * randomFloat(g.screenPos));
+        previousSymbol = pickGlyph(randomFloat(g.screenPos), glyphIndices);
     }
 
     float cycleSpeed = u.animationSpeed * u.cycleSpeed;
@@ -260,7 +272,7 @@ fragment float4 symbolFragment(ComputeVaryings in [[stage_in]],
     if (fmod(u.tick, u.cycleFrameSkip) == 0.0) {
         age += cycleSpeed * u.cycleFrameSkip;
         if (age >= 1.0) {
-            symbol = floor(u.glyphSequenceLength * randomFloat(g.screenPos + simTime));
+            symbol = pickGlyph(randomFloat(g.screenPos + simTime), glyphIndices);
             age = fract(age);
         }
     }

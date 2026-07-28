@@ -134,6 +134,19 @@ Two adaptations for running offline as a screensaver:
   camera permission, so `mirror` is fed the same still image as `image`. The
   `camera=true` parameter parses but has no effect.
 
+### Blank glyphs
+
+Two of the fonts — `matrixcode` and `megacity` — contain a blank cell inside
+their used range (index 4, a space in the source artwork). The original picks
+it like any other glyph, so its rain shows an occasional hole.
+
+This build skips those cells by default, which is a **deliberate difference
+from the original**. `skipBlankGlyphs=false`, or the checkbox in the settings
+panel, restores the original's behaviour.
+
+`make test-atlas` re-derives each font's blank cells from the artwork and fails
+if they stop matching what the renderer is told to skip.
+
 The `holoplay` version is also out of scope — it needs a Looking Glass display.
 
 Everything else in the original's parameter list works, including the intro

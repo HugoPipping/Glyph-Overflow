@@ -41,7 +41,15 @@
       "Bash(MATRIX_METALLIB=__TRACKED_VAR__/build/default.metallib MATRIX_RESOURCES=__TRACKED_VAR__/Resources ./build/preview --capture __TRACKED_VAR__/unknown.png --config 'version=classic&bogusParam=7&anotherBogus=x' --time 4 --warmup 100 --size 300x200)",
       "Bash(make test-settings *)",
       "Bash(cp Sources/MatrixRainView.swift /tmp/mrv.good)",
-      "Bash(python3 -c ' *)"
+      "Bash(python3 -c ' *)",
+      "Bash(swiftc -O -framework AppKit -target arm64-apple-macos14.0 Tests/AtlasAudit/main.swift -o build/test-atlas)",
+      "Bash(MATRIX_RESOURCES=__TRACKED_VAR__/Resources ./build/test-atlas)",
+      "Bash(MATRIX_METALLIB=__TRACKED_VAR__/build/default.metallib MATRIX_RESOURCES=__TRACKED_VAR__/Resources ./build/preview --capture __TRACKED_VAR__/atlas_full.png --atlas --size 512x512)",
+      "Bash(sips -c 64 512 --cropOffset 0 0 __TRACKED_VAR__/atlas_full.png --out __TRACKED_VAR__/atlas_row0.png)",
+      "Bash(sips -z 128 1024 __TRACKED_VAR__/atlas_row0.png --out __TRACKED_VAR__/atlas_row0_big.png)",
+      "Bash(sed -i '' 's/^test: test-config test-settings$/test: test-config test-settings test-atlas/' Makefile)",
+      "Bash(sed -i '' 's/test test-config test-settings clean uninstall$/test test-config test-settings test-atlas clean uninstall/' Makefile)",
+      "Bash(make test-atlas *)"
     ]
   }
 }

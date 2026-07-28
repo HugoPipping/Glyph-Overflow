@@ -38,6 +38,7 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
     private var rotationPopup: NSPopUpButton!
     private var volumetricCheck: NSButton!
     private var introCheck: NSButton!
+    private var blankGlyphCheck: NSButton!
     private var linkField: NSTextField!
     private var extraField: NSTextField!
     private var summaryLabel: NSTextField!
@@ -116,7 +117,8 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
 
     /// Keys the curated controls own; anything else belongs in "extra".
     private static var handledKeys: Set<String> {
-        Set(["version", "font", "effect", "volumetric", "skipIntro", "glyphRotation",
+        Set(["version", "font", "effect", "volumetric", "skipIntro", "skipBlankGlyphs",
+             "glyphRotation",
              "cursorRGB", "cursorColor", "cursorHSL",
              "glintRGB", "glintColor", "glintHSL",
              "palette", "paletteRGB", "paletteHSL"]
@@ -208,7 +210,16 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
         introCheck.identifier = .init("introCheck")
         introCheck.frame = NSRect(x: cx + 130, y: y, width: 100, height: 22)
         content.addSubview(introCheck)
-        y -= 30
+        y -= 24
+
+        blankGlyphCheck = NSButton(checkboxWithTitle: "Skip blank glyphs",
+                                   target: self, action: #selector(controlChanged(_:)))
+        blankGlyphCheck.identifier = .init("blankGlyphCheck")
+        blankGlyphCheck.toolTip = "Two fonts contain a blank cell. The original draws it, "
+            + "leaving occasional holes in the rain; turn this off to match it."
+        blankGlyphCheck.frame = NSRect(x: cx, y: y, width: 230, height: 22)
+        content.addSubview(blankGlyphCheck)
+        y -= 28
 
         // Sliders, each with a value readout and a reset button that only
         // lights up when that setting is explicitly overridden.
@@ -425,6 +436,7 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
 
         volumetricCheck.state = config.volumetric ? .on : .off
         introCheck.state = config.skipIntro ? .off : .on
+        blankGlyphCheck.state = config.skipBlankGlyphs ? .on : .off
 
         for spec in ConfigureSheet.sliderSpecs {
             let value = spec.read(config)
@@ -517,6 +529,8 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
             settings.set("volumetric", volumetricCheck.state == .on ? "true" : "false")
         } else if sender == introCheck {
             settings.set("skipIntro", introCheck.state == .on ? "false" : "true")
+        } else if sender == blankGlyphCheck {
+            settings.set("skipBlankGlyphs", blankGlyphCheck.state == .on ? "true" : "false")
         }
         reloadFromSettings()
     }

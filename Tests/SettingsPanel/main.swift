@@ -78,7 +78,7 @@ check("link and extra fields are editable",
       fields.count == valueFields.count + 2, "found \(fields.count) editable in total")
 check("every named control is reachable by identifier",
       ["versionPopup", "fontPopup", "effectPopup", "rotationPopup", "presetPopup",
-       "volumetricCheck", "introCheck", "cursorWell", "glintWell",
+       "volumetricCheck", "introCheck", "blankGlyphCheck", "cursorWell", "glintWell",
        "linkField", "extraField", "fullScreenButton"].allSatisfy { name in
           controls.contains { $0.identifier?.rawValue == name }
       })
@@ -240,6 +240,16 @@ if let field = valueField("fallSpeed") {
     check("unparseable input is rejected and the field reverts",
           Settings.shared.value("fallSpeed") == "0.42" && field.stringValue == "0.42",
           "stored \(Settings.shared.value("fallSpeed") ?? "nil"), field '\(field.stringValue)'")
+}
+
+if let box = control("blankGlyphCheck", as: NSButton.self) {
+    check("blank glyphs are skipped by default", box.state == .on)
+    box.state = .off
+    fire(box)
+    check("turning it off restores the original's behaviour",
+          Settings.shared.effectiveConfig.skipBlankGlyphs == false)
+    box.state = .on
+    fire(box)
 }
 
 // MARK: - Link fu

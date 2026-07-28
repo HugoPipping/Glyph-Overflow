@@ -99,6 +99,12 @@ struct MatrixConfig {
     var rippleScale: Double = 30
     var rippleSpeed: Double = 0.2
     var skipIntro = true
+    /// Skip the blank cells in a glyph atlas — space characters that the
+    /// original happily draws, leaving occasional holes in the rain.
+    ///
+    /// **This defaults to on, which differs from the original.** Set
+    /// `skipBlankGlyphs=false` to get the original's behaviour back.
+    var skipBlankGlyphs = true
 
     // MARK: Effect inputs
     /// Alternating stripe colours for the "stripes" effect.

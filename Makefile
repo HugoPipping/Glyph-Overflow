@@ -20,7 +20,7 @@ AIR        := $(patsubst Shaders/%.metal,$(BUILD)/air/%.air,$(METAL_SRC))
 FRAMEWORKS := -framework ScreenSaver -framework AppKit -framework Metal -framework QuartzCore
 SWIFTFLAGS := -swift-version 5 -module-name $(NAME) -O $(FRAMEWORKS)
 
-.PHONY: all install preview preview-capture settings fullscreen test test-config test-settings clean uninstall
+.PHONY: all install preview preview-capture settings fullscreen test test-config test-settings test-atlas clean uninstall
 
 all: $(BUNDLE)
 
@@ -109,7 +109,7 @@ $(BUILD)/test-config: $(CONFIG_SRC) Tests/ConfigParity/main.swift
 test-config: $(BUILD)/test-config
 	@$(BUILD)/test-config
 
-test: test-config test-settings
+test: test-config test-settings test-atlas
 
 # Settings panel: driven through NSControl target/action, the same path a real
 # click takes. Rendering the panel to an image does not work headlessly, so
@@ -142,3 +142,14 @@ ALL ?=
 fullscreen: $(BUILD)/preview
 	MATRIX_METALLIB="$(PWD)/$(BUILD)/default.metallib" MATRIX_RESOURCES="$(PWD)/Resources" \
 		$(BUILD)/preview --fullscreen $(if $(ALL),--all-screens,)
+
+# Atlas audit: re-derives each font's blank cells from the artwork and checks
+# them against Fonts.blankGlyphIndices, which the renderer uses to skip them.
+$(BUILD)/test-atlas: $(CONFIG_SRC) Tests/AtlasAudit/main.swift
+	@mkdir -p $(BUILD)
+	swiftc -swift-version 5 -O -framework AppKit \
+		-target arm64-apple-macos$(DEPLOY) \
+		$(CONFIG_SRC) Tests/AtlasAudit/main.swift -o $@
+
+test-atlas: $(BUILD)/test-atlas
+	@MATRIX_RESOURCES="$(PWD)/Resources" $(BUILD)/test-atlas

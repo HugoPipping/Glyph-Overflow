@@ -252,6 +252,25 @@ enum TextureLoader {
         return make1DTexture(colors, device: device)
     }
 
+    /// A 1-D table mapping "n-th usable glyph" to an atlas cell index.
+    ///
+    /// Values are stored as index/255 in an r8 texture, which is exact for the
+    /// index range every bundled font uses (the largest is resurrections at
+    /// 134). With blanks included this is just the identity, so the shader
+    /// behaves exactly as the original does.
+    static func makeGlyphIndexTexture(_ indices: [Int], device: MTLDevice) -> MTLTexture? {
+        guard !indices.isEmpty, indices.allSatisfy({ $0 >= 0 && $0 <= 255 }) else { return nil }
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: .r8Unorm, width: indices.count, height: 1, mipmapped: false)
+        descriptor.usage = [.shaderRead]
+        descriptor.storageMode = .shared
+        guard let texture = device.makeTexture(descriptor: descriptor) else { return nil }
+        var bytes = indices.map { UInt8($0) }
+        texture.replace(region: MTLRegionMake2D(0, 0, indices.count, 1), mipmapLevel: 0,
+                        withBytes: &bytes, bytesPerRow: indices.count)
+        return texture
+    }
+
     /// Stripe colours for the `stripes` / `pride` / `trans` effects.
     /// Port of the tables in stripePass.js — each colour is repeated so the
     /// bands come out even.

@@ -14,11 +14,28 @@ struct FontDefinition: Equatable {
     /// Atlas layout, in glyph cells: (columns, rows).
     var glyphTextureGridSize: (Int, Int)
 
+    /// Cells inside the used range that contain no ink — space characters in
+    /// the source artwork. The original picks these like any other glyph, so
+    /// its rain occasionally shows a gap. `skipBlankGlyphs` drops them.
+    ///
+    /// Measured from the atlases themselves; `make test-atlas` re-derives
+    /// these and fails if this list stops matching the artwork.
+    var blankGlyphIndices: [Int] = []
+
     static func == (lhs: FontDefinition, rhs: FontDefinition) -> Bool {
         lhs.glyphMSDF == rhs.glyphMSDF
             && lhs.glintMSDF == rhs.glintMSDF
             && lhs.glyphSequenceLength == rhs.glyphSequenceLength
             && lhs.glyphTextureGridSize == rhs.glyphTextureGridSize
+            && lhs.blankGlyphIndices == rhs.blankGlyphIndices
+    }
+
+    /// Glyph indices that actually draw something, in order.
+    func usableGlyphIndices(skippingBlanks: Bool) -> [Int] {
+        let all = Array(0..<glyphSequenceLength)
+        guard skippingBlanks, !blankGlyphIndices.isEmpty else { return all }
+        let blanks = Set(blankGlyphIndices)
+        return all.filter { !blanks.contains($0) }
     }
 }
 
@@ -37,11 +54,13 @@ enum Fonts {
         // The glyphs seen in the film trilogy
         "matrixcode": FontDefinition(
             glyphMSDF: "matrixcode_msdf", glintMSDF: nil,
-            glyphSequenceLength: 57, glyphTextureGridSize: (8, 8)),
+            glyphSequenceLength: 57, glyphTextureGridSize: (8, 8),
+            blankGlyphIndices: [4]),
 
         "megacity": FontDefinition(
             glyphMSDF: "megacity_msdf", glintMSDF: nil,
-            glyphSequenceLength: 64, glyphTextureGridSize: (8, 8)),
+            glyphSequenceLength: 64, glyphTextureGridSize: (8, 8),
+            blankGlyphIndices: [4]),
 
         "resurrections": FontDefinition(
             glyphMSDF: "resurrections_msdf", glintMSDF: "resurrections_glint_msdf",
