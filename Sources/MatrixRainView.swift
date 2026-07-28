@@ -122,7 +122,15 @@ public final class MatrixRainView: ScreenSaverView {
         }
 
         metalLayer.contentsScale = scale          // Trap 3
-        metalLayer.frame = CGRect(origin: .zero, size: size)
+
+        // Deliberately NOT setting metalLayer.frame.
+        //
+        // This is the view's *backing* layer, so AppKit owns its frame and
+        // keeps it in step with the view. Assigning to it fights AppKit: on
+        // the next layout pass the view's own frame gets synced back from the
+        // layer, which moved the settings panel's preview to the bottom-left
+        // corner a frame or two after it appeared. Worse when bounds was
+        // momentarily empty, because the fallback below is screen-sized.
 
         let drawable = CGSize(width: max(1, pixelWidth), height: max(1, pixelHeight))
         if metalLayer.drawableSize != drawable {

@@ -38,6 +38,10 @@ func allControls(_ view: NSView) -> [NSControl] {
     }
 }
 
+func settingsSet(_ key: String, _ value: String) {
+    Settings.shared.set(key, value)
+}
+
 func fire(_ control: NSControl) {
     guard let action = control.action else { return }
     NSApp.sendAction(action, to: control.target, from: control)
@@ -61,17 +65,21 @@ func control<T: NSControl>(_ identifier: String, as type: T.Type = T.self) -> T?
 let popups = controls.compactMap { $0 as? NSPopUpButton }
 let sliders = controls.compactMap { $0 as? NSSlider }
 let fields = controls.compactMap { $0 as? NSTextField }.filter { $0.isEditable }
+let valueFields = fields.filter { $0.identifier?.rawValue.hasPrefix("value-") == true }
 
 // MARK: - Structure
 
 check("five popups (version, glyph set, effect, rotation, presets)", popups.count == 5,
       "found \(popups.count)")
 check("nine sliders", sliders.count == 9, "found \(sliders.count)")
-check("two editable text fields", fields.count == 2, "found \(fields.count)")
+check("nine editable value fields, one per slider", valueFields.count == 9,
+      "found \(valueFields.count)")
+check("link and extra fields are editable",
+      fields.count == valueFields.count + 2, "found \(fields.count) editable in total")
 check("every named control is reachable by identifier",
       ["versionPopup", "fontPopup", "effectPopup", "rotationPopup", "presetPopup",
        "volumetricCheck", "introCheck", "cursorWell", "glintWell",
-       "linkField", "extraField"].allSatisfy { name in
+       "linkField", "extraField", "fullScreenButton"].allSatisfy { name in
           controls.contains { $0.identifier?.rawValue == name }
       })
 
@@ -104,6 +112,49 @@ let outside = controls.filter { !content.bounds.contains(rect($0)) }
 check("every control fits inside the panel", outside.isEmpty,
       outside.prefix(3).map { "\(type(of: $0))\(NSStringFromRect(rect($0)))" }
         .joined(separator: "; "))
+
+// MARK: - Live preview placement
+//
+// Regression test for the preview appearing in the bottom-left corner, under
+// the controls, a frame or two after opening the panel.
+//
+// Cause: MatrixRainView assigned `metalLayer.frame = CGRect(origin: .zero, …)`
+// every frame. A backing layer's frame is expressed in its *superlayer's*
+// coordinate space, so that pinned the rain to the bottom-left of the panel
+// while the view itself stayed where it was put.
+//
+// So the thing to assert is that the layer tracks the view. Checking
+// `view.frame` alone does not work — the view never moved, which is why an
+// earlier version of this test passed with the bug still present.
+
+if let preview = content.subviews.compactMap({ $0 as? MatrixRainView }).first {
+    let placed = preview.frame
+
+    check("preview sits in the upper right, clear of the controls",
+          placed.minX > content.bounds.midX && placed.maxY > content.bounds.midY,
+          "frame is \(NSStringFromRect(placed))")
+
+    preview.startAnimation()
+    for _ in 0..<20 { preview.animateOneFrame() }
+    preview.stopAnimation()
+
+    check("preview view does not move once frames start rendering",
+          preview.frame == placed,
+          "moved from \(NSStringFromRect(placed)) to \(NSStringFromRect(preview.frame))")
+
+    if let layer = preview.layer {
+        check("the Metal layer stays aligned with its view",
+              abs(layer.frame.origin.x - preview.frame.origin.x) < 0.5
+                && abs(layer.frame.origin.y - preview.frame.origin.y) < 0.5
+                && abs(layer.frame.width - preview.frame.width) < 0.5
+                && abs(layer.frame.height - preview.frame.height) < 0.5,
+              "layer at \(NSStringFromRect(layer.frame)), view at \(NSStringFromRect(preview.frame))")
+    } else {
+        check("preview has a backing layer", false)
+    }
+} else {
+    check("live preview exists", false, "no MatrixRainView in the panel")
+}
 
 // MARK: - Behaviour
 
@@ -149,6 +200,46 @@ if let columns = sliders.first(where: { $0.identifier?.rawValue == "numColumns" 
     check("integer slider rounds rather than writing a decimal",
           Settings.shared.value("numColumns") == "138",
           "got \(Settings.shared.value("numColumns") ?? "nil")")
+}
+
+// MARK: - Typed values
+//
+// The point of the editable box is exact and out-of-range input, so both are
+// checked rather than just "typing works".
+
+func valueField(_ key: String) -> NSTextField? {
+    valueFields.first { $0.identifier?.rawValue == "value-\(key)" }
+}
+
+if let field = valueField("cycleSpeed") {
+    field.stringValue = "0.007"
+    fire(field)
+    check("typed value is stored exactly",
+          abs(Settings.shared.effectiveConfig.cycleSpeed - 0.007) < 1e-9,
+          "cycleSpeed is \(Settings.shared.effectiveConfig.cycleSpeed)")
+}
+
+if let field = valueField("numColumns") {
+    // 400 is the slider's maximum; typing past it must still be honoured.
+    field.stringValue = "900"
+    fire(field)
+    check("typed value beyond the slider's range is kept",
+          Settings.shared.effectiveConfig.numColumns == 900,
+          "numColumns is \(Settings.shared.effectiveConfig.numColumns)")
+
+    let slider = sliders.first { $0.identifier?.rawValue == "numColumns" }
+    check("the slider pins to its maximum without changing the value",
+          slider?.doubleValue == 400 && Settings.shared.value("numColumns") == "900",
+          "slider \(slider?.doubleValue ?? -1), stored \(Settings.shared.value("numColumns") ?? "nil")")
+}
+
+if let field = valueField("fallSpeed") {
+    settingsSet("fallSpeed", "0.42")
+    field.stringValue = "not a number"
+    fire(field)
+    check("unparseable input is rejected and the field reverts",
+          Settings.shared.value("fallSpeed") == "0.42" && field.stringValue == "0.42",
+          "stored \(Settings.shared.value("fallSpeed") ?? "nil"), field '\(field.stringValue)'")
 }
 
 // MARK: - Link fu

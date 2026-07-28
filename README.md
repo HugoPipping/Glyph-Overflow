@@ -100,6 +100,18 @@ The same variable works on the live view and the installed screensaver:
 MATRIX_CONFIG="version=resurrections" make preview
 ```
 
+## Running it full screen
+
+Besides the screensaver, the effect can run full screen on its own — for
+checking a configuration at real size, or just as an ambient display:
+
+```bash
+make fullscreen
+```
+
+`make fullscreen ALL=1` covers every display. Any key or click exits. There is
+also a **Preview Full Screen** button in the settings panel.
+
 ## Effects
 
 The `effect` parameter chooses the final colouring pass, matching the original:

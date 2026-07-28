@@ -90,6 +90,33 @@ if let outputPath = argValue("--capture"), !CommandLine.arguments.contains("--se
 // lets the layout be checked without going through System Settings, where the
 // panel is awkward to reach and macOS 26 spawns a second saver instance.
 
+// MARK: - Full screen
+//
+// Runs the rain full screen at the current settings, with no window chrome.
+// Useful for checking a configuration at real size, and for using the effect
+// as an ambient display rather than only as a screensaver.
+
+if CommandLine.arguments.contains("--fullscreen") {
+    final class FullScreenDelegate: NSObject, NSApplicationDelegate {
+        var preview: FullScreenPreview?
+        func applicationDidFinishLaunching(_ notification: Notification) {
+            let everywhere = CommandLine.arguments.contains("--all-screens")
+            guard let shown = FullScreenPreview.show(allScreens: everywhere) else {
+                FileHandle.standardError.write(Data("could not open a full screen window\n".utf8))
+                NSApp.terminate(nil)
+                return
+            }
+            preview = shown
+        }
+    }
+    let app = NSApplication.shared
+    app.setActivationPolicy(.regular)
+    let delegate = FullScreenDelegate()
+    app.delegate = delegate
+    app.run()
+    exit(0)
+}
+
 if CommandLine.arguments.contains("--settings") {
     final class SettingsDelegate: NSObject, NSApplicationDelegate {
         var sheet: ConfigureSheet?

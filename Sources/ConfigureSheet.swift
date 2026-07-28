@@ -216,7 +216,7 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
             let title = addLabel(spec.title, at: y, to: content)
             sliderTitleLabels[spec.key] = title
 
-            let slider = NSSlider(frame: NSRect(x: cx, y: y - 2, width: cw - 78, height: 24))
+            let slider = NSSlider(frame: NSRect(x: cx, y: y - 2, width: cw - 96, height: 24))
             slider.minValue = spec.min
             slider.maxValue = spec.max
             slider.target = self
@@ -225,11 +225,20 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
             content.addSubview(slider)
             sliders[spec.key] = slider
 
-            let value = NSTextField(labelWithString: "")
-            value.frame = NSRect(x: cx + cw - 74, y: y, width: 46, height: 20)
+            // Editable, not a read-out. Typing accepts values beyond the
+            // slider's range — the slider is a convenience, not the limit —
+            // so exact or extreme values stay reachable without dropping to
+            // the extra-parameters field.
+            let value = NSTextField(frame: NSRect(x: cx + cw - 90, y: y - 2, width: 62, height: 22))
             value.alignment = .right
             value.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
-            value.textColor = .secondaryLabelColor
+            value.isEditable = true
+            value.isBordered = true
+            value.bezelStyle = .roundedBezel
+            value.target = self
+            value.action = #selector(valueFieldChanged(_:))
+            value.identifier = NSUserInterfaceItemIdentifier("value-\(spec.key)")
+            value.toolTip = "Type an exact value. Values outside the slider's range are allowed."
             content.addSubview(value)
             sliderValueLabels[spec.key] = value
 
@@ -362,6 +371,18 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
         reset.frame = NSRect(x: 20, y: 16, width: 150, height: 30)
         reset.bezelStyle = .rounded
         content.addSubview(reset)
+
+        let fullScreen = NSButton(title: "Preview Full Screen", target: self,
+                                  action: #selector(showFullScreen(_:)))
+        fullScreen.frame = NSRect(x: 186, y: 16, width: 170, height: 30)
+        fullScreen.bezelStyle = .rounded
+        fullScreen.identifier = .init("fullScreenButton")
+        fullScreen.toolTip = "Show these settings full screen. Any key or click exits."
+        content.addSubview(fullScreen)
+    }
+
+    @objc private func showFullScreen(_ sender: Any) {
+        FullScreenPreview.show()
     }
 
     // MARK: - Preview lifecycle
@@ -411,12 +432,7 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
             sliderValueLabels[spec.key]?.stringValue = format(value, decimals: spec.decimals)
 
             // Mark rows the user has explicitly set.
-            let overridden = params[spec.key] != nil
-            sliderResetButtons[spec.key]?.isHidden = !overridden
-            sliderTitleLabels[spec.key]?.textColor = overridden ? .controlAccentColor : .labelColor
-            sliderTitleLabels[spec.key]?.font = overridden
-                ? .boldSystemFont(ofSize: NSFont.systemFontSize)
-                : .systemFont(ofSize: NSFont.systemFontSize)
+            markOverridden(spec.key, params[spec.key] != nil)
         }
 
         cursorWell.color = nsColor(config.cursorColor)
@@ -511,10 +527,37 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
         let value = sender.doubleValue
         settings.set(key, spec.toStored(value))
         sliderValueLabels[key]?.stringValue = format(value, decimals: spec.decimals)
-        sliderResetButtons[key]?.isHidden = false
-        sliderTitleLabels[key]?.textColor = .controlAccentColor
-        sliderTitleLabels[key]?.font = .boldSystemFont(ofSize: NSFont.systemFontSize)
+        markOverridden(key, true)
         summaryLabel.stringValue = settings.queryString
+    }
+
+    /// A typed value. Stored exactly as entered (subject to parsing), so it
+    /// may sit outside the slider's range; the slider then just pins to its
+    /// end while the field keeps showing the real number.
+    @objc private func valueFieldChanged(_ sender: NSTextField) {
+        guard let key = sender.identifier?.rawValue.replacingOccurrences(of: "value-", with: ""),
+              let spec = ConfigureSheet.sliderSpecs.first(where: { $0.key == key }) else { return }
+
+        guard let typed = ConfigParams.jsParseFloat(sender.stringValue) else {
+            // Unparseable: put the current value back rather than storing junk.
+            let current = spec.read(ConfigParams.build(settings.parameters).config)
+            sender.stringValue = format(current, decimals: spec.decimals)
+            return
+        }
+
+        settings.set(key, spec.toStored(typed))
+        sliders[key]?.doubleValue = typed          // NSSlider pins to its range
+        sender.stringValue = format(typed, decimals: spec.decimals)
+        markOverridden(key, true)
+        summaryLabel.stringValue = settings.queryString
+    }
+
+    private func markOverridden(_ key: String, _ overridden: Bool) {
+        sliderResetButtons[key]?.isHidden = !overridden
+        sliderTitleLabels[key]?.textColor = overridden ? .controlAccentColor : .labelColor
+        sliderTitleLabels[key]?.font = overridden
+            ? .boldSystemFont(ofSize: NSFont.systemFontSize)
+            : .systemFont(ofSize: NSFont.systemFontSize)
     }
 
     @objc private func resetSlider(_ sender: NSButton) {

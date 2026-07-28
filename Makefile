@@ -20,7 +20,7 @@ AIR        := $(patsubst Shaders/%.metal,$(BUILD)/air/%.air,$(METAL_SRC))
 FRAMEWORKS := -framework ScreenSaver -framework AppKit -framework Metal -framework QuartzCore
 SWIFTFLAGS := -swift-version 5 -module-name $(NAME) -O $(FRAMEWORKS)
 
-.PHONY: all install preview preview-capture settings test test-config test-settings clean uninstall
+.PHONY: all install preview preview-capture settings fullscreen test test-config test-settings clean uninstall
 
 all: $(BUNDLE)
 
@@ -133,3 +133,12 @@ test-settings: $(BUILD)/test-settings
 settings: $(BUILD)/preview
 	MATRIX_METALLIB="$(PWD)/$(BUILD)/default.metallib" MATRIX_RESOURCES="$(PWD)/Resources" \
 		$(BUILD)/preview --settings
+
+# Run the effect full screen at the current settings — for checking a config
+# at real size, or just using it as an ambient display. Any key or click exits.
+#   make fullscreen            the screen under the pointer
+#   make fullscreen ALL=1      every display
+ALL ?=
+fullscreen: $(BUILD)/preview
+	MATRIX_METALLIB="$(PWD)/$(BUILD)/default.metallib" MATRIX_RESOURCES="$(PWD)/Resources" \
+		$(BUILD)/preview --fullscreen $(if $(ALL),--all-screens,)
