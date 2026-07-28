@@ -126,7 +126,9 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
     }
 
     override init() {
-        window = NSWindow(
+        // EditableSheetWindow, not NSWindow: a configure sheet has no Edit
+        // menu, so without it ⌘V does nothing in the paste box.
+        window = EditableSheetWindow(
             contentRect: NSRect(x: 0, y: 0,
                                 width: ConfigureSheet.windowWidth,
                                 height: ConfigureSheet.windowHeight),
@@ -367,6 +369,30 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
         delete.frame = NSRect(x: px + pw / 2 + 5, y: y, width: pw / 2 - 5, height: 26)
         delete.bezelStyle = .rounded
         content.addSubview(delete)
+        y -= 78
+
+        // Link fu. A plain green link for now — Hugo is drawing the salute
+        // icon (fist against palm) that will replace it.
+        let linkFu = NSButton(frame: NSRect(x: px, y: y + 18, width: 120, height: 22))
+        linkFu.identifier = .init("linkFuButton")
+        linkFu.isBordered = false
+        linkFu.target = self
+        linkFu.action = #selector(showLinkFu(_:))
+        linkFu.attributedTitle = NSAttributedString(string: "Link-Fu", attributes: [
+            .font: NSFont.boldSystemFont(ofSize: 13),
+            .foregroundColor: NSColor(srgbRed: 0.30, green: 1.0, blue: 0.42, alpha: 1),
+            .underlineStyle: NSUnderlineStyle.single.rawValue,
+        ])
+        linkFu.alignment = .left
+        linkFu.toolTip = "Every setting, what it does, and what it takes"
+        content.addSubview(linkFu)
+
+        let linkFuBlurb = NSTextField(labelWithString:
+            "Every setting, what it does, and what it takes.")
+        linkFuBlurb.frame = NSRect(x: px, y: y, width: pw, height: 18)
+        linkFuBlurb.font = .systemFont(ofSize: 10)
+        linkFuBlurb.textColor = .tertiaryLabelColor
+        content.addSubview(linkFuBlurb)
     }
 
     private func buildButtons(in content: NSView) {
@@ -394,6 +420,10 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
 
     @objc private func showFullScreen(_ sender: Any) {
         FullScreenPreview.show()
+    }
+
+    @objc private func showLinkFu(_ sender: Any) {
+        LinkFuWindow.show()
     }
 
     // MARK: - Preview lifecycle

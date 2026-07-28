@@ -44,10 +44,13 @@ public final class MatrixRainView: ScreenSaverView {
     }
 
     private func setUp() {
-        animationTimeInterval = 1.0 / 60.0
+        applyFrameRate()
 
         metalLayer.pixelFormat = .bgra8Unorm
         metalLayer.framebufferOnly = true
+        // Two in flight is enough for a steady 60fps here and keeps one fewer
+        // full-resolution buffer resident.
+        metalLayer.maximumDrawableCount = 2
         metalLayer.isOpaque = true
         metalLayer.backgroundColor = NSColor.black.cgColor
         // Resize instantly with the view instead of animating, which would
@@ -67,6 +70,40 @@ public final class MatrixRainView: ScreenSaverView {
 
     @objc private func settingsChanged() {
         needsRebuild = true
+    }
+
+    /// Honour the `fps` setting. The original throttles drawing to it; here the
+    /// animation timer simply runs at that rate, which also lets the CPU idle
+    /// between frames instead of waking to skip work.
+    private func applyFrameRate() {
+        let fps = Settings.shared.effectiveConfig.fps
+        animationTimeInterval = 1.0 / max(1.0, min(60.0, fps))
+    }
+
+    /// Set once the window has reported itself visible at least once.
+    ///
+    /// The skip below is deliberately conservative. Drawing into a covered
+    /// window is pure waste, but a host whose window never reports `.visible`
+    /// would leave the screensaver black — much worse than the waste. So we
+    /// only trust occlusion after seeing it work at least once.
+    private var hasEverBeenVisible = false
+
+    private var isVisibleOnScreen: Bool {
+        guard let window else {
+            // No window: nothing to draw into anyway.
+            return false
+        }
+        if window.occlusionState.contains(.visible) {
+            hasEverBeenVisible = true
+            return true
+        }
+        return !hasEverBeenVisible
+    }
+
+    @objc private func occlusionChanged() {
+        // Nothing to do beyond letting animateOneFrame re-check; kept as a
+        // hook so the notification has an observer to attach to.
+        needsDisplay = true
     }
 
     /// Builds (or rebuilds) the renderer from the saved settings.
@@ -121,7 +158,11 @@ public final class MatrixRainView: ScreenSaverView {
             }
         }
 
-        metalLayer.contentsScale = scale          // Trap 3
+        // Assign only on change: contentsScale and drawableSize both
+        // invalidate the layer, and this runs every frame.
+        if metalLayer.contentsScale != scale {
+            metalLayer.contentsScale = scale      // Trap 3
+        }
 
         // Deliberately NOT setting metalLayer.frame.
         //
@@ -147,6 +188,14 @@ public final class MatrixRainView: ScreenSaverView {
     public override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         updateDrawableSize()
+
+        NotificationCenter.default.removeObserver(
+            self, name: NSWindow.didChangeOcclusionStateNotification, object: nil)
+        if let window {
+            NotificationCenter.default.addObserver(
+                self, selector: #selector(occlusionChanged),
+                name: NSWindow.didChangeOcclusionStateNotification, object: window)
+        }
     }
 
     public override func viewDidChangeBackingProperties() {
@@ -173,10 +222,20 @@ public final class MatrixRainView: ScreenSaverView {
 
     public override func animateOneFrame() {
         super.animateOneFrame()
+
         if needsRebuild {
             needsRebuild = false
-            if configuredQuery != Settings.shared.queryString { rebuildRenderer() }
+            if configuredQuery != Settings.shared.queryString {
+                rebuildRenderer()
+                applyFrameRate()
+            }
         }
+
+        // Covered or minimised: skip the frame entirely. Every pass — the four
+        // state updates, the glyph pass and the bloom pyramid — would
+        // otherwise run to produce something nobody can see.
+        guard isVisibleOnScreen else { return }
+
         updateDrawableSize()
         renderer?.draw()
     }

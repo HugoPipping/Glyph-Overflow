@@ -1,0 +1,190 @@
+import Foundation
+
+/// The full parameter vocabulary, described for humans.
+///
+/// This is the "link fu" teaching list from the original's README, brought
+/// in-app so it works offline and can say what *this* build actually does —
+/// including the handful of places where a screensaver has to differ.
+enum ParameterReference {
+
+    struct Entry {
+        let name: String
+        /// Other names that set the same thing.
+        var aliases: [String] = []
+        let summary: String
+        /// What you can put after the `=`.
+        let values: String
+        var defaultValue: String = ""
+        /// Set when this build departs from the original.
+        var note: String = ""
+    }
+
+    struct Section {
+        let title: String
+        let blurb: String
+        let entries: [Entry]
+    }
+
+    static let intro = """
+        Every setting is a name and a value joined by "=", and settings are \
+        chained together with "&" — the same vocabulary the original uses in \
+        its web address. Paste a link from rezmason.github.io/matrix into the \
+        settings panel and it will be read exactly as written here, or type \
+        the parts you want into the "Extra parameters" box.
+
+        For example:   version=nightmare&fallSpeed=0.2&numColumns=60
+        """
+
+    static let sections: [Section] = [
+
+        Section(title: "The big two", blurb: "Start here. Everything else adjusts what these set up.", entries: [
+            Entry(name: "version",
+                  summary: "Which Matrix to simulate. Each one sets a whole batch of the "
+                         + "settings below, which you can then override individually.",
+                  values: "classic · 3d · megacity · neomatrixology · operator · nightmare · "
+                        + "paradise · resurrections · trinity · morpheus · bugs · palimpsest · "
+                        + "twilight. Aliases: throwback and 1999 mean operator, 2003 means "
+                        + "classic, updated and 2021 mean resurrections.",
+                  defaultValue: "classic",
+                  note: "holoplay exists in the original but needs a Looking Glass display, "
+                      + "so it is not offered here."),
+
+            Entry(name: "effect",
+                  summary: "The final colouring pass — how brightness becomes colour.",
+                  values: "palette (the version's own colours) · plain · stripes · pride · "
+                        + "trans · image · mirror · none (a debug view of the raw rain state)",
+                  defaultValue: "palette"),
+        ]),
+
+        Section(title: "Glyphs", blurb: "What is falling, and how it is drawn.", entries: [
+            Entry(name: "font",
+                  summary: "Which set of glyphs to draw.",
+                  values: "matrixcode · resurrections · megacity · gothic · coptic · "
+                        + "huberfishA · huberfishD · gtarg_alientext · gtarg_tenretniolleh · "
+                        + "neomatrixology",
+                  defaultValue: "the version's own"),
+
+            Entry(name: "numColumns", aliases: ["width"],
+                  summary: "How many glyphs across the grid. Higher means smaller, denser text.",
+                  values: "any whole number", defaultValue: "80"),
+
+            Entry(name: "cycleSpeed",
+                  summary: "How often a glyph changes into a different symbol.",
+                  values: "any number; 0 freezes the symbols", defaultValue: "0.03"),
+
+            Entry(name: "glyphRotation",
+                  summary: "Turns each glyph in place.",
+                  values: "degrees — multiples of 90 look best", defaultValue: "0"),
+
+            Entry(name: "glyphFlip",
+                  summary: "Mirrors each glyph horizontally.",
+                  values: "true or false", defaultValue: "false"),
+
+            Entry(name: "skipBlankGlyphs",
+                  summary: "Two of the fonts contain a blank cell, which the rain would "
+                         + "otherwise draw as an occasional hole.",
+                  values: "true or false", defaultValue: "true",
+                  note: "Not in the original, which always draws the blank."),
+        ]),
+
+        Section(title: "Motion", blurb: "How the rain moves.", entries: [
+            Entry(name: "fallSpeed", summary: "How quickly the rain descends.",
+                  values: "any number; negative makes it rise", defaultValue: "0.3"),
+            Entry(name: "animationSpeed", summary: "Multiplies every animation at once.",
+                  values: "any number", defaultValue: "1"),
+            Entry(name: "raindropLength", aliases: ["dropLength"],
+                  summary: "How long each streak of lit glyphs is, and so how often one starts.",
+                  values: "any number", defaultValue: "0.75"),
+            Entry(name: "slant", aliases: ["angle"],
+                  summary: "Tilts the whole grid, so the rain falls at an angle.",
+                  values: "degrees", defaultValue: "0"),
+            Entry(name: "fps", summary: "Frames per second to aim for. Lower is easier on the battery.",
+                  values: "0 to 60", defaultValue: "60"),
+        ]),
+
+        Section(title: "Depth", blurb: "The volumetric mode, where rain comes toward you.", entries: [
+            Entry(name: "volumetric", summary: "Turns on 3D: glyphs sit at different depths and approach.",
+                  values: "true or false", defaultValue: "false"),
+            Entry(name: "density",
+                  summary: "How many columns of rain there are, relative to the grid. Only in 3D.",
+                  values: "any number above 0", defaultValue: "1"),
+            Entry(name: "forwardSpeed", summary: "How fast the rain travels toward you. Only in 3D.",
+                  values: "any number", defaultValue: "0.25"),
+            Entry(name: "isometric", summary: "Views the 3D scene from a tilted, flattened angle.",
+                  values: "true or false", defaultValue: "false"),
+        ]),
+
+        Section(title: "Light", blurb: "Glow, contrast and grain.", entries: [
+            Entry(name: "bloomStrength", summary: "How strongly bright glyphs bleed into their surroundings.",
+                  values: "0 to 1", defaultValue: "0.7"),
+            Entry(name: "bloomSize", summary: "How far the glow spreads. Lowering it also costs less to draw.",
+                  values: "0 to 1; 0 turns bloom off entirely", defaultValue: "0.4"),
+            Entry(name: "ditherMagnitude",
+                  summary: "Adds faint random noise, which hides the banding that smooth "
+                         + "gradients otherwise show.",
+                  values: "0 to 1", defaultValue: "0.05"),
+            Entry(name: "cursorIntensity",
+                  summary: "Brightness of the leading glyph at the bottom of each streak.",
+                  values: "any number above 0", defaultValue: "2"),
+            Entry(name: "resolution",
+                  summary: "Renders at a fraction of the screen size. Lower is softer but cheaper.",
+                  values: "any number above 0; 1 is full resolution", defaultValue: "0.75"),
+        ]),
+
+        Section(title: "Colour", blurb:
+            "Colours are lists of numbers from 0 to 1. The RGB forms take red, green, blue; "
+            + "the HSL forms take hue, saturation, lightness — with hue as a fraction of the "
+            + "way around the colour wheel, not degrees.", entries: [
+
+            Entry(name: "palette", aliases: ["paletteRGB", "paletteHSL"],
+                  summary: "The colour ramp that glyph brightness is mapped through.",
+                  values: "groups of four — red, green, blue, position — repeated. "
+                        + "Example: palette=0.1,0,0.2,0,0.2,0.5,0,0.5,1,0.7,0,1"),
+
+            Entry(name: "cursorColor", aliases: ["cursorRGB", "cursorHSL"],
+                  summary: "Colour of the leading glyph in each streak.",
+                  values: "three numbers"),
+
+            Entry(name: "glintColor", aliases: ["glintRGB", "glintHSL"],
+                  summary: "Colour of the highlights some fonts carry.",
+                  values: "three numbers"),
+
+            Entry(name: "backgroundColor", aliases: ["backgroundRGB", "backgroundHSL"],
+                  summary: "Colour behind the glyphs.",
+                  values: "three numbers"),
+
+            Entry(name: "stripeColors", aliases: ["stripeRGB", "stripeHSL", "colors"],
+                  summary: "Vertical colour bands, for the stripes effect.",
+                  values: "groups of three, repeated. "
+                        + "Example: effect=stripes&stripeColors=1,0,0,1,1,0,0,1,0"),
+        ]),
+
+        Section(title: "Set dressing", blurb: "The extras the non-canon versions use.", entries: [
+            Entry(name: "skipIntro",
+                  summary: "Whether to start already raining, or sweep in from a blank screen.",
+                  values: "true or false", defaultValue: "true"),
+            Entry(name: "url",
+                  summary: "Picture for the image and mirror effects.",
+                  values: "a file path on this Mac",
+                  note: "The original takes a web address. This build is offline, so it "
+                      + "wants a local file — and mirror uses that picture instead of a "
+                      + "webcam, which a screensaver should not be switching on."),
+            Entry(name: "camera",
+                  summary: "Webcam input for the mirror effect.",
+                  values: "true or false", defaultValue: "false",
+                  note: "Read but ignored here, for the reason above."),
+        ]),
+    ]
+
+    /// Every name this build recognises, for cross-checking against the parser.
+    static var documentedNames: Set<String> {
+        var names = Set<String>()
+        for section in sections {
+            for entry in section.entries {
+                names.insert(entry.name)
+                names.formUnion(entry.aliases)
+            }
+        }
+        return names
+    }
+}

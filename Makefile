@@ -189,7 +189,7 @@ run-app: $(APP)
 # ---- release -----------------------------------------------------------
 # Both bundles plus install notes, zipped for handing to someone.
 
-VERSION := 0.9.1
+VERSION := 0.9.2
 RELEASE := $(BUILD)/MatrixDigitalRain-$(VERSION)
 
 release: $(BUNDLE) $(APP)

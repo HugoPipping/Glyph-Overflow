@@ -79,7 +79,7 @@ check("link and extra fields are editable",
 check("every named control is reachable by identifier",
       ["versionPopup", "fontPopup", "effectPopup", "rotationPopup", "presetPopup",
        "volumetricCheck", "introCheck", "blankGlyphCheck", "cursorWell", "glintWell",
-       "linkField", "extraField", "fullScreenButton"].allSatisfy { name in
+       "linkField", "extraField", "fullScreenButton", "linkFuButton"].allSatisfy { name in
           controls.contains { $0.identifier?.rawValue == name }
       })
 
@@ -94,7 +94,20 @@ func rect(_ view: NSView) -> NSRect {
     view.convert(view.bounds, to: content)
 }
 
-let interactive = controls.filter { !($0 is NSTextField) || ($0 as? NSTextField)?.isEditable == true }
+// Include the live preview, which is a plain NSView. Leaving it out is how an
+// earlier version of this check missed a button overlapping it by two points.
+func allBoxes(_ view: NSView) -> [NSView] {
+    view.subviews.flatMap { sub -> [NSView] in
+        var found: [NSView] = []
+        if sub is NSControl || sub is MatrixRainView { found.append(sub) }
+        found.append(contentsOf: allBoxes(sub))
+        return found
+    }
+}
+
+let interactive = allBoxes(content).filter {
+    !($0 is NSTextField) || ($0 as? NSTextField)?.isEditable == true
+}
 var overlaps: [String] = []
 for i in 0..<interactive.count {
     for j in (i + 1)..<interactive.count {
@@ -105,7 +118,7 @@ for i in 0..<interactive.count {
         }
     }
 }
-check("no interactive controls overlap", overlaps.isEmpty,
+check("no interactive controls or the preview overlap", overlaps.isEmpty,
       overlaps.prefix(3).joined(separator: "; "))
 
 let outside = controls.filter { !content.bounds.contains(rect($0)) }
@@ -252,6 +265,50 @@ if let box = control("blankGlyphCheck", as: NSButton.self) {
     fire(box)
 }
 
+// MARK: - Editing shortcuts
+//
+// A configure sheet gets no Edit menu from its host, so ⌘V has to be handled
+// by the window itself. Without this, pasting into the link box does nothing —
+// which is what it did in 0.9.1.
+
+func commandKeyEvent(_ character: String) -> NSEvent? {
+    NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
+                     timestamp: 0, windowNumber: sheet.window.windowNumber,
+                     context: nil, characters: character,
+                     charactersIgnoringModifiers: character,
+                     isARepeat: false, keyCode: 9)
+}
+
+check("the sheet window handles editing shortcuts itself",
+      sheet.window is EditableSheetWindow)
+
+if let linkField = control("linkField", as: NSTextField.self) {
+    // A field editor only exists once the window is real and the field has
+    // focus, so put the window up before asking anything about pasting.
+    sheet.window.makeKeyAndOrderFront(nil)
+    RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+    sheet.window.makeFirstResponder(linkField)
+    RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+
+    NSPasteboard.general.clearContents()
+    NSPasteboard.general.setString("version=twilight&numColumns=55", forType: .string)
+
+    if let paste = commandKeyEvent("v") {
+        let handled = sheet.window.performKeyEquivalent(with: paste)
+        check("Cmd+V is accepted by the sheet", handled)
+        check("pasted text lands in the field",
+              linkField.currentEditor()?.string == "version=twilight&numColumns=55"
+                || linkField.stringValue == "version=twilight&numColumns=55",
+              "field holds '\(linkField.currentEditor()?.string ?? linkField.stringValue)'")
+    } else {
+        check("could synthesise a Cmd+V event", false)
+    }
+
+    // Leave the field empty for the checks that follow.
+    linkField.currentEditor()?.string = ""
+    linkField.stringValue = ""
+}
+
 // MARK: - Link fu
 
 if let linkField = control("linkField", as: NSTextField.self) {
@@ -285,6 +342,31 @@ if let extraField = control("extraField", as: NSTextField.self) {
           Settings.shared.value("version") == "paradise",
           "version is \(Settings.shared.value("version") ?? "nil")")
 }
+
+// MARK: - Link fu reference
+//
+// The reference is hand-written prose, so the thing that rots is coverage:
+// a parameter gets added to the parser and nobody documents it.
+
+let documented = ParameterReference.documentedNames
+let accepted = Set(ConfigParams.knownParameterNames)
+
+// Recognised so that pasting a full link never reports them as unknown, but
+// they genuinely do nothing here, so they are left out of the reference.
+let deliberatelyUndocumented: Set<String> = [
+    "testFix", "glyphIntensity", "loops", "renderer", "suppressWarnings", "once",
+]
+
+let undocumented = accepted.subtracting(documented).subtracting(deliberatelyUndocumented)
+check("every working parameter is documented in Link-Fu", undocumented.isEmpty,
+      "missing: \(undocumented.sorted().joined(separator: ", "))")
+
+let phantom = documented.subtracting(accepted)
+check("Link-Fu documents nothing the parser rejects", phantom.isEmpty,
+      "not accepted: \(phantom.sorted().joined(separator: ", "))")
+
+check("the reference has content for every section",
+      ParameterReference.sections.allSatisfy { !$0.entries.isEmpty && !$0.blurb.isEmpty })
 
 // MARK: - Persistence and reset
 

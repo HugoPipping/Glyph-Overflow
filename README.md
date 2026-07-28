@@ -141,6 +141,28 @@ make fullscreen
 `make fullscreen ALL=1` covers every display. Any key or click exits. There is
 also a **Preview Full Screen** button in the settings panel.
 
+## Resource use
+
+Measured on an M1 Pro, windowed at 1280x800 on a Retina display, as CPU time
+over an 8-second window after startup:
+
+| Configuration | CPU |
+|---|---|
+| classic, 60 fps | 8.3% |
+| classic, `fps=30` | 4.8% |
+| classic, `fps=15` | 2.2% |
+| volumetric, 400 columns, density 3 | 7.5% |
+
+Two things worth knowing from that. **`fps` is the lever that matters** — CPU
+tracks frame rate almost exactly, so `fps=30` roughly halves it. And a heavy
+volumetric configuration costs no more CPU than the classic one, because the
+extra work is 480,000 quads on the GPU, not more work for the processor.
+
+Resident memory is about 75 MB either way.
+
+The view also skips drawing entirely when its window is covered or minimised,
+rather than rendering frames nobody can see.
+
 ## Effects
 
 The `effect` parameter chooses the final colouring pass, matching the original:
