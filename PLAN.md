@@ -225,9 +225,22 @@ overrun; it's also the one worth taking slowly.
 |---|---|
 | M0 Toolchain & Makefile | ✅ done |
 | M1 First light | ✅ done — verified running in the real screensaver |
+| M2 Glyph atlas | ✅ done — atlas orientation verified against source PNGs |
 | M3 Config engine | ✅ done — 47/48 parity vs the original, 1 declared deviation |
-| M2 Glyph atlas | next |
-| M4–M11 | pending |
+| M4 rainPass 2D | ✅ done |
+| M5 Bloom + palette | ✅ done — 5-level pyramid, high-pass → blur → combine |
+| M6 Volumetric 3D | ✅ done — **awaiting Hugo's review** |
+| M7 Remaining effects + link fu | next |
+| M8–M11 | pending |
+
+**Performance** (offscreen, 3456×2234, Apple M1 Pro): classic ≈ 2 ms/frame,
+Hugo's reference config ≈ 4.7 ms/frame despite building 480,000 quads. Ample
+headroom for 60 fps; M9 will confirm under vsync and on battery.
+
+**Projection note:** gl-matrix maps depth to OpenGL's [-1, 1], Metal uses
+[0, 1]. `Matrices.swift` rebuilds the perspective and orthographic projections
+for Metal rather than transliterating them — a verbatim port would have
+clipped away everything nearer than the midpoint.
 
 **Counts corrected during M3:** there are **14** canonical versions, not 13 — `3d` is
 declared with a computed key (`["3d"]`) and was missed by the first grep. Plus 5

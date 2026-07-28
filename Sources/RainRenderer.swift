@@ -68,6 +68,23 @@ struct RainUniforms {
     var hasGlintTexture: UInt32 = 0
 }
 
+/// Must match `struct HighPassUniforms` in Rain.metal.
+struct HighPassUniformsSwift {
+    var threshold: Float = 0.1
+}
+
+/// Must match `struct BlurUniforms` in Rain.metal.
+struct BlurUniformsSwift {
+    var direction = SIMD2<Float>(1, 0)
+    var width: Float = 1
+    var height: Float = 1
+}
+
+/// Must match `struct CombineUniforms` in Rain.metal.
+struct CombineUniformsSwift {
+    var bloomStrength: Float = 0.7
+}
+
 /// Must match `struct PaletteUniforms` in Rain.metal.
 struct PaletteUniforms {
     var backgroundColor = SIMD3<Float>(0, 0, 0)
@@ -111,8 +128,19 @@ final class RainRenderer {
     private var effectState: [MTLTexture] = []
 
     private var rainOutput: MTLTexture?
+    private var rainDepth: MTLTexture?
     private var outputWidth = 0
     private var outputHeight = 0
+
+    // Bloom: three pyramids of five levels, each half the previous.
+    private static let pyramidHeight = 5
+    private var highPassPyramid: [MTLTexture] = []
+    private var hBlurPyramid: [MTLTexture] = []
+    private var vBlurPyramid: [MTLTexture] = []
+    private var bloomOutput: MTLTexture?
+    private let bloomEnabled: Bool
+
+    private var cameraUniforms = CameraUniforms()
 
     private let glyphMSDF: MTLTexture
     private let glintMSDF: MTLTexture
@@ -127,6 +155,10 @@ final class RainRenderer {
     private let effectPipeline: MTLRenderPipelineState
     private let rainPipeline: MTLRenderPipelineState
     private let palettePipeline: MTLRenderPipelineState
+    private let highPassPipeline: MTLRenderPipelineState
+    private let blurPipeline: MTLRenderPipelineState
+    private let combinePipeline: MTLRenderPipelineState
+    private let depthState: MTLDepthStencilState?
 
     private var tick: Int = 0
     private var startTime = CACurrentMediaTime()
@@ -220,7 +252,8 @@ final class RainRenderer {
 
         // Pipelines.
         func pipeline(_ vertexName: String, _ fragmentName: String,
-                      format: MTLPixelFormat, additiveBlend: Bool = false) -> MTLRenderPipelineState? {
+                      format: MTLPixelFormat, additiveBlend: Bool = false,
+                      depth: Bool = false) -> MTLRenderPipelineState? {
             guard let vf = library.makeFunction(name: vertexName),
                   let ff = library.makeFunction(name: fragmentName) else {
                 RainRenderer.fail("missing shader function \(vertexName)/\(fragmentName)")
@@ -230,6 +263,7 @@ final class RainRenderer {
             d.vertexFunction = vf
             d.fragmentFunction = ff
             d.colorAttachments[0].pixelFormat = format
+            if depth { d.depthAttachmentPixelFormat = .depth32Float }
             if additiveBlend {
                 // The original's blend: src one, dst one.
                 d.colorAttachments[0].isBlendingEnabled = true
@@ -248,16 +282,53 @@ final class RainRenderer {
               let p3 = pipeline("computeVertex", "symbolFragment", format: Self.stateFormat),
               let p4 = pipeline("computeVertex", "effectFragment", format: Self.stateFormat),
               let p5 = pipeline("rainVertex", "rainFragment",
-                                format: Self.outputFormat, additiveBlend: true),
-              let p6 = pipeline("screenVertex", "paletteFragment", format: Self.screenFormat)
+                                format: Self.outputFormat, additiveBlend: true, depth: true),
+              let p6 = pipeline("screenVertex", "paletteFragment", format: Self.screenFormat),
+              let p7 = pipeline("screenVertex", "bloomHighPassFragment", format: Self.outputFormat),
+              let p8 = pipeline("screenVertex", "bloomBlurFragment", format: Self.outputFormat),
+              let p9 = pipeline("screenVertex", "bloomCombineFragment", format: Self.outputFormat)
         else {
             RainRenderer.fail("pipeline creation failed"); return nil
         }
         introPipeline = p1; raindropPipeline = p2; symbolPipeline = p3
         effectPipeline = p4; rainPipeline = p5; palettePipeline = p6
+        highPassPipeline = p7; blurPipeline = p8; combinePipeline = p9
+
+        // Volumetric quads overlap, so they need depth testing. In 2D there is
+        // one quad at z = 0 and the test is a no-op.
+        let depthDescriptor = MTLDepthStencilDescriptor()
+        depthDescriptor.depthCompareFunction = .less
+        depthDescriptor.isDepthWriteEnabled = true
+        depthState = device.makeDepthStencilState(descriptor: depthDescriptor)
+
+        // Matches the original: no bloom work at all when either knob is off.
+        bloomEnabled = config.bloomSize > 0 && config.bloomStrength > 0
 
         guard makeStateTextures() else { return nil }
         configureUniforms()
+        configureCamera(aspect: 1)
+    }
+
+    /// Builds the projection and model transform for volumetric mode.
+    /// Port of the camera/transform section of rainPass.js.
+    private func configureCamera(aspect: Float) {
+        if config.volumetric && config.isometric {
+            cameraUniforms.transform =
+                Matrices.rotationX(.pi / 8)
+                * Matrices.rotationY(.pi / 4)
+                * Matrices.translation(0, 0, -1)
+                * Matrices.scale(1, 1, 2)
+            cameraUniforms.camera = aspect > 1
+                ? Matrices.orthographic(left: -1.5 * aspect, right: 1.5 * aspect,
+                                        bottom: -1.5, top: 1.5, near: -1000, far: 1000)
+                : Matrices.orthographic(left: -1.5, right: 1.5,
+                                        bottom: -1.5 / aspect, top: 1.5 / aspect,
+                                        near: -1000, far: 1000)
+        } else {
+            cameraUniforms.transform = Matrices.translation(0, 0, -1)
+            cameraUniforms.camera = Matrices.perspective(
+                fovyRadians: .pi / 2, aspect: aspect, near: 0.0001, far: 1000)
+        }
     }
 
     private func makeStateTextures() -> Bool {
@@ -368,19 +439,111 @@ final class RainRenderer {
 
     // MARK: - Per-frame
 
+    private func makeRenderTarget(width: Int, height: Int,
+                                  format: MTLPixelFormat) -> MTLTexture? {
+        let d = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: format, width: max(1, width), height: max(1, height), mipmapped: false)
+        d.usage = [.renderTarget, .shaderRead]
+        d.storageMode = .private
+        return device.makeTexture(descriptor: d)
+    }
+
     private func ensureOutput(width: Int, height: Int) -> MTLTexture? {
         if let existing = rainOutput, outputWidth == width, outputHeight == height {
             return existing
         }
-        let d = MTLTextureDescriptor.texture2DDescriptor(
-            pixelFormat: Self.outputFormat, width: width, height: height, mipmapped: false)
-        d.usage = [.renderTarget, .shaderRead]
-        d.storageMode = .private
-        guard let t = device.makeTexture(descriptor: d) else { return nil }
+        guard let t = makeRenderTarget(width: width, height: height, format: Self.outputFormat)
+        else { return nil }
         rainOutput = t
         outputWidth = width
         outputHeight = height
+
+        let depthDescriptor = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: .depth32Float, width: width, height: height, mipmapped: false)
+        depthDescriptor.usage = [.renderTarget]
+        depthDescriptor.storageMode = .private
+        rainDepth = device.makeTexture(descriptor: depthDescriptor)
+
+        // Pyramid levels are scaled by bloomSize, then halved per level.
+        if bloomEnabled {
+            let scale = config.bloomSize
+            func pyramid() -> [MTLTexture] {
+                (0..<Self.pyramidHeight).compactMap { i in
+                    let divisor = 1 << i
+                    return makeRenderTarget(
+                        width: Int(Double(width) * scale) / divisor,
+                        height: Int(Double(height) * scale) / divisor,
+                        format: Self.outputFormat)
+                }
+            }
+            highPassPyramid = pyramid()
+            hBlurPyramid = pyramid()
+            vBlurPyramid = pyramid()
+            bloomOutput = makeRenderTarget(width: width, height: height, format: Self.outputFormat)
+        }
         return t
+    }
+
+    /// High-pass, blur, and sum the pyramid into a single bloom texture.
+    private func encodeBloom(source: MTLTexture, commandBuffer: MTLCommandBuffer) -> MTLTexture? {
+        guard bloomEnabled,
+              let output = bloomOutput,
+              highPassPyramid.count == Self.pyramidHeight,
+              hBlurPyramid.count == Self.pyramidHeight,
+              vBlurPyramid.count == Self.pyramidHeight else { return nil }
+
+        func screenPass(_ pipeline: MTLRenderPipelineState,
+                        target: MTLTexture,
+                        textures: [MTLTexture],
+                        uniforms: UnsafeRawPointer,
+                        uniformsLength: Int) {
+            let pass = MTLRenderPassDescriptor()
+            pass.colorAttachments[0].texture = target
+            pass.colorAttachments[0].loadAction = .dontCare
+            pass.colorAttachments[0].storeAction = .store
+            guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: pass) else { return }
+            encoder.setRenderPipelineState(pipeline)
+            encoder.setFragmentBytes(uniforms, length: uniformsLength, index: 0)
+            for (i, t) in textures.enumerated() { encoder.setFragmentTexture(t, index: i) }
+            encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+            encoder.endEncoding()
+        }
+
+        for i in 0..<Self.pyramidHeight {
+            let high = highPassPyramid[i]
+            let hBlur = hBlurPyramid[i]
+            let vBlur = vBlurPyramid[i]
+
+            var highUniforms = HighPassUniformsSwift(threshold: Float(config.highPassThreshold))
+            screenPass(highPassPipeline, target: high,
+                       textures: [i == 0 ? source : highPassPyramid[i - 1]],
+                       uniforms: &highUniforms,
+                       uniformsLength: MemoryLayout<HighPassUniformsSwift>.stride)
+
+            // NOTE: width and height are deliberately swapped, reproducing
+            // bloomPass.js. See the comment in bloomBlurFragment.
+            let swappedWidth = Float(high.height)
+            let swappedHeight = Float(high.width)
+
+            var hUniforms = BlurUniformsSwift(direction: SIMD2(1, 0),
+                                              width: swappedWidth, height: swappedHeight)
+            screenPass(blurPipeline, target: hBlur, textures: [high],
+                       uniforms: &hUniforms,
+                       uniformsLength: MemoryLayout<BlurUniformsSwift>.stride)
+
+            var vUniforms = BlurUniformsSwift(direction: SIMD2(0, 1),
+                                              width: swappedWidth, height: swappedHeight)
+            screenPass(blurPipeline, target: vBlur, textures: [hBlur],
+                       uniforms: &vUniforms,
+                       uniformsLength: MemoryLayout<BlurUniformsSwift>.stride)
+        }
+
+        var combineUniforms = CombineUniformsSwift(bloomStrength: Float(config.bloomStrength))
+        screenPass(combinePipeline, target: output, textures: vBlurPyramid,
+                   uniforms: &combineUniforms,
+                   uniformsLength: MemoryLayout<CombineUniformsSwift>.stride)
+
+        return output
     }
 
     /// Renders one frame into `target`.
@@ -394,6 +557,7 @@ final class RainRenderer {
         // Aspect handling, from the original's setSize.
         let aspect = Float(target.width) / Float(max(1, target.height))
         uniforms.screenSize = aspect > 1 ? SIMD2(1, aspect) : SIMD2(1 / aspect, 1)
+        configureCamera(aspect: aspect)
 
         let front = tick % 2
         let back = (tick + 1) % 2
@@ -421,13 +585,22 @@ final class RainRenderer {
         rainPass.colorAttachments[0].loadAction = .clear
         rainPass.colorAttachments[0].storeAction = .store
         rainPass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)
+        if let depth = rainDepth {
+            rainPass.depthAttachment.texture = depth
+            rainPass.depthAttachment.loadAction = .clear
+            rainPass.depthAttachment.storeAction = .dontCare
+            rainPass.depthAttachment.clearDepth = 1.0
+        }
 
         if let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: rainPass) {
             encoder.setRenderPipelineState(rainPipeline)
+            if let depthState { encoder.setDepthStencilState(depthState) }
             var u = uniforms
             var quadGrid = SIMD2<UInt32>(UInt32(numQuadColumns), UInt32(numQuadRows))
+            var cam = cameraUniforms
             encoder.setVertexBytes(&u, length: MemoryLayout<RainUniforms>.stride, index: 0)
             encoder.setVertexBytes(&quadGrid, length: MemoryLayout<SIMD2<UInt32>>.stride, index: 1)
+            encoder.setVertexBytes(&cam, length: MemoryLayout<CameraUniforms>.stride, index: 2)
             encoder.setFragmentBytes(&u, length: MemoryLayout<RainUniforms>.stride, index: 0)
 
             encoder.setVertexTexture(raindropState[front], index: 0)
@@ -447,6 +620,9 @@ final class RainRenderer {
             encoder.endEncoding()
         }
 
+        // --- bloom ---
+        let bloom = encodeBloom(source: output, commandBuffer: commandBuffer) ?? blackTexture
+
         // --- colour ---
         let colorPass = MTLRenderPassDescriptor()
         colorPass.colorAttachments[0].texture = target
@@ -459,7 +635,7 @@ final class RainRenderer {
             var pu = paletteUniforms
             encoder.setFragmentBytes(&pu, length: MemoryLayout<PaletteUniforms>.stride, index: 0)
             encoder.setFragmentTexture(output, index: 0)
-            encoder.setFragmentTexture(blackTexture, index: 1)   // bloom, until M5
+            encoder.setFragmentTexture(bloom, index: 1)
             encoder.setFragmentTexture(paletteTexture, index: 2)
             encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
             encoder.endEncoding()

@@ -342,9 +342,17 @@ constant float2 kQuadCorners[6] = {
     float2(0.0, 0.0), float2(1.0, 1.0), float2(1.0, 0.0)
 };
 
+// Camera and model transform for volumetric mode. Kept in its own buffer so
+// adding it did not disturb the validated RainUniforms layout.
+struct CameraUniforms {
+    float4x4 camera;
+    float4x4 transform;
+};
+
 vertex RainVaryings rainVertex(uint vertexID [[vertex_id]],
                                constant RainUniforms &u [[buffer(0)]],
                                constant uint2 &quadGrid [[buffer(1)]],
+                               constant CameraUniforms &cam [[buffer(2)]],
                                texture2d<float> raindropState [[texture(0)]],
                                texture2d<float> symbolState [[texture(1)]],
                                texture2d<float> effectState [[texture(2)]]) {
@@ -377,11 +385,18 @@ vertex RainVaryings rainVertex(uint vertexID [[vertex_id]],
     }
 
     float4 pos = float4((position - 0.5) * 2.0, quadDepth, 1.0);
-    pos.xy *= u.screenSize;
+
     // Convention note 2: flip so uv.y = 0 lands at the top of the screen,
-    // matching Metal's texture origin. (Volumetric mode gets its own
-    // camera matrix in M6 and will handle this there.)
+    // matching Metal's texture origin, which in turn keeps glyphs upright.
+    // Done before the projection so both paths share it.
     pos.y = -pos.y;
+
+    if (u.volumetric != 0) {
+        pos.x /= u.glyphHeightToWidth;
+        pos = cam.camera * cam.transform * pos;
+    } else {
+        pos.xy *= u.screenSize;
+    }
 
     out.position = pos;
     return out;
@@ -598,4 +613,70 @@ fragment float4 atlasFragment(ScreenVaryings in [[stage_in]],
     float signedDistance = median3(sample);
     float v = clamp((signedDistance - 0.5) * 10.0 + 0.5, 0.0, 1.0);
     return float4(v * 0.2, v, v * 0.3, 1.0);
+}
+
+// MARK: - Bloom
+//
+// Port of bloomPass.{highPass,blur,combine}.frag.glsl.
+//
+// A pyramid of five progressively halved textures. Each level is high-passed
+// (so only bright things bloom), then blurred horizontally and vertically.
+// Summing the levels approximates a wide gaussian far more cheaply than one
+// large kernel would.
+
+struct HighPassUniforms {
+    float threshold;
+};
+
+fragment float4 bloomHighPassFragment(ScreenVaryings in [[stage_in]],
+                                      constant HighPassUniforms &u [[buffer(0)]],
+                                      texture2d<float> tex [[texture(0)]]) {
+    float4 color = tex.sample(linearSampler, in.uv);
+    if (color.r < u.threshold) { color.r = 0.0; }
+    if (color.g < u.threshold) { color.g = 0.0; }
+    if (color.b < u.threshold) { color.b = 0.0; }
+    return color;
+}
+
+struct BlurUniforms {
+    float2 direction;
+    float width;
+    float height;
+};
+
+fragment float4 bloomBlurFragment(ScreenVaryings in [[stage_in]],
+                                  constant BlurUniforms &u [[buffer(0)]],
+                                  texture2d<float> tex [[texture(0)]]) {
+    // NOTE: the original passes viewportWidth as `height` and viewportHeight
+    // as `width` (bloomPass.js). Whether or not that was intended, it makes
+    // the step size an even one pixel on both axes, and changing it would
+    // change how the bloom looks — so the swap is reproduced on the Swift
+    // side and the maths below is left exactly as written.
+    float2 size = u.width > u.height ? float2(u.width / u.height, 1.0)
+                                     : float2(1.0, u.height / u.width);
+    float2 step = u.direction / max(u.width, u.height) * size;
+
+    return tex.sample(linearSampler, in.uv) * 0.442
+         + (tex.sample(linearSampler, in.uv + step)
+          + tex.sample(linearSampler, in.uv - step)) * 0.279;
+}
+
+struct CombineUniforms {
+    float bloomStrength;
+};
+
+fragment float4 bloomCombineFragment(ScreenVaryings in [[stage_in]],
+                                     constant CombineUniforms &u [[buffer(0)]],
+                                     texture2d<float> pyr0 [[texture(0)]],
+                                     texture2d<float> pyr1 [[texture(1)]],
+                                     texture2d<float> pyr2 [[texture(2)]],
+                                     texture2d<float> pyr3 [[texture(3)]],
+                                     texture2d<float> pyr4 [[texture(4)]]) {
+    float4 total = float4(0.0);
+    total += pyr0.sample(linearSampler, in.uv) * 0.96549;
+    total += pyr1.sample(linearSampler, in.uv) * 0.92832;
+    total += pyr2.sample(linearSampler, in.uv) * 0.88790;
+    total += pyr3.sample(linearSampler, in.uv) * 0.84343;
+    total += pyr4.sample(linearSampler, in.uv) * 0.79370;
+    return total * u.bloomStrength;
 }
