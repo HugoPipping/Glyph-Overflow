@@ -128,7 +128,6 @@ final class RainRenderer {
     private var effectState: [MTLTexture] = []
 
     private var rainOutput: MTLTexture?
-    private var rainDepth: MTLTexture?
     private var outputWidth = 0
     private var outputHeight = 0
 
@@ -158,7 +157,6 @@ final class RainRenderer {
     private let highPassPipeline: MTLRenderPipelineState
     private let blurPipeline: MTLRenderPipelineState
     private let combinePipeline: MTLRenderPipelineState
-    private let depthState: MTLDepthStencilState?
 
     private var tick: Int = 0
     private var startTime = CACurrentMediaTime()
@@ -252,8 +250,7 @@ final class RainRenderer {
 
         // Pipelines.
         func pipeline(_ vertexName: String, _ fragmentName: String,
-                      format: MTLPixelFormat, additiveBlend: Bool = false,
-                      depth: Bool = false) -> MTLRenderPipelineState? {
+                      format: MTLPixelFormat, additiveBlend: Bool = false) -> MTLRenderPipelineState? {
             guard let vf = library.makeFunction(name: vertexName),
                   let ff = library.makeFunction(name: fragmentName) else {
                 RainRenderer.fail("missing shader function \(vertexName)/\(fragmentName)")
@@ -263,7 +260,6 @@ final class RainRenderer {
             d.vertexFunction = vf
             d.fragmentFunction = ff
             d.colorAttachments[0].pixelFormat = format
-            if depth { d.depthAttachmentPixelFormat = .depth32Float }
             if additiveBlend {
                 // The original's blend: src one, dst one.
                 d.colorAttachments[0].isBlendingEnabled = true
@@ -282,7 +278,7 @@ final class RainRenderer {
               let p3 = pipeline("computeVertex", "symbolFragment", format: Self.stateFormat),
               let p4 = pipeline("computeVertex", "effectFragment", format: Self.stateFormat),
               let p5 = pipeline("rainVertex", "rainFragment",
-                                format: Self.outputFormat, additiveBlend: true, depth: true),
+                                format: Self.outputFormat, additiveBlend: true),
               let p6 = pipeline("screenVertex", "paletteFragment", format: Self.screenFormat),
               let p7 = pipeline("screenVertex", "bloomHighPassFragment", format: Self.outputFormat),
               let p8 = pipeline("screenVertex", "bloomBlurFragment", format: Self.outputFormat),
@@ -294,12 +290,19 @@ final class RainRenderer {
         effectPipeline = p4; rainPipeline = p5; palettePipeline = p6
         highPassPipeline = p7; blurPipeline = p8; combinePipeline = p9
 
-        // Volumetric quads overlap, so they need depth testing. In 2D there is
-        // one quad at z = 0 and the test is a no-op.
-        let depthDescriptor = MTLDepthStencilDescriptor()
-        depthDescriptor.depthCompareFunction = .less
-        depthDescriptor.isDepthWriteEnabled = true
-        depthState = device.makeDepthStencilState(descriptor: depthDescriptor)
+        // No depth buffer, deliberately.
+        //
+        // Glyph quads are drawn with additive blending, which is
+        // order-independent, so depth testing buys nothing. Worse, it does
+        // active harm in volumetric mode: a quad writes depth across its whole
+        // rectangle, including the transparent area around the glyph, so
+        // nearer quads punch black holes in the rain behind them. Since every
+        // column shares one depth, those holes read as moving vertical bars.
+        //
+        // Verified against the live original, which reports DEPTH_TEST
+        // disabled. (regl's source has a `stateFlag(S_DEPTH_ENABLE, ...)`
+        // declaration that looks like it enables depth by default — it does
+        // not describe the resolved runtime state.)
 
         // Matches the original: no bloom work at all when either knob is off.
         bloomEnabled = config.bloomSize > 0 && config.bloomStrength > 0
@@ -458,12 +461,6 @@ final class RainRenderer {
         outputWidth = width
         outputHeight = height
 
-        let depthDescriptor = MTLTextureDescriptor.texture2DDescriptor(
-            pixelFormat: .depth32Float, width: width, height: height, mipmapped: false)
-        depthDescriptor.usage = [.renderTarget]
-        depthDescriptor.storageMode = .private
-        rainDepth = device.makeTexture(descriptor: depthDescriptor)
-
         // Pyramid levels are scaled by bloomSize, then halved per level.
         if bloomEnabled {
             let scale = config.bloomSize
@@ -585,16 +582,9 @@ final class RainRenderer {
         rainPass.colorAttachments[0].loadAction = .clear
         rainPass.colorAttachments[0].storeAction = .store
         rainPass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)
-        if let depth = rainDepth {
-            rainPass.depthAttachment.texture = depth
-            rainPass.depthAttachment.loadAction = .clear
-            rainPass.depthAttachment.storeAction = .dontCare
-            rainPass.depthAttachment.clearDepth = 1.0
-        }
 
         if let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: rainPass) {
             encoder.setRenderPipelineState(rainPipeline)
-            if let depthState { encoder.setDepthStencilState(depthState) }
             var u = uniforms
             var quadGrid = SIMD2<UInt32>(UInt32(numQuadColumns), UInt32(numQuadRows))
             var cam = cameraUniforms
