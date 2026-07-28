@@ -1,0 +1,110 @@
+# Matrix Digital Rain — macOS screensaver
+#
+#   make            build the .saver bundle
+#   make install    build, install to ~/Library/Screen Savers, reload
+#   make preview    build + run the standalone preview app (fast iteration)
+#   make clean      delete build output
+#
+# No Xcode project needed — this drives swiftc and the Metal compiler directly.
+
+NAME      := MatrixRain
+DEPLOY    := 14.0
+BUILD     := build
+BUNDLE    := $(BUILD)/$(NAME).saver
+INSTALLDIR := $(HOME)/Library/Screen Savers
+
+SWIFT_SRC  := $(shell find Sources -name '*.swift')
+METAL_SRC  := $(wildcard Shaders/*.metal)
+AIR        := $(patsubst Shaders/%.metal,$(BUILD)/air/%.air,$(METAL_SRC))
+
+FRAMEWORKS := -framework ScreenSaver -framework AppKit -framework Metal -framework QuartzCore
+SWIFTFLAGS := -swift-version 5 -module-name $(NAME) -O $(FRAMEWORKS)
+
+.PHONY: all install preview preview-capture test test-config clean uninstall
+
+all: $(BUNDLE)
+
+# ---- shaders -----------------------------------------------------------
+# Compiled ahead of time, so shader mistakes are caught by `make`
+# with real error messages instead of failing silently at runtime.
+
+$(BUILD)/air/%.air: Shaders/%.metal
+	@mkdir -p $(BUILD)/air
+	xcrun -sdk macosx metal -O -std=metal3.0 -c $< -o $@
+
+$(BUILD)/default.metallib: $(AIR)
+	@mkdir -p $(BUILD)
+	xcrun -sdk macosx metallib $(AIR) -o $@
+
+# ---- screensaver bundle ------------------------------------------------
+
+$(BUNDLE): $(SWIFT_SRC) Resources/Info.plist $(BUILD)/default.metallib
+	@mkdir -p $(BUNDLE)/Contents/MacOS $(BUNDLE)/Contents/Resources
+	swiftc $(SWIFTFLAGS) -emit-library -Xlinker -bundle \
+		-target arm64-apple-macos$(DEPLOY)  $(SWIFT_SRC) -o $(BUILD)/$(NAME)-arm64
+	swiftc $(SWIFTFLAGS) -emit-library -Xlinker -bundle \
+		-target x86_64-apple-macos$(DEPLOY) $(SWIFT_SRC) -o $(BUILD)/$(NAME)-x86_64
+	lipo -create $(BUILD)/$(NAME)-arm64 $(BUILD)/$(NAME)-x86_64 \
+		-output $(BUNDLE)/Contents/MacOS/$(NAME)
+	cp Resources/Info.plist $(BUNDLE)/Contents/Info.plist
+	cp $(BUILD)/default.metallib $(BUNDLE)/Contents/Resources/
+	codesign --force --sign - $(BUNDLE)
+	@echo "built $(BUNDLE)"
+
+install: $(BUNDLE)
+	@mkdir -p "$(INSTALLDIR)"
+	rm -rf "$(INSTALLDIR)/$(NAME).saver"
+	cp -R $(BUNDLE) "$(INSTALLDIR)/"
+	@killall legacyScreenSaver 2>/dev/null || true
+	@killall ScreenSaverEngine 2>/dev/null || true
+	@echo "installed to $(INSTALLDIR)/$(NAME).saver"
+	@echo "open System Settings > Screen Saver and pick \"$(NAME)\""
+
+# ---- preview harness ---------------------------------------------------
+# Runs the exact same view in a normal window. The screensaver sandbox is
+# awkward to debug in (no stdout, buggy preview on Tahoe), so day-to-day
+# work happens here and we only install to verify.
+
+$(BUILD)/preview: $(SWIFT_SRC) Preview/main.swift $(BUILD)/default.metallib
+	@mkdir -p $(BUILD)
+	swiftc $(SWIFTFLAGS) -target arm64-apple-macos$(DEPLOY) \
+		$(SWIFT_SRC) Preview/main.swift -o $@
+
+preview: $(BUILD)/preview
+	MATRIX_METALLIB="$(PWD)/$(BUILD)/default.metallib" $(BUILD)/preview
+
+# Headless single-frame capture. Deterministic (TIME is passed to the shader
+# rather than read from the clock), so frames can be diffed between runs and
+# compared against the web original.
+#   make preview-capture OUT=/tmp/frame.png TIME=2.0 SIZE=1280x800
+OUT  ?= $(BUILD)/frame.png
+TIME ?= 2.0
+SIZE ?= 1280x800
+
+preview-capture: $(BUILD)/preview
+	MATRIX_METALLIB="$(PWD)/$(BUILD)/default.metallib" \
+		$(BUILD)/preview --capture "$(OUT)" --time $(TIME) --size $(SIZE)
+
+uninstall:
+	rm -rf "$(INSTALLDIR)/$(NAME).saver"
+	@killall legacyScreenSaver 2>/dev/null || true
+
+clean:
+	rm -rf $(BUILD)
+
+# ---- tests -------------------------------------------------------------
+# Parity check: runs Rezmason's original config.js in JavaScriptCore and
+# diffs it against our Swift port across a spread of parameter sets.
+
+CONFIG_SRC := $(shell find Sources/Config -name '*.swift')
+
+$(BUILD)/test-config: $(CONFIG_SRC) Tests/ConfigParity/main.swift
+	@mkdir -p $(BUILD)
+	swiftc -swift-version 5 -O -framework JavaScriptCore \
+		-target arm64-apple-macos$(DEPLOY) \
+		$(CONFIG_SRC) Tests/ConfigParity/main.swift -o $@
+
+test-config: $(BUILD)/test-config
+	@$(BUILD)/test-config
+
+test: test-config

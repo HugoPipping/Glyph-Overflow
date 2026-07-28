@@ -1,0 +1,35 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(sw_vers)",
+      "Bash(xcode-select -p)",
+      "Bash(xcodebuild -version)",
+      "Read(//Library/Developer/CommandLineTools/SDKs/**)",
+      "Read(//Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk/System/Library/Frameworks/ScreenSaver.framework/**)",
+      "Read(//Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk/System/Library/Frameworks/**)",
+      "Bash(swift --version)",
+      "Bash(xcrun -sdk macosx metal --version)",
+      "WebFetch(domain:github.com)",
+      "WebSearch",
+      "Bash(mdfind \"kMDItemCFBundleIdentifier == 'com.apple.dt.Xcode'\")",
+      "Read(//Users/hugo/Applications/**)",
+      "Read(//Users/hugo/Library/Developer/**)",
+      "Bash(xcrun --find xcodebuild)",
+      "Bash(git clone *)",
+      "Bash(xcodebuild -downloadComponent MetalToolchain)",
+      "Bash(make)",
+      "Bash(/private/tmp/claude-501/-Users-hugo-Claude-Matrix-Digital-Rain-Screensaver/0a4d334b-e821-4f55-8739-c8d897eabc9c/scratchpad/shot.sh)",
+      "Bash(make install *)",
+      "Bash(sed -i '' 's/^\\\\.PHONY: all install preview clean uninstall$/.PHONY: all install preview preview-capture clean uninstall/' Makefile)",
+      "Bash(make preview-capture *)",
+      "Bash(make clean *)",
+      "Bash(mkdir -p Tests/ConfigParity)",
+      "Bash(mv Tests/ConfigParity.swift Tests/ConfigParity/main.swift)",
+      "Bash(sed -i '' 's|Tests/ConfigParity\\\\.swift|Tests/ConfigParity/main.swift|g' Makefile)",
+      "Bash(make test-config *)",
+      "Bash(git init *)",
+      "Bash(git add *)",
+      "Bash(git -c user.name=Hugo -c user.email=hugo.pipping@gmail.com commit -q -m ' *)"
+    ]
+  }
+}

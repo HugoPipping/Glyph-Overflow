@@ -1,0 +1,77 @@
+# Matrix Digital Rain — macOS Screensaver
+
+A native Swift + Metal port of [Rezmason's Matrix](https://github.com/Rezmason/matrix),
+packaged as an offline macOS screensaver.
+
+See [PLAN.md](PLAN.md) for scope and milestones.
+
+## Requirements
+
+- macOS 14+ (developed on macOS 26 Tahoe)
+- Xcode with the Metal Toolchain component:
+  ```bash
+  xcodebuild -downloadComponent MetalToolchain
+  ```
+
+There is no `.xcodeproj` — the `Makefile` drives `swiftc` and the Metal compiler
+directly. That keeps the build to one readable file.
+
+## Everyday commands
+
+Fast iteration — runs the same view in a normal window:
+
+```bash
+make preview
+```
+
+Render one frame headlessly to a PNG (no Screen Recording permission needed —
+this is how we compare frames against the web original):
+
+```bash
+make preview-capture OUT=/tmp/frame.png TIME=2.0 SIZE=1280x800
+```
+
+Install into `~/Library/Screen Savers` and reload the screensaver host:
+
+```bash
+make install
+```
+
+Then open **System Settings → Screen Saver** and pick *Matrix Digital Rain*.
+
+Other targets: `make` (build only), `make clean`, `make uninstall`.
+
+## Layout
+
+```
+Sources/          Swift: the ScreenSaverView, renderer, resource lookup
+Shaders/          Metal shaders, compiled ahead of time by the Makefile
+Resources/        Info.plist and bundled assets
+Preview/          Standalone dev harness (window mode + headless capture)
+reference/        Rezmason's original, cloned for reference — not shipped
+build/            Build output (gitignored)
+```
+
+## Development notes
+
+The screensaver sandbox on macOS 26 is a poor debugging environment: `print()`
+goes nowhere useful, the settings pane spawns two instances, and every change
+needs a reinstall. So day-to-day work happens in `make preview`, and we only
+`make install` to verify.
+
+Three macOS 26 quirks are handled in `MatrixRainView.updateDrawableSize()`:
+the view's initial `bounds` is `0×0`; `bounds` can arrive in backing pixels
+rather than points; and the layer needs an explicit `contentsScale` or Retina
+output is blurry.
+
+A `WKWebView` wrapper around the original web version is **not** viable —
+since macOS 26.4, WebView content inside a screensaver goes blank after about
+three seconds. Hence the native port.
+
+## Credits
+
+Based on [Rezmason/matrix](https://github.com/Rezmason/matrix) (MIT, © 2018 Rezmason).
+
+Glyph sets derive from third-party fonts — Symbola (George Douros), Silubur
+(Robert Pfeffer) and Huberfish (Teague Chrystie). See the Colophon in the
+original project's README.

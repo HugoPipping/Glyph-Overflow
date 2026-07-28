@@ -1,0 +1,134 @@
+import Foundation
+
+/// Every knob the effect exposes.
+///
+/// Port of the `defaults` object in `js/config.js`. Field names and default
+/// values are kept identical to the original so the two can be compared
+/// line by line — including the ones we don't use (see `Unused` below).
+struct MatrixConfig {
+
+    // MARK: Glyphs
+    var font = "matrixcode"
+    /// Post-processing effect: palette | plain | pride | stripes | image | mirror | none
+    var effect = "palette"
+    /// Texture layered over the base glyph layer.
+    var baseTexture: String?
+    /// Texture layered over the glint layer.
+    var glintTexture: String?
+
+    // MARK: Colour
+    /// The colour "behind" the glyphs.
+    var backgroundColor = MatrixColor.hsl(0, 0, 0)
+    /// Whether the "cursor" — the brightest glyph at the bottom of a
+    /// raindrop — gets its own colour.
+    var isolateCursor = true
+    var cursorColor = MatrixColor.hsl(0.242, 1, 0.73)
+    var cursorIntensity: Double = 2
+    /// Whether per-glyph highlights ("glints") appear.
+    var isolateGlint = false
+    var glintColor = MatrixColor.hsl(0, 0, 1)
+    var glintIntensity: Double = 1
+    /// The ramp glyph brightness is mapped through.
+    var palette: [PaletteEntry] = [
+        PaletteEntry(color: .hsl(0.3, 0.9, 0.0), at: 0.0),
+        PaletteEntry(color: .hsl(0.3, 0.9, 0.2), at: 0.2),
+        PaletteEntry(color: .hsl(0.3, 0.9, 0.7), at: 0.7),
+        PaletteEntry(color: .hsl(0.3, 0.9, 0.8), at: 0.8),
+    ]
+
+    // MARK: Motion
+    /// Global multiplier on every animation.
+    var animationSpeed: Double = 1
+    var fps: Double = 60
+    /// How fast volumetric rain approaches the eye.
+    var forwardSpeed: Double = 0.25
+    /// How fast raindrops descend.
+    var fallSpeed: Double = 0.3
+    /// How fast glyphs change symbol.
+    var cycleSpeed: Double = 0.03
+    /// Minimum frames between glyph changes.
+    var cycleFrameSkip: Int = 1
+
+    // MARK: Bloom
+    var bloomStrength: Double = 0.7
+    var bloomSize: Double = 0.4
+    /// Minimum brightness that still gets blurred.
+    var highPassThreshold: Double = 0.1
+
+    // MARK: Brightness
+    var baseBrightness: Double = -0.5
+    var baseContrast: Double = 1.1
+    var glintBrightness: Double = -1.5
+    var glintContrast: Double = 2.5
+    /// Global brightness override. Only applied when > 0.
+    var brightnessOverride: Double = 0.0
+    /// Below this, a glyph counts as invisible.
+    var brightnessThreshold: Double = 0
+    /// Rate at which glyphs light up and dim.
+    var brightnessDecay: Double = 1.0
+    /// Random per-pixel dimming, to hide colour banding.
+    var ditherMagnitude: Double = 0.05
+
+    // MARK: Grid
+    /// Longest dimension of the glyph grid, in glyphs.
+    var numColumns: Int = 80
+    /// In volumetric mode, actual columns relative to the grid.
+    var density: Double = 1
+    var glyphEdgeCrop: Double = 0.0
+    var glyphHeightToWidth: Double = 1
+    var glyphVerticalSpacing: Double = 1
+    var glyphFlip = false
+    /// Degrees. The original only really supports multiples of 90.
+    var glyphRotation: Double = 0
+    /// Angle rain falls at, in **radians**.
+    var slant: Double = 0
+    /// Whether glyphs arc around a centre instead of sitting in a grid.
+    var isPolar = false
+    /// Frequency and length of raindrops within a column.
+    var raindropLength: Double = 0.75
+    /// Render scale multiplier.
+    var resolution: Double = 0.75
+    var volumetric = false
+    var isometric = false
+
+    // MARK: Set dressing
+    var hasThunder = false
+    /// "box" | "circle" | nil
+    var rippleTypeName: String?
+    var rippleThickness: Double = 0.2
+    var rippleScale: Double = 30
+    var rippleSpeed: Double = 0.2
+    var skipIntro = true
+
+    // MARK: Effect inputs
+    /// Alternating stripe colours for the "stripes" effect.
+    var stripeColors: [MatrixColor] = []
+    /// Image for the "image" effect. In the original this is a URL; here it
+    /// is a local file path, since the screensaver runs offline.
+    var backgroundImagePath: String?
+    /// Webcam input. Always false here — a screensaver cannot ask for camera
+    /// permission. Kept so pasted configs don't fail to parse.
+    var useCamera = false
+
+    // MARK: Resolved from the font table (not user-settable)
+    var glyphMSDF = "matrixcode_msdf"
+    var glintMSDF: String?
+    var glyphSequenceLength: Int = 57
+    var glyphTextureGridColumns: Int = 8
+    var glyphTextureGridRows: Int = 8
+    var baseTextureName: String?
+    var glintTextureName: String?
+    var hasBaseTexture: Bool { baseTextureName != nil }
+    var hasGlintTexture: Bool { glintTextureName != nil }
+
+    // MARK: Unused
+    // Present in the original's parameter surface but with no effect. Kept so
+    // that pasting a full URL never silently drops something a user typed.
+    /// Parsed but never read by any shader in the original.
+    var glyphIntensity: Double = 1
+    /// Looping-video export mode; not meaningful in a screensaver.
+    var loops = false
+    /// Looking Glass holographic display; out of scope (needs the hardware).
+    var useHoloplay = false
+    var testFix: String?
+}

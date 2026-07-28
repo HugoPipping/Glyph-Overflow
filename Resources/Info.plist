@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleExecutable</key>
+	<string>MatrixRain</string>
+	<key>CFBundleIdentifier</key>
+	<string>com.hugo.matrixrain</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>MatrixRain</string>
+	<key>CFBundleDisplayName</key>
+	<string>Matrix Digital Rain</string>
+	<!-- BNDL, not APPL: a .saver is a plug-in bundle, not an application. -->
+	<key>CFBundlePackageType</key>
+	<string>BNDL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>0.1.0</string>
+	<key>CFBundleVersion</key>
+	<string>1</string>
+	<!-- Must match the @objc(...) name on the ScreenSaverView subclass. -->
+	<key>NSPrincipalClass</key>
+	<string>MatrixRainView</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>14.0</string>
+	<key>NSHumanReadableCopyright</key>
+	<string>Based on Rezmason's Matrix (MIT). Ported to Metal.</string>
+</dict>
+</plist>

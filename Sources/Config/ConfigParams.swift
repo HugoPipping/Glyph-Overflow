@@ -1,0 +1,308 @@
+import Foundation
+
+/// Builds a `MatrixConfig` from named parameters.
+///
+/// Port of the `paramMapping` table and default export of `js/config.js`.
+/// This is "link fu" re-implemented: the original reads these from a URL
+/// query string, and so can we — but they can equally come from the settings
+/// panel or a saved preset.
+enum ConfigParams {
+
+    // MARK: - JS-compatible scalar parsing
+    //
+    // JavaScript's parseFloat/parseInt read a leading number and ignore the
+    // rest ("1.5abc" -> 1.5), and yield NaN when there is no number at all.
+    // Swift's Double(_:) rejects both, so Scanner is the closer match.
+
+    static func jsParseFloat(_ s: String) -> Double? {
+        let scanner = Scanner(string: s)
+        guard let value = scanner.scanDouble() else { return nil }
+        return value.isNaN ? nil : value
+    }
+
+    static func jsParseInt(_ s: String) -> Int? {
+        let scanner = Scanner(string: s)
+        return scanner.scanInt()
+    }
+
+    /// The original's `isTrue`: substring test, not equality.
+    static func isTrue(_ s: String) -> Bool {
+        s.lowercased().contains("true")
+    }
+
+    private static func clamp(_ v: Double, _ lo: Double, _ hi: Double) -> Double {
+        max(lo, min(hi, v))
+    }
+
+    // MARK: - Colour list parsing
+
+    /// "r,g,b" or "h,s,l" -> one colour.
+    static func parseColor(_ s: String, isHSL: Bool) -> MatrixColor? {
+        let v = s.split(separator: ",").compactMap { jsParseFloat(String($0)) }
+        guard v.count >= 3 else { return nil }
+        return isHSL ? .hsl(v[0], v[1], v[2]) : .rgb(v[0], v[1], v[2])
+    }
+
+    /// Flat triples -> many colours. Trailing partial group is dropped,
+    /// matching the original's `Math.floor(values.length / 3)`.
+    static func parseColors(_ s: String, isHSL: Bool) -> [MatrixColor]? {
+        let v = s.split(separator: ",").compactMap { jsParseFloat(String($0)) }
+        let count = v.count / 3
+        guard count > 0 else { return nil }
+        return (0..<count).map { i in
+            let c = Array(v[(i * 3)..<(i * 3 + 3)])
+            return isHSL ? .hsl(c[0], c[1], c[2]) : .rgb(c[0], c[1], c[2])
+        }
+    }
+
+    /// Flat quadruples (r,g,b,position) -> a palette ramp.
+    static func parsePalette(_ s: String, isHSL: Bool) -> [PaletteEntry]? {
+        let v = s.split(separator: ",").compactMap { jsParseFloat(String($0)) }
+        let count = v.count / 4
+        guard count > 0 else { return nil }
+        return (0..<count).map { i in
+            let c = Array(v[(i * 4)..<(i * 4 + 4)])
+            let color: MatrixColor = isHSL ? .hsl(c[0], c[1], c[2]) : .rgb(c[0], c[1], c[2])
+            return PaletteEntry(color: color, at: c[3])
+        }
+    }
+
+    // MARK: - Parameter table
+
+    /// `key` is the config field a parameter targets — several parameter
+    /// names share one key (e.g. `width` and `numColumns`), which is how the
+    /// original's aliases work.
+    private struct ParamSpec {
+        let key: String
+        let apply: (String) -> ((inout MatrixConfig) -> Void)?
+    }
+
+    private static func number(_ key: String,
+                               lo: Double = -.infinity,
+                               hi: Double = .infinity,
+                               _ set: @escaping (inout MatrixConfig, Double) -> Void) -> ParamSpec {
+        ParamSpec(key: key) { s in
+            guard let v = jsParseFloat(s) else { return nil }
+            let clamped = clamp(v, lo, hi)
+            return { c in set(&c, clamped) }
+        }
+    }
+
+    private static func flag(_ key: String,
+                             _ set: @escaping (inout MatrixConfig, Bool) -> Void) -> ParamSpec {
+        ParamSpec(key: key) { s in { c in set(&c, isTrue(s)) } }
+    }
+
+    private static func text(_ key: String,
+                             _ set: @escaping (inout MatrixConfig, String) -> Void) -> ParamSpec {
+        ParamSpec(key: key) { s in { c in set(&c, s) } }
+    }
+
+    private static let specs: [String: ParamSpec] = {
+        var t: [String: ParamSpec] = [:]
+
+        // Handled specially in build(), but must be recognised so they are
+        // not reported as unknown.
+        t["version"] = text("version") { _, _ in }
+        t["font"] = text("font") { _, _ in }
+        t["testFix"] = text("testFix") { c, v in c.testFix = v }
+
+        t["effect"] = text("effect") { c, v in c.effect = v }
+        t["camera"] = flag("useCamera") { c, v in c.useCamera = v }
+
+        t["numColumns"] = ParamSpec(key: "numColumns") { s in
+            guard let v = jsParseInt(s) else { return nil }
+            return { c in c.numColumns = v }
+        }
+        t["density"] = number("density", lo: 0) { c, v in c.density = v }
+        t["resolution"] = number("resolution") { c, v in c.resolution = v }
+        t["animationSpeed"] = number("animationSpeed") { c, v in c.animationSpeed = v }
+        t["forwardSpeed"] = number("forwardSpeed") { c, v in c.forwardSpeed = v }
+        t["cycleSpeed"] = number("cycleSpeed") { c, v in c.cycleSpeed = v }
+        t["fallSpeed"] = number("fallSpeed") { c, v in c.fallSpeed = v }
+        t["raindropLength"] = number("raindropLength") { c, v in c.raindropLength = v }
+
+        // The only parameter that changes units: degrees in, radians stored.
+        t["slant"] = ParamSpec(key: "slant") { s in
+            guard let v = jsParseFloat(s) else { return nil }
+            return { c in c.slant = v * .pi / 180 }
+        }
+
+        t["bloomSize"] = number("bloomSize", lo: 0, hi: 1) { c, v in c.bloomSize = v }
+        t["bloomStrength"] = number("bloomStrength", lo: 0, hi: 1) { c, v in c.bloomStrength = v }
+        t["ditherMagnitude"] = number("ditherMagnitude", lo: 0, hi: 1) { c, v in c.ditherMagnitude = v }
+        t["cursorIntensity"] = number("cursorIntensity", lo: 0) { c, v in c.cursorIntensity = v }
+        t["glyphIntensity"] = number("glyphIntensity", lo: 0) { c, v in c.glyphIntensity = v }
+        t["glyphRotation"] = number("glyphRotation", lo: 0) { c, v in c.glyphRotation = v }
+        t["fps"] = number("fps", lo: 0, hi: 60) { c, v in c.fps = v }
+
+        t["volumetric"] = flag("volumetric") { c, v in c.volumetric = v }
+        t["glyphFlip"] = flag("glyphFlip") { c, v in c.glyphFlip = v }
+        t["skipIntro"] = flag("skipIntro") { c, v in c.skipIntro = v }
+        t["isometric"] = flag("isometric") { c, v in c.isometric = v }
+        t["loops"] = flag("loops") { c, v in c.loops = v }
+
+        // In the original this is a remote image URL. Offline, it is a path.
+        t["url"] = text("backgroundImagePath") { c, v in c.backgroundImagePath = v }
+
+        // Colours, in RGB and HSL flavours.
+        for (name, isHSL) in [("palette", false), ("paletteHSL", true)] {
+            t[name] = ParamSpec(key: "palette") { s in
+                guard let p = parsePalette(s, isHSL: isHSL) else { return nil }
+                return { c in c.palette = p }
+            }
+        }
+        for (name, isHSL) in [("stripeColors", false), ("stripeHSL", true)] {
+            t[name] = ParamSpec(key: "stripeColors") { s in
+                guard let v = parseColors(s, isHSL: isHSL) else { return nil }
+                return { c in c.stripeColors = v }
+            }
+        }
+        for (name, isHSL) in [("backgroundColor", false), ("backgroundHSL", true)] {
+            t[name] = ParamSpec(key: "backgroundColor") { s in
+                guard let v = parseColor(s, isHSL: isHSL) else { return nil }
+                return { c in c.backgroundColor = v }
+            }
+        }
+        for (name, isHSL) in [("cursorColor", false), ("cursorHSL", true)] {
+            t[name] = ParamSpec(key: "cursorColor") { s in
+                guard let v = parseColor(s, isHSL: isHSL) else { return nil }
+                return { c in c.cursorColor = v }
+            }
+        }
+        for (name, isHSL) in [("glintColor", false), ("glintHSL", true)] {
+            t[name] = ParamSpec(key: "glintColor") { s in
+                guard let v = parseColor(s, isHSL: isHSL) else { return nil }
+                return { c in c.glintColor = v }
+            }
+        }
+
+        // Aliases, from the bottom of the original's paramMapping.
+        t["paletteRGB"] = t["palette"]
+        t["stripeRGB"] = t["stripeColors"]
+        t["backgroundRGB"] = t["backgroundColor"]
+        t["cursorRGB"] = t["cursorColor"]
+        t["glintRGB"] = t["glintColor"]
+        t["width"] = t["numColumns"]
+        t["dropLength"] = t["raindropLength"]
+        t["angle"] = t["slant"]
+        t["colors"] = t["stripeColors"]
+
+        // Recognised by the original but with no effect here.
+        t["renderer"] = text("renderer") { _, _ in }
+        t["suppressWarnings"] = flag("suppressWarnings") { _, _ in }
+        t["once"] = flag("once") { _, _ in }
+
+        return t
+    }()
+
+    static var knownParameterNames: [String] { specs.keys.sorted() }
+
+    // MARK: - Building
+
+    struct BuildResult {
+        var config: MatrixConfig
+        /// Parameter names that are not recognised at all.
+        var unknown: [String] = []
+        /// Recognised names whose value could not be parsed, and so were
+        /// ignored — the original silently drops these.
+        var unparsed: [String] = []
+        /// The version actually used, after alias resolution and fallback.
+        var resolvedVersion: String = "classic"
+    }
+
+    static func build(_ params: [String: String]) -> BuildResult {
+        var result = BuildResult(config: MatrixConfig())
+
+        // 1. Sort the incoming parameters.
+        var appliers: [(inout MatrixConfig) -> Void] = []
+        var setKeys = Set<String>()
+
+        for (name, raw) in params.sorted(by: { $0.key < $1.key }) {
+            guard let spec = specs[name] else {
+                result.unknown.append(name)
+                continue
+            }
+            guard let apply = spec.apply(raw) else {
+                result.unparsed.append(name)
+                continue
+            }
+            appliers.append(apply)
+            setKeys.insert(spec.key)
+        }
+
+        var c = MatrixConfig()
+
+        // 2. Version preset over defaults.
+        let (versionName, applyVersion) = Versions.preset(named: params["version"])
+        applyVersion(&c)
+        result.resolvedVersion = versionName
+        let versionFont = c.font
+
+        // 3. Resolve the glyph set: parameter, then version, then default —
+        //    skipping any name that isn't a real font.
+        let fontName = [params["font"], versionFont, "matrixcode"]
+            .compactMap { $0 }
+            .first { Fonts.all[$0] != nil } ?? "matrixcode"
+        let font = Fonts.all[fontName]!
+        c.font = fontName
+        c.glyphMSDF = font.glyphMSDF
+        c.glintMSDF = font.glintMSDF
+        c.glyphSequenceLength = font.glyphSequenceLength
+        c.glyphTextureGridColumns = font.glyphTextureGridSize.0
+        c.glyphTextureGridRows = font.glyphTextureGridSize.1
+
+        // 4. Parameters last, so they beat both defaults and the version.
+        for apply in appliers { apply(&c) }
+
+        // 5. Choosing an effect resets the colours it would otherwise
+        //    inherit from the version, unless they were given explicitly.
+        if setKeys.contains("effect") {
+            if !setKeys.contains("cursorColor") { c.cursorColor = .hsl(0, 0, 1) }
+            if !setKeys.contains("cursorIntensity") { c.cursorIntensity = 2 }
+            if !setKeys.contains("glintColor") { c.glintColor = .hsl(0, 0, 1) }
+            if !setKeys.contains("glyphIntensity") { c.glyphIntensity = 1 }
+        }
+
+        // 6. Surface textures named by the version.
+        c.baseTextureName = c.baseTexture.flatMap { Fonts.textures[$0] }
+        c.glintTextureName = c.glintTexture.flatMap { Fonts.textures[$0] }
+
+        // 7. Zero bloom size means no bloom at all.
+        if c.bloomSize <= 0 { c.bloomStrength = 0 }
+
+        result.config = c
+        return result
+    }
+
+    // MARK: - Link fu
+    //
+    // Accepts a full Rezmason URL, a bare query string, or the fragment after
+    // "?" — so a config can be moved from the browser by copy and paste.
+
+    static func parameters(from input: String) -> [String: String] {
+        var query = input.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        if let questionMark = query.firstIndex(of: "?") {
+            query = String(query[query.index(after: questionMark)...])
+        }
+        if let hash = query.firstIndex(of: "#") {
+            query = String(query[..<hash])
+        }
+
+        var out: [String: String] = [:]
+        for pair in query.split(separator: "&") {
+            guard let equals = pair.firstIndex(of: "=") else { continue }
+            let name = String(pair[..<equals])
+            let value = String(pair[pair.index(after: equals)...])
+                .replacingOccurrences(of: "+", with: " ")
+            guard !name.isEmpty else { continue }
+            out[name] = value.removingPercentEncoding ?? value
+        }
+        return out
+    }
+
+    static func build(link: String) -> BuildResult {
+        build(parameters(from: link))
+    }
+}
