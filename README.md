@@ -16,6 +16,28 @@ See [PLAN.md](PLAN.md) for scope and milestones.
 There is no `.xcodeproj` — the `Makefile` drives `swiftc` and the Metal compiler
 directly. That keeps the build to one readable file.
 
+## Building a release
+
+```bash
+make release
+```
+
+Produces `build/MatrixDigitalRain-<version>.zip` containing both bundles,
+`INSTALL.md` and `LICENSE`. Both are universal (arm64 + x86_64) and ad-hoc
+signed, so recipients must right-click → Open once to get past Gatekeeper.
+
+To sign properly instead, you need an Apple Developer account ($99/yr) and
+then, in place of the `codesign --force --sign -` lines in the Makefile:
+
+```bash
+codesign --force --options runtime --sign "Developer ID Application: YOUR NAME (TEAMID)" <bundle>
+xcrun notarytool submit <zip> --apple-id <you> --team-id <TEAMID> --wait
+xcrun stapler staple <bundle>
+```
+
+Note the packaging uses `ditto`, not `zip` — plain `zip` drops the code
+signature and recipients get a broken bundle.
+
 ## Everyday commands
 
 Fast iteration — runs the same view in a normal window:
@@ -31,6 +53,12 @@ this is how we compare frames against the web original):
 make preview-capture OUT=/tmp/frame.png TIME=2.0 SIZE=1280x800
 ```
 
+Build and run the standalone app:
+
+```bash
+make run-app
+```
+
 Install into `~/Library/Screen Savers` and reload the screensaver host:
 
 ```bash
@@ -44,7 +72,8 @@ Other targets: `make` (build only), `make clean`, `make uninstall`.
 ## Layout
 
 ```
-Sources/          Swift: the ScreenSaverView, renderer, resource lookup
+Sources/          Swift: the ScreenSaverView, renderer, settings, resource lookup
+App/              Standalone app entry point and menus
 Shaders/          Metal shaders, compiled ahead of time by the Makefile
 Resources/        Info.plist and bundled assets
 Preview/          Standalone dev harness (window mode + headless capture)

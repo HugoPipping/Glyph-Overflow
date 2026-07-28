@@ -20,7 +20,7 @@ AIR        := $(patsubst Shaders/%.metal,$(BUILD)/air/%.air,$(METAL_SRC))
 FRAMEWORKS := -framework ScreenSaver -framework AppKit -framework Metal -framework QuartzCore
 SWIFTFLAGS := -swift-version 5 -module-name $(NAME) -O $(FRAMEWORKS)
 
-.PHONY: all install preview preview-capture settings fullscreen test test-config test-settings test-atlas clean uninstall
+.PHONY: all install preview preview-capture settings fullscreen app run-app release test test-config test-settings test-atlas clean uninstall
 
 all: $(BUNDLE)
 
@@ -153,3 +153,54 @@ $(BUILD)/test-atlas: $(CONFIG_SRC) Tests/AtlasAudit/main.swift
 
 test-atlas: $(BUILD)/test-atlas
 	@MATRIX_RESOURCES="$(PWD)/Resources" $(BUILD)/test-atlas
+
+# ---- standalone app ----------------------------------------------------
+# Same renderer, same settings, different container. Universal so friends on
+# Intel Macs can run it too.
+
+# The user-facing name has spaces; make cannot have spaces in a target, or it
+# splits them into three targets and builds everything three times. So the
+# build path is space-free and the pretty name is applied when packaging.
+APPNAME := Matrix Digital Rain
+APP     := $(BUILD)/MatrixDigitalRain.app
+APPEXEC := MatrixDigitalRain
+
+$(APP): $(SWIFT_SRC) App/main.swift Resources/app/Info.plist $(BUILD)/default.metallib
+	@rm -rf "$(APP)"
+	@mkdir -p "$(APP)/Contents/MacOS" "$(APP)/Contents/Resources"
+	swiftc $(SWIFTFLAGS) -target arm64-apple-macos$(DEPLOY) \
+		$(SWIFT_SRC) App/main.swift -o $(BUILD)/$(APPEXEC)-arm64
+	swiftc $(SWIFTFLAGS) -target x86_64-apple-macos$(DEPLOY) \
+		$(SWIFT_SRC) App/main.swift -o $(BUILD)/$(APPEXEC)-x86_64
+	lipo -create $(BUILD)/$(APPEXEC)-arm64 $(BUILD)/$(APPEXEC)-x86_64 \
+		-output "$(APP)/Contents/MacOS/$(APPEXEC)"
+	cp Resources/app/Info.plist "$(APP)/Contents/Info.plist"
+	cp Resources/app/AppIcon.icns "$(APP)/Contents/Resources/"
+	cp $(BUILD)/default.metallib "$(APP)/Contents/Resources/"
+	cp -R Resources/fonts Resources/textures "$(APP)/Contents/Resources/"
+	codesign --force --sign - "$(APP)"
+	@echo "built $(APP)"
+
+app: $(APP)
+
+run-app: $(APP)
+	open "$(APP)"
+
+# ---- release -----------------------------------------------------------
+# Both bundles plus install notes, zipped for handing to someone.
+
+VERSION := 0.9.0
+RELEASE := $(BUILD)/MatrixDigitalRain-$(VERSION)
+
+release: $(BUNDLE) $(APP)
+	@rm -rf "$(RELEASE)" "$(RELEASE).zip"
+	@mkdir -p "$(RELEASE)"
+	cp -R $(BUNDLE) "$(RELEASE)/"
+	cp -R "$(APP)" "$(RELEASE)/$(APPNAME).app"
+	cp INSTALL.md LICENSE "$(RELEASE)/"
+	@# ditto preserves the bundles' signatures and resource forks; plain zip does not.
+	ditto -c -k --sequesterRsrc --keepParent "$(RELEASE)" "$(RELEASE).zip"
+	@echo ""
+	@echo "release ready:"
+	@echo "  $(RELEASE).zip"
+	@du -h "$(RELEASE).zip" | cut -f1 | sed 's/^/  size: /'
