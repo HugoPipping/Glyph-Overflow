@@ -38,7 +38,8 @@
       "Bash(MATRIX_METALLIB=__TRACKED_VAR__/build/default.metallib MATRIX_RESOURCES=__TRACKED_VAR__/Resources ./build/preview --capture __TRACKED_VAR__/nodepth_3d.png --config 'version=3d&density=3&numColumns=40&forwardSpeed=0.05' --time 8.0 --warmup 360 --size 900x560)",
       "Bash(python3 -c \"import PIL; print\\('PIL', PIL.__version__\\)\")",
       "Bash(MATRIX_METALLIB=__TRACKED_VAR__/build/default.metallib MATRIX_RESOURCES=__TRACKED_VAR__/Resources ./build/preview --capture __TRACKED_VAR__/linkfu.png --config 'https://rezmason.github.io/matrix/?version=paradise&numColumns=30' --time 8 --warmup 200 --size 300x200)",
-      "Bash(MATRIX_METALLIB=__TRACKED_VAR__/build/default.metallib MATRIX_RESOURCES=__TRACKED_VAR__/Resources ./build/preview --capture __TRACKED_VAR__/unknown.png --config 'version=classic&bogusParam=7&anotherBogus=x' --time 4 --warmup 100 --size 300x200)"
+      "Bash(MATRIX_METALLIB=__TRACKED_VAR__/build/default.metallib MATRIX_RESOURCES=__TRACKED_VAR__/Resources ./build/preview --capture __TRACKED_VAR__/unknown.png --config 'version=classic&bogusParam=7&anotherBogus=x' --time 4 --warmup 100 --size 300x200)",
+      "Bash(make test-settings *)"
     ]
   }
 }

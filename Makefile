@@ -20,7 +20,7 @@ AIR        := $(patsubst Shaders/%.metal,$(BUILD)/air/%.air,$(METAL_SRC))
 FRAMEWORKS := -framework ScreenSaver -framework AppKit -framework Metal -framework QuartzCore
 SWIFTFLAGS := -swift-version 5 -module-name $(NAME) -O $(FRAMEWORKS)
 
-.PHONY: all install preview preview-capture test test-config clean uninstall
+.PHONY: all install preview preview-capture settings test test-config test-settings clean uninstall
 
 all: $(BUNDLE)
 
@@ -109,4 +109,27 @@ $(BUILD)/test-config: $(CONFIG_SRC) Tests/ConfigParity/main.swift
 test-config: $(BUILD)/test-config
 	@$(BUILD)/test-config
 
-test: test-config
+test: test-config test-settings
+
+# Settings panel: driven through NSControl target/action, the same path a real
+# click takes. Rendering the panel to an image does not work headlessly, so
+# these check behaviour and layout geometry instead.
+
+PANEL_SRC := $(shell find Sources -name '*.swift')
+
+$(BUILD)/test-settings: $(PANEL_SRC) Tests/SettingsPanel/main.swift $(BUILD)/default.metallib
+	@mkdir -p $(BUILD)
+	swiftc -swift-version 5 -O $(FRAMEWORKS) \
+		-target arm64-apple-macos$(DEPLOY) \
+		$(PANEL_SRC) Tests/SettingsPanel/main.swift -o $@
+
+# The resource paths matter here: the panel embeds a live preview, so without
+# them the preview fails to load its atlas and the test would pass while the
+# most visible part of the panel was broken.
+test-settings: $(BUILD)/test-settings
+	@MATRIX_METALLIB="$(PWD)/$(BUILD)/default.metallib" MATRIX_RESOURCES="$(PWD)/Resources" \
+		$(BUILD)/test-settings
+
+settings: $(BUILD)/preview
+	MATRIX_METALLIB="$(PWD)/$(BUILD)/default.metallib" MATRIX_RESOURCES="$(PWD)/Resources" \
+		$(BUILD)/preview --settings

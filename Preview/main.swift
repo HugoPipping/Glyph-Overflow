@@ -24,7 +24,7 @@ func argValue(_ name: String) -> String? {
 
 // MARK: - Headless capture
 
-if let outputPath = argValue("--capture") {
+if let outputPath = argValue("--capture"), !CommandLine.arguments.contains("--settings") {
     let time = Float(argValue("--time") ?? "") ?? 2.0
 
     var width = 1280
@@ -81,6 +81,32 @@ if let outputPath = argValue("--capture") {
     }
 
     print("wrote \(width)x\(height) frame at t=\(time)s to \(outputPath)")
+    exit(0)
+}
+
+// MARK: - Settings panel, standalone
+//
+// The screensaver host presents this as a sheet. Running it in a plain window
+// lets the layout be checked without going through System Settings, where the
+// panel is awkward to reach and macOS 26 spawns a second saver instance.
+
+if CommandLine.arguments.contains("--settings") {
+    final class SettingsDelegate: NSObject, NSApplicationDelegate {
+        var sheet: ConfigureSheet?
+        func applicationDidFinishLaunching(_ notification: Notification) {
+            let controller = ConfigureSheet()
+            sheet = controller
+            controller.window.center()
+            controller.window.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+        }
+        func applicationShouldTerminateAfterLastWindowClosed(_ s: NSApplication) -> Bool { true }
+    }
+    let app = NSApplication.shared
+    app.setActivationPolicy(.regular)
+    let delegate = SettingsDelegate()
+    app.delegate = delegate
+    app.run()
     exit(0)
 }
 

@@ -1,0 +1,629 @@
+import AppKit
+
+/// The screensaver's settings panel, built in code (no nib).
+///
+/// Layout: controls in a left column, a live preview and preset management on
+/// the right. Frames are set manually, so `make test-settings` asserts that
+/// nothing overlaps and everything stays inside the window — that check has
+/// already caught one clipped control.
+///
+/// Two behaviours worth knowing:
+///
+/// * Sliders show the **effective** value: a version preset's own value until
+///   you move the slider, at which point it becomes an explicit override.
+///   Overridden rows are marked and get a reset button, so it is always clear
+///   what you have changed and what came from the version.
+/// * Everything is stored as one query string, the same vocabulary the
+///   original uses in URLs. The paste box is therefore not a special case —
+///   it just replaces that string.
+final class ConfigureSheet: NSObject, NSWindowDelegate {
+
+    let window: NSWindow
+
+    private let settings = Settings.shared
+
+    // Geometry
+    private static let windowWidth: CGFloat = 820
+    private static let windowHeight: CGFloat = 760
+    private static let leftMargin: CGFloat = 20
+    private static let labelWidth: CGFloat = 150
+    private static let controlX: CGFloat = 180
+    private static let controlWidth: CGFloat = 230
+    private static let previewX: CGFloat = 450
+    private static let previewWidth: CGFloat = 350
+
+    private var versionPopup: NSPopUpButton!
+    private var fontPopup: NSPopUpButton!
+    private var effectPopup: NSPopUpButton!
+    private var rotationPopup: NSPopUpButton!
+    private var volumetricCheck: NSButton!
+    private var introCheck: NSButton!
+    private var linkField: NSTextField!
+    private var extraField: NSTextField!
+    private var summaryLabel: NSTextField!
+
+    private var cursorWell: NSColorWell!
+    private var glintWell: NSColorWell!
+    private var paletteWells: [NSColorWell] = []
+    private var paletteRow: NSView!
+
+    private var presetPopup: NSPopUpButton!
+
+    private var previewView: MatrixRainView?
+
+    private struct SliderSpec {
+        let key: String
+        let title: String
+        let min: Double
+        let max: Double
+        let decimals: Int
+        let read: (MatrixConfig) -> Double
+        /// Stored value differs from displayed value (slant is degrees in,
+        /// radians out).
+        var toStored: (Double) -> String = { String(format: "%.2f", $0) }
+        var fromConfig: ((MatrixConfig) -> Double)?
+    }
+
+    private static let sliderSpecs: [SliderSpec] = [
+        SliderSpec(key: "numColumns", title: "Columns", min: 10, max: 400, decimals: 0,
+                   read: { Double($0.numColumns) },
+                   toStored: { String(Int($0.rounded())) }),
+        SliderSpec(key: "fallSpeed", title: "Fall speed", min: 0, max: 2, decimals: 2,
+                   read: { $0.fallSpeed }),
+        SliderSpec(key: "cycleSpeed", title: "Glyph cycle speed", min: 0, max: 0.5, decimals: 3,
+                   read: { $0.cycleSpeed },
+                   toStored: { String(format: "%.3f", $0) }),
+        SliderSpec(key: "animationSpeed", title: "Animation speed", min: 0, max: 3, decimals: 2,
+                   read: { $0.animationSpeed }),
+        SliderSpec(key: "bloomStrength", title: "Glow strength", min: 0, max: 1, decimals: 2,
+                   read: { $0.bloomStrength }),
+        SliderSpec(key: "raindropLength", title: "Raindrop length", min: 0.1, max: 3, decimals: 2,
+                   read: { $0.raindropLength }),
+        SliderSpec(key: "density", title: "Density (3D only)", min: 0.25, max: 4, decimals: 2,
+                   read: { $0.density }),
+        SliderSpec(key: "forwardSpeed", title: "Approach speed (3D)", min: 0, max: 1, decimals: 3,
+                   read: { $0.forwardSpeed },
+                   toStored: { String(format: "%.3f", $0) }),
+        // Stored in degrees, held in the config as radians.
+        SliderSpec(key: "slant", title: "Slant (degrees)", min: -45, max: 45, decimals: 0,
+                   read: { $0.slant * 180 / .pi },
+                   toStored: { String(Int($0.rounded())) }),
+    ]
+
+    private var sliders: [String: NSSlider] = [:]
+    private var sliderValueLabels: [String: NSTextField] = [:]
+    private var sliderTitleLabels: [String: NSTextField] = [:]
+    private var sliderResetButtons: [String: NSButton] = [:]
+
+    /// holoplay is omitted: it needs a Looking Glass display.
+    private static let versions = [
+        "classic", "3d", "megacity", "neomatrixology", "operator", "nightmare",
+        "paradise", "resurrections", "trinity", "morpheus", "bugs",
+        "palimpsest", "twilight",
+    ]
+
+    private static let fonts = [
+        "matrixcode", "resurrections", "megacity", "gothic", "coptic",
+        "huberfishA", "huberfishD", "gtarg_alientext", "gtarg_tenretniolleh",
+        "neomatrixology",
+    ]
+
+    private static let effects = [
+        "palette", "plain", "stripes", "pride", "trans", "image", "mirror", "none",
+    ]
+
+    private static let rotations = ["0", "90", "180", "270"]
+
+    /// Keys the curated controls own; anything else belongs in "extra".
+    private static var handledKeys: Set<String> {
+        Set(["version", "font", "effect", "volumetric", "skipIntro", "glyphRotation",
+             "cursorRGB", "cursorColor", "cursorHSL",
+             "glintRGB", "glintColor", "glintHSL",
+             "palette", "paletteRGB", "paletteHSL"]
+            + sliderSpecs.map(\.key))
+    }
+
+    override init() {
+        window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0,
+                                width: ConfigureSheet.windowWidth,
+                                height: ConfigureSheet.windowHeight),
+            styleMask: [.titled],
+            backing: .buffered,
+            defer: false
+        )
+        window.title = "Matrix Digital Rain"
+        super.init()
+        window.delegate = self
+        buildUI()
+        reloadFromSettings()
+        startPreview()
+    }
+
+    /// Covers dismissal that does not go through the Done button — the host
+    /// can close the sheet itself, and the preview must stop either way.
+    func windowWillClose(_ notification: Notification) {
+        teardown()
+    }
+
+    // MARK: - Layout
+
+    private func addLabel(_ text: String, at y: CGFloat, to parent: NSView) -> NSTextField {
+        let label = NSTextField(labelWithString: text)
+        label.frame = NSRect(x: ConfigureSheet.leftMargin, y: y,
+                             width: ConfigureSheet.labelWidth, height: 20)
+        label.alignment = .right
+        parent.addSubview(label)
+        return label
+    }
+
+    private func buildUI() {
+        let content = NSView(frame: NSRect(x: 0, y: 0,
+                                           width: ConfigureSheet.windowWidth,
+                                           height: ConfigureSheet.windowHeight))
+        window.contentView = content
+
+        buildPreviewColumn(in: content)
+        buildLeftColumn(in: content)
+        buildButtons(in: content)
+    }
+
+    private func buildLeftColumn(in content: NSView) {
+        var y = ConfigureSheet.windowHeight - 44
+        let cx = ConfigureSheet.controlX
+        let cw = ConfigureSheet.controlWidth
+
+        func popup(_ title: String, _ items: [String], extraFirst: String? = nil) -> NSPopUpButton {
+            _ = addLabel(title, at: y, to: content)
+            let p = NSPopUpButton(frame: NSRect(x: cx, y: y - 3, width: cw, height: 26))
+            if let extraFirst { p.addItem(withTitle: extraFirst) }
+            p.addItems(withTitles: items)
+            p.target = self
+            p.action = #selector(controlChanged(_:))
+            content.addSubview(p)
+            y -= 32
+            return p
+        }
+
+        versionPopup = popup("Version", ConfigureSheet.versions)
+        fontPopup = popup("Glyph set", ConfigureSheet.fonts, extraFirst: "Use version's default")
+        effectPopup = popup("Effect", ConfigureSheet.effects)
+        rotationPopup = popup("Glyph rotation", ConfigureSheet.rotations)
+
+        // Stable identifiers, so the panel's own code and its tests can find
+        // controls by name rather than by position in the view tree.
+        versionPopup.identifier = .init("versionPopup")
+        fontPopup.identifier = .init("fontPopup")
+        effectPopup.identifier = .init("effectPopup")
+        rotationPopup.identifier = .init("rotationPopup")
+
+        volumetricCheck = NSButton(checkboxWithTitle: "3D (volumetric)",
+                                   target: self, action: #selector(controlChanged(_:)))
+        volumetricCheck.identifier = .init("volumetricCheck")
+        volumetricCheck.frame = NSRect(x: cx, y: y, width: 130, height: 22)
+        content.addSubview(volumetricCheck)
+
+        introCheck = NSButton(checkboxWithTitle: "Intro sweep",
+                              target: self, action: #selector(controlChanged(_:)))
+        introCheck.identifier = .init("introCheck")
+        introCheck.frame = NSRect(x: cx + 130, y: y, width: 100, height: 22)
+        content.addSubview(introCheck)
+        y -= 30
+
+        // Sliders, each with a value readout and a reset button that only
+        // lights up when that setting is explicitly overridden.
+        for spec in ConfigureSheet.sliderSpecs {
+            let title = addLabel(spec.title, at: y, to: content)
+            sliderTitleLabels[spec.key] = title
+
+            let slider = NSSlider(frame: NSRect(x: cx, y: y - 2, width: cw - 78, height: 24))
+            slider.minValue = spec.min
+            slider.maxValue = spec.max
+            slider.target = self
+            slider.action = #selector(sliderChanged(_:))
+            slider.identifier = NSUserInterfaceItemIdentifier(spec.key)
+            content.addSubview(slider)
+            sliders[spec.key] = slider
+
+            let value = NSTextField(labelWithString: "")
+            value.frame = NSRect(x: cx + cw - 74, y: y, width: 46, height: 20)
+            value.alignment = .right
+            value.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+            value.textColor = .secondaryLabelColor
+            content.addSubview(value)
+            sliderValueLabels[spec.key] = value
+
+            let reset = NSButton(frame: NSRect(x: cx + cw - 24, y: y - 2, width: 24, height: 22))
+            reset.bezelStyle = .inline
+            reset.title = "⟲"
+            reset.toolTip = "Reset to the version's value"
+            reset.target = self
+            reset.action = #selector(resetSlider(_:))
+            reset.identifier = NSUserInterfaceItemIdentifier(spec.key)
+            content.addSubview(reset)
+            sliderResetButtons[spec.key] = reset
+
+            y -= 28
+        }
+
+        y -= 6
+
+        // Colour wells
+        _ = addLabel("Cursor / glint", at: y, to: content)
+        cursorWell = NSColorWell(frame: NSRect(x: cx, y: y - 2, width: 44, height: 24))
+        cursorWell.target = self
+        cursorWell.action = #selector(cursorColorChanged(_:))
+        cursorWell.identifier = .init("cursorWell")
+        content.addSubview(cursorWell)
+
+        glintWell = NSColorWell(frame: NSRect(x: cx + 52, y: y - 2, width: 44, height: 24))
+        glintWell.target = self
+        glintWell.action = #selector(glintColorChanged(_:))
+        glintWell.identifier = .init("glintWell")
+        content.addSubview(glintWell)
+        y -= 32
+
+        _ = addLabel("Palette", at: y, to: content)
+        paletteRow = NSView(frame: NSRect(x: cx, y: y - 2, width: cw, height: 24))
+        content.addSubview(paletteRow)
+        y -= 34
+
+        // Link fu
+        _ = addLabel("Paste a matrix link", at: y, to: content)
+        linkField = NSTextField(frame: NSRect(x: cx, y: y - 3, width: cw, height: 24))
+        linkField.placeholderString = "rezmason.github.io/matrix/?version=…"
+        linkField.target = self
+        linkField.action = #selector(linkPasted(_:))
+        linkField.identifier = .init("linkField")
+        content.addSubview(linkField)
+        y -= 22
+
+        let hint = NSTextField(labelWithString: "Press Return to apply every setting in the link.")
+        hint.frame = NSRect(x: cx, y: y, width: cw, height: 16)
+        hint.font = .systemFont(ofSize: 10)
+        hint.textColor = .tertiaryLabelColor
+        content.addSubview(hint)
+        y -= 28
+
+        _ = addLabel("Extra parameters", at: y, to: content)
+        extraField = NSTextField(frame: NSRect(x: cx, y: y - 3, width: cw, height: 24))
+        extraField.placeholderString = "ditherMagnitude=0.1"
+        extraField.target = self
+        extraField.action = #selector(extraChanged(_:))
+        extraField.identifier = .init("extraField")
+        content.addSubview(extraField)
+        y -= 30
+
+        summaryLabel = NSTextField(labelWithString: "")
+        summaryLabel.frame = NSRect(x: ConfigureSheet.leftMargin, y: y,
+                                    width: 390, height: 16)
+        summaryLabel.font = .monospacedSystemFont(ofSize: 9, weight: .regular)
+        summaryLabel.textColor = .tertiaryLabelColor
+        summaryLabel.lineBreakMode = .byTruncatingMiddle
+        content.addSubview(summaryLabel)
+    }
+
+    private func buildPreviewColumn(in content: NSView) {
+        let px = ConfigureSheet.previewX
+        let pw = ConfigureSheet.previewWidth
+        let ph = pw * 10 / 16
+        var y = ConfigureSheet.windowHeight - 30 - ph
+
+        let frame = NSRect(x: px, y: y, width: pw, height: ph)
+        if let preview = MatrixRainView(frame: frame, isPreview: true) {
+            preview.autoresizingMask = []
+            content.addSubview(preview)
+            previewView = preview
+        }
+
+        let caption = NSTextField(labelWithString: "Live preview")
+        caption.frame = NSRect(x: px, y: y - 20, width: pw, height: 16)
+        caption.font = .systemFont(ofSize: 10)
+        caption.textColor = .tertiaryLabelColor
+        caption.alignment = .center
+        content.addSubview(caption)
+
+        y -= 56
+
+        let presetLabel = NSTextField(labelWithString: "Presets")
+        presetLabel.frame = NSRect(x: px, y: y, width: pw, height: 18)
+        presetLabel.font = .boldSystemFont(ofSize: 12)
+        content.addSubview(presetLabel)
+        y -= 30
+
+        presetPopup = NSPopUpButton(frame: NSRect(x: px, y: y, width: pw, height: 26))
+        presetPopup.target = self
+        presetPopup.action = #selector(presetSelected(_:))
+        presetPopup.identifier = .init("presetPopup")
+        content.addSubview(presetPopup)
+        y -= 34
+
+        let save = NSButton(title: "Save current…", target: self, action: #selector(savePreset(_:)))
+        save.frame = NSRect(x: px, y: y, width: pw / 2 - 5, height: 26)
+        save.bezelStyle = .rounded
+        content.addSubview(save)
+
+        let delete = NSButton(title: "Delete", target: self, action: #selector(deletePreset(_:)))
+        delete.frame = NSRect(x: px + pw / 2 + 5, y: y, width: pw / 2 - 5, height: 26)
+        delete.bezelStyle = .rounded
+        content.addSubview(delete)
+    }
+
+    private func buildButtons(in content: NSView) {
+        let done = NSButton(title: "Done", target: self, action: #selector(closeSheet(_:)))
+        done.frame = NSRect(x: ConfigureSheet.windowWidth - 20 - 100, y: 16,
+                            width: 100, height: 30)
+        done.bezelStyle = .rounded
+        done.keyEquivalent = "\r"
+        content.addSubview(done)
+
+        let reset = NSButton(title: "Restore Defaults", target: self,
+                             action: #selector(restoreDefaults(_:)))
+        reset.frame = NSRect(x: 20, y: 16, width: 150, height: 30)
+        reset.bezelStyle = .rounded
+        content.addSubview(reset)
+    }
+
+    // MARK: - Preview lifecycle
+
+    private func startPreview() {
+        previewView?.startAnimation()
+    }
+
+    /// Called when the sheet closes. Without this the preview's animation
+    /// timer and its Metal renderer would outlive the panel, and reopening
+    /// settings would stack up another one each time.
+    func teardown() {
+        previewView?.stopAnimation()
+        previewView?.removeFromSuperview()
+        previewView = nil
+    }
+
+    // MARK: - Sync
+
+    private func reloadFromSettings() {
+        let params = settings.parameters
+        let config = ConfigParams.build(params).config
+
+        let version = params["version"] ?? "classic"
+        versionPopup.selectItem(withTitle:
+            ConfigureSheet.versions.contains(version) ? version : "classic")
+
+        if let font = params["font"], ConfigureSheet.fonts.contains(font) {
+            fontPopup.selectItem(withTitle: font)
+        } else {
+            fontPopup.selectItem(at: 0)
+        }
+
+        effectPopup.selectItem(withTitle:
+            ConfigureSheet.effects.contains(config.effect) ? config.effect : "palette")
+
+        let rotation = String(Int(config.glyphRotation.rounded()))
+        rotationPopup.selectItem(withTitle:
+            ConfigureSheet.rotations.contains(rotation) ? rotation : "0")
+
+        volumetricCheck.state = config.volumetric ? .on : .off
+        introCheck.state = config.skipIntro ? .off : .on
+
+        for spec in ConfigureSheet.sliderSpecs {
+            let value = spec.read(config)
+            sliders[spec.key]?.doubleValue = value
+            sliderValueLabels[spec.key]?.stringValue = format(value, decimals: spec.decimals)
+
+            // Mark rows the user has explicitly set.
+            let overridden = params[spec.key] != nil
+            sliderResetButtons[spec.key]?.isHidden = !overridden
+            sliderTitleLabels[spec.key]?.textColor = overridden ? .controlAccentColor : .labelColor
+            sliderTitleLabels[spec.key]?.font = overridden
+                ? .boldSystemFont(ofSize: NSFont.systemFontSize)
+                : .systemFont(ofSize: NSFont.systemFontSize)
+        }
+
+        cursorWell.color = nsColor(config.cursorColor)
+        glintWell.color = nsColor(config.glintColor)
+        rebuildPaletteWells(config.palette)
+
+        let extras = params.filter { !ConfigureSheet.handledKeys.contains($0.key) }
+        extraField.stringValue = Settings.encode(extras)
+
+        reloadPresetPopup()
+
+        summaryLabel.stringValue = settings.queryString.isEmpty
+            ? "(default settings)"
+            : settings.queryString
+    }
+
+    private func reloadPresetPopup() {
+        presetPopup.removeAllItems()
+        presetPopup.addItem(withTitle: "—")
+        presetPopup.addItems(withTitles: settings.presetNames)
+        if let match = settings.matchingPresetName {
+            presetPopup.selectItem(withTitle: match)
+        } else {
+            presetPopup.selectItem(at: 0)
+        }
+    }
+
+    /// The palette is a ramp with a variable number of stops, so the wells are
+    /// rebuilt whenever the version changes. Editing a well keeps that stop's
+    /// position and changes only its colour.
+    private func rebuildPaletteWells(_ palette: [PaletteEntry]) {
+        paletteRow.subviews.forEach { $0.removeFromSuperview() }
+        paletteWells.removeAll()
+
+        let count = min(palette.count, 6)
+        guard count > 0 else { return }
+        let spacing: CGFloat = 4
+        let width = min(CGFloat(44),
+                        (paletteRow.bounds.width - spacing * CGFloat(count - 1)) / CGFloat(count))
+
+        for i in 0..<count {
+            let well = NSColorWell(frame: NSRect(x: CGFloat(i) * (width + spacing), y: 0,
+                                                 width: width, height: 24))
+            well.color = nsColor(palette[i].color)
+            well.target = self
+            well.action = #selector(paletteColorChanged(_:))
+            well.identifier = NSUserInterfaceItemIdentifier("palette-\(i)")
+            paletteRow.addSubview(well)
+            paletteWells.append(well)
+        }
+    }
+
+    private func nsColor(_ c: MatrixColor) -> NSColor {
+        NSColor(srgbRed: CGFloat(max(0, min(1, c.r))),
+                green: CGFloat(max(0, min(1, c.g))),
+                blue: CGFloat(max(0, min(1, c.b))), alpha: 1)
+    }
+
+    private func components(_ color: NSColor) -> (Double, Double, Double) {
+        let c = color.usingColorSpace(.sRGB) ?? color
+        return (Double(c.redComponent), Double(c.greenComponent), Double(c.blueComponent))
+    }
+
+    private func format(_ value: Double, decimals: Int) -> String {
+        String(format: "%.\(decimals)f", value)
+    }
+
+    // MARK: - Actions
+
+    @objc private func controlChanged(_ sender: NSControl) {
+        if sender == versionPopup {
+            settings.set("version", versionPopup.titleOfSelectedItem)
+        } else if sender == fontPopup {
+            settings.set("font", fontPopup.indexOfSelectedItem == 0
+                         ? nil : fontPopup.titleOfSelectedItem)
+        } else if sender == effectPopup {
+            settings.set("effect", effectPopup.titleOfSelectedItem)
+        } else if sender == rotationPopup {
+            let value = rotationPopup.titleOfSelectedItem
+            settings.set("glyphRotation", value == "0" ? nil : value)
+        } else if sender == volumetricCheck {
+            settings.set("volumetric", volumetricCheck.state == .on ? "true" : "false")
+        } else if sender == introCheck {
+            settings.set("skipIntro", introCheck.state == .on ? "false" : "true")
+        }
+        reloadFromSettings()
+    }
+
+    @objc private func sliderChanged(_ sender: NSSlider) {
+        guard let key = sender.identifier?.rawValue,
+              let spec = ConfigureSheet.sliderSpecs.first(where: { $0.key == key }) else { return }
+        let value = sender.doubleValue
+        settings.set(key, spec.toStored(value))
+        sliderValueLabels[key]?.stringValue = format(value, decimals: spec.decimals)
+        sliderResetButtons[key]?.isHidden = false
+        sliderTitleLabels[key]?.textColor = .controlAccentColor
+        sliderTitleLabels[key]?.font = .boldSystemFont(ofSize: NSFont.systemFontSize)
+        summaryLabel.stringValue = settings.queryString
+    }
+
+    @objc private func resetSlider(_ sender: NSButton) {
+        guard let key = sender.identifier?.rawValue else { return }
+        settings.set(key, nil)
+        reloadFromSettings()
+    }
+
+    @objc private func cursorColorChanged(_ sender: NSColorWell) {
+        let (r, g, b) = components(sender.color)
+        settings.set("cursorRGB", "\(r),\(g),\(b)")
+        summaryLabel.stringValue = settings.queryString
+    }
+
+    @objc private func glintColorChanged(_ sender: NSColorWell) {
+        let (r, g, b) = components(sender.color)
+        settings.set("glintRGB", "\(r),\(g),\(b)")
+        summaryLabel.stringValue = settings.queryString
+    }
+
+    @objc private func paletteColorChanged(_ sender: NSColorWell) {
+        // Keep every stop's position; replace only the colours.
+        let stops = ConfigParams.build(settings.parameters).config.palette
+        var flat: [String] = []
+        for (i, stop) in stops.enumerated() {
+            let color = i < paletteWells.count ? components(paletteWells[i].color)
+                                               : (stop.color.r, stop.color.g, stop.color.b)
+            flat.append(contentsOf: ["\(color.0)", "\(color.1)", "\(color.2)", "\(stop.at)"])
+        }
+        settings.set("palette", flat.joined(separator: ","))
+        summaryLabel.stringValue = settings.queryString
+    }
+
+    @objc private func linkPasted(_ sender: NSTextField) {
+        let text = sender.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        let parsed = ConfigParams.parameters(from: text)
+        guard !parsed.isEmpty else {
+            summaryLabel.stringValue = "nothing recognised in that link"
+            return
+        }
+        settings.parameters = parsed
+        sender.stringValue = ""
+        reloadFromSettings()
+
+        let unknown = ConfigParams.build(parsed).unknown
+        if !unknown.isEmpty {
+            summaryLabel.stringValue =
+                "applied; ignored unknown: \(unknown.sorted().joined(separator: ", "))"
+        }
+    }
+
+    @objc private func extraChanged(_ sender: NSTextField) {
+        var params = settings.parameters.filter { ConfigureSheet.handledKeys.contains($0.key) }
+        for (name, value) in ConfigParams.parameters(from: sender.stringValue) {
+            params[name] = value
+        }
+        settings.parameters = params
+        reloadFromSettings()
+    }
+
+    // MARK: - Presets
+
+    @objc private func presetSelected(_ sender: NSPopUpButton) {
+        guard sender.indexOfSelectedItem > 0,
+              let name = sender.titleOfSelectedItem else { return }
+        settings.applyPreset(named: name)
+        reloadFromSettings()
+    }
+
+    @objc private func savePreset(_ sender: Any) {
+        let alert = NSAlert()
+        alert.messageText = "Save these settings as a preset"
+        alert.informativeText = "Give it a name you'll recognise."
+        alert.addButton(withTitle: "Save")
+        alert.addButton(withTitle: "Cancel")
+
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
+        field.stringValue = settings.matchingPresetName
+            ?? settings.parameters["version"]
+            ?? "My Matrix"
+        alert.accessoryView = field
+
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        settings.savePreset(named: field.stringValue)
+        reloadPresetPopup()
+    }
+
+    @objc private func deletePreset(_ sender: Any) {
+        guard presetPopup.indexOfSelectedItem > 0,
+              let name = presetPopup.titleOfSelectedItem else { return }
+        settings.deletePreset(named: name)
+        reloadPresetPopup()
+    }
+
+    @objc private func restoreDefaults(_ sender: Any) {
+        settings.restoreDefaults()
+        reloadFromSettings()
+    }
+
+    @objc private func closeSheet(_ sender: Any) {
+        teardown()
+        // Presented as a sheet by the screensaver host, but standalone in the
+        // preview harness — handle both rather than assuming.
+        if let parent = window.sheetParent {
+            parent.endSheet(window)
+        } else {
+            NSApp.stopModal()
+            window.orderOut(nil)
+        }
+    }
+}

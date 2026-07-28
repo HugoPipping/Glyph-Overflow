@@ -30,11 +30,17 @@ public final class MatrixRainView: ScreenSaverView {
         setUp()
     }
 
-    /// Until the settings panel lands in M10, the configuration comes from
-    /// MATRIX_CONFIG — a Rezmason URL or query string. Empty means "classic".
-    static func currentConfig() -> MatrixConfig {
-        let link = ProcessInfo.processInfo.environment["MATRIX_CONFIG"] ?? ""
-        return ConfigParams.build(link: link).config
+    /// The settings string the current renderer was built from, so a change
+    /// made in the panel can be noticed and acted on.
+    private var configuredQuery: String?
+
+    /// Set when settings change; acted on at the next frame. Dragging a slider
+    /// posts a change per event, and rebuilding the renderer that often would
+    /// stutter — coalescing to once per frame keeps the live preview smooth.
+    private var needsRebuild = false
+
+    deinit {
+        NotificationCenter.default.removeObserver(self)
     }
 
     private func setUp() {
@@ -51,12 +57,36 @@ public final class MatrixRainView: ScreenSaverView {
         layer = metalLayer
         wantsLayer = true
 
-        renderer = RainRenderer(layer: metalLayer, config: MatrixRainView.currentConfig())
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(settingsChanged),
+            name: Settings.didChange, object: nil)
+
+        rebuildRenderer()
+        updateDrawableSize()
+    }
+
+    @objc private func settingsChanged() {
+        needsRebuild = true
+    }
+
+    /// Builds (or rebuilds) the renderer from the saved settings.
+    ///
+    /// Almost everything depends on configuration at construction time — grid
+    /// size, glyph atlas, palette ramp, which effect pass runs — so a settings
+    /// change means a new renderer rather than a mutation.
+    private func rebuildRenderer() {
+        let query = Settings.shared.queryString
+        let config = Settings.shared.effectiveConfig
+
+        renderer = RainRenderer(layer: metalLayer, config: config)
+        configuredQuery = query
+
         if renderer == nil {
             showError(RainRenderer.lastError ?? "unknown Metal failure")
+        } else {
+            errorLabel?.removeFromSuperview()
+            errorLabel = nil
         }
-
-        updateDrawableSize()
     }
 
     // MARK: - Sizing
@@ -120,6 +150,11 @@ public final class MatrixRainView: ScreenSaverView {
 
     public override func startAnimation() {
         super.startAnimation()
+        // Settings may have changed while we were stopped — the panel writes
+        // to preferences, it does not talk to the view directly.
+        if configuredQuery != Settings.shared.queryString {
+            rebuildRenderer()
+        }
         updateDrawableSize()
         renderer?.resetClock()
     }
@@ -130,6 +165,10 @@ public final class MatrixRainView: ScreenSaverView {
 
     public override func animateOneFrame() {
         super.animateOneFrame()
+        if needsRebuild {
+            needsRebuild = false
+            if configuredQuery != Settings.shared.queryString { rebuildRenderer() }
+        }
         updateDrawableSize()
         renderer?.draw()
     }
@@ -139,8 +178,24 @@ public final class MatrixRainView: ScreenSaverView {
     /// clearing the layer underneath us.
     public override func draw(_ rect: NSRect) {}
 
-    public override var hasConfigureSheet: Bool { false }
-    public override var configureSheet: NSWindow? { nil }
+    // MARK: - Settings
+
+    /// Held for the lifetime of the view; the host asks for `configureSheet`
+    /// and expects the window to stay alive while it is on screen.
+    private var sheetController: ConfigureSheet?
+
+    public override var hasConfigureSheet: Bool { true }
+
+    public override var configureSheet: NSWindow? {
+        // The host may ask for this more than once. Each panel owns a live
+        // preview with its own Metal renderer and animation timer, so the
+        // previous one has to be torn down rather than just dropped —
+        // otherwise opening settings repeatedly stacks them up.
+        sheetController?.teardown()
+        let controller = ConfigureSheet()
+        sheetController = controller
+        return controller.window
+    }
 
     // MARK: - Error display
 

@@ -46,6 +46,29 @@ enum TextureLoader {
             forResource: name, withExtension: "png", subdirectory: subdirectory)
     }
 
+    /// Decoded atlases, keyed by path.
+    ///
+    /// With a live preview in the settings panel, dragging a slider rebuilds
+    /// the renderer on every frame. Re-decoding a PNG each time would make
+    /// that visibly stutter, and the atlases never change once loaded.
+    private static var cache: [String: MTLTexture] = [:]
+    private static let cacheLock = NSLock()
+
+    private static func cached(_ key: String, _ make: () throws -> MTLTexture) rethrows -> MTLTexture {
+        cacheLock.lock()
+        if let hit = cache[key] {
+            cacheLock.unlock()
+            return hit
+        }
+        cacheLock.unlock()
+
+        let texture = try make()
+        cacheLock.lock()
+        cache[key] = texture
+        cacheLock.unlock()
+        return texture
+    }
+
     static func load(named name: String,
                      subdirectory: String,
                      device: MTLDevice,
@@ -54,6 +77,13 @@ enum TextureLoader {
         guard let url = url(named: name, subdirectory: subdirectory) else {
             throw LoadError.notFound("\(subdirectory)/\(name).png")
         }
+        return try cached("\(subdirectory)/\(name)/\(mipmapped)") {
+            try decode(url: url, name: name, device: device, mipmapped: mipmapped)
+        }
+    }
+
+    private static func decode(url: URL, name: String,
+                               device: MTLDevice, mipmapped: Bool) throws -> MTLTexture {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
               let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
             throw LoadError.undecodable(name)
@@ -129,7 +159,9 @@ enum TextureLoader {
               let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
             throw LoadError.undecodable(expanded)
         }
-        return try makeTexture(from: image, name: expanded, device: device, mipmapped: false)
+        return try cached("file:\(expanded)") {
+            try makeTexture(from: image, name: expanded, device: device, mipmapped: false)
+        }
     }
 
     static func loadSurface(_ name: String, device: MTLDevice) throws -> MTLTexture {
