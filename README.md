@@ -99,3 +99,31 @@ The same variable works on the live view and the installed screensaver:
 ```bash
 MATRIX_CONFIG="version=resurrections" make preview
 ```
+
+## Effects
+
+The `effect` parameter chooses the final colouring pass, matching the original:
+
+| `effect` | What it does |
+|---|---|
+| `palette`, `plain` | Default. Maps brightness through the version's colour ramp. |
+| `stripes`, `trans`, `transPride`, `customStripes` | Vertical colour bands. Trans flag colours unless `stripeColors` is given. |
+| `pride` | Rainbow bands. |
+| `image` | Modulates a picture by the rain. Needs `url=` (see below). |
+| `mirror` | Mixes the rain with a picture. Needs `url=`. |
+| `none` | Debug view: the raw raindrop state, uncoloured. |
+
+Two adaptations for running offline as a screensaver:
+
+- **`url=` takes a local file path, not a web address.** The original fetches an
+  image over the network; this build cannot. Without a path, a blank white
+  source is used, which leaves the rain visible rather than showing black.
+- **`mirror` does not use the webcam.** A screensaver should not be asking for
+  camera permission, so `mirror` is fed the same still image as `image`. The
+  `camera=true` parameter parses but has no effect.
+
+The `holoplay` version is also out of scope — it needs a Looking Glass display.
+
+Everything else in the original's parameter list works, including the intro
+sequence (`skipIntro=false`), ripples (`operator`, `paradise`), thunder
+(`nightmare`), the polar layout, slant, and glyph rotation.

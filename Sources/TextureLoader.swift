@@ -58,7 +58,13 @@ enum TextureLoader {
               let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
             throw LoadError.undecodable(name)
         }
+        return try makeTexture(from: image, name: name, device: device, mipmapped: mipmapped)
+    }
 
+    private static func makeTexture(from image: CGImage,
+                                    name: String,
+                                    device: MTLDevice,
+                                    mipmapped: Bool) throws -> MTLTexture {
         let width = image.width
         let height = image.height
         let bytesPerRow = width * 4
@@ -111,6 +117,21 @@ enum TextureLoader {
         try load(named: name, subdirectory: "fonts", device: device)
     }
 
+    /// Loads an arbitrary image from an absolute path, for the `image` and
+    /// `mirror` effects. `~` is expanded so pasted paths behave as typed.
+    static func loadImage(atPath path: String, device: MTLDevice) throws -> MTLTexture {
+        let expanded = NSString(string: path).expandingTildeInPath
+        let url = URL(fileURLWithPath: expanded)
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            throw LoadError.notFound(expanded)
+        }
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
+            throw LoadError.undecodable(expanded)
+        }
+        return try makeTexture(from: image, name: expanded, device: device, mipmapped: false)
+    }
+
     static func loadSurface(_ name: String, device: MTLDevice) throws -> MTLTexture {
         try load(named: name, subdirectory: "textures", device: device, mipmapped: true)
     }
@@ -129,26 +150,23 @@ enum TextureLoader {
         return texture
     }
 
-    /// Builds the 1D colour ramp the palette pass samples.
-    /// Port of `make1DTexture` plus the ramp construction in palettePass.js.
-    static func makePaletteTexture(_ entries: [PaletteEntry],
-                                   device: MTLDevice,
-                                   width: Int = 512) -> MTLTexture? {
+    /// Builds a 1D texture from a list of colours, one texel each.
+    /// Port of `make1DTexture` in utils.js.
+    static func make1DTexture(_ colors: [MatrixColor], device: MTLDevice) -> MTLTexture? {
+        guard !colors.isEmpty else { return nil }
+        let width = colors.count
         let descriptor = MTLTextureDescriptor.texture2DDescriptor(
             pixelFormat: .rgba8Unorm, width: width, height: 1, mipmapped: false)
         descriptor.usage = [.shaderRead]
         descriptor.storageMode = .shared
         guard let texture = device.makeTexture(descriptor: descriptor) else { return nil }
 
-        let sorted = entries.sorted { $0.at < $1.at }
         var pixels = [UInt8](repeating: 0, count: width * 4)
-
-        for i in 0..<width {
-            let t = Double(i) / Double(width - 1)
-            let color = sample(sorted, at: t)
-            pixels[i * 4 + 0] = UInt8(max(0, min(255, color.r * 255)))
-            pixels[i * 4 + 1] = UInt8(max(0, min(255, color.g * 255)))
-            pixels[i * 4 + 2] = UInt8(max(0, min(255, color.b * 255)))
+        for (i, c) in colors.enumerated() {
+            // The original does Math.floor(f * 0xff), not a rounding conversion.
+            pixels[i * 4 + 0] = UInt8(max(0, min(255, floor(c.r * 255))))
+            pixels[i * 4 + 1] = UInt8(max(0, min(255, floor(c.g * 255))))
+            pixels[i * 4 + 2] = UInt8(max(0, min(255, floor(c.b * 255))))
             pixels[i * 4 + 3] = 255
         }
         pixels.withUnsafeBytes { raw in
@@ -158,24 +176,68 @@ enum TextureLoader {
         return texture
     }
 
-    /// Linear interpolation between ramp stops, clamped at both ends.
-    private static func sample(_ stops: [PaletteEntry], at t: Double) -> MatrixColor {
-        guard let first = stops.first else { return .rgb(0, 0, 0) }
-        if t <= first.at { return first.color }
-        guard let last = stops.last else { return first.color }
-        if t >= last.at { return last.color }
+    /// Builds the colour ramp that glyph brightness is mapped through.
+    ///
+    /// Port of `makePalette` in palettePass.js, including its size (2048) and
+    /// its interpolation, which walks *array indices* rather than the `at`
+    /// values. Stops are duplicated at both ends so the ramp holds its first
+    /// and last colour beyond the outermost stops.
+    static func makePaletteTexture(_ entries: [PaletteEntry],
+                                   device: MTLDevice) -> MTLTexture? {
+        let size = 2048
+        guard !entries.isEmpty else { return nil }
 
-        for i in 0..<(stops.count - 1) {
-            let a = stops[i], b = stops[i + 1]
-            if t >= a.at && t <= b.at {
-                let span = b.at - a.at
-                let f = span <= 0 ? 0 : (t - a.at) / span
-                return MatrixColor(
-                    r: a.color.r + (b.color.r - a.color.r) * f,
-                    g: a.color.g + (b.color.g - a.color.g) * f,
-                    b: a.color.b + (b.color.b - a.color.b) * f)
+        struct Stop {
+            var color: MatrixColor
+            var index: Int
+        }
+
+        var stops = entries
+            .sorted { $0.at < $1.at }
+            .map { entry in
+                Stop(color: entry.color,
+                     index: Int(floor(max(0, min(1, entry.at)) * Double(size - 1))))
+            }
+        stops.insert(Stop(color: stops[0].color, index: 0), at: 0)
+        stops.append(Stop(color: stops[stops.count - 1].color, index: size - 1))
+
+        var colors = [MatrixColor](repeating: .rgb(0, 0, 0), count: size)
+        for (i, stop) in stops.enumerated() {
+            colors[stop.index] = stop.color
+            guard i + 1 < stops.count else { continue }
+            let next = stops[i + 1]
+            let span = next.index - stop.index
+            guard span > 0 else { continue }
+            for step in 0..<span {
+                let ratio = Double(step) / Double(span)
+                colors[stop.index + step] = MatrixColor(
+                    r: stop.color.r * (1 - ratio) + next.color.r * ratio,
+                    g: stop.color.g * (1 - ratio) + next.color.g * ratio,
+                    b: stop.color.b * (1 - ratio) + next.color.b * ratio)
             }
         }
-        return last.color
+
+        return make1DTexture(colors, device: device)
+    }
+
+    /// Stripe colours for the `stripes` / `pride` / `trans` effects.
+    /// Port of the tables in stripePass.js — each colour is repeated so the
+    /// bands come out even.
+    static func stripeColors(for config: MatrixConfig) -> [MatrixColor] {
+        if !config.stripeColors.isEmpty { return config.stripeColors }
+
+        if config.effect == "pride" {
+            let pride: [MatrixColor] = [
+                .rgb(0.89, 0.01, 0.01), .rgb(1.0, 0.55, 0.0), .rgb(1.0, 0.93, 0.0),
+                .rgb(0.0, 0.5, 0.15), .rgb(0.0, 0.3, 1.0), .rgb(0.46, 0.03, 0.53),
+            ]
+            return pride.flatMap { [$0, $0] }
+        }
+
+        let transPride: [MatrixColor] = [
+            .rgb(0.36, 0.81, 0.98), .rgb(0.96, 0.66, 0.72), .rgb(1.0, 1.0, 1.0),
+            .rgb(0.96, 0.66, 0.72), .rgb(0.36, 0.81, 0.98),
+        ]
+        return transPride.flatMap { [$0, $0, $0] }
     }
 }

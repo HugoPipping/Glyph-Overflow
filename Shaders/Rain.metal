@@ -680,3 +680,102 @@ fragment float4 bloomCombineFragment(ScreenVaryings in [[stage_in]],
     total += pyr4.sample(linearSampler, in.uv) * 0.79370;
     return total * u.bloomStrength;
 }
+
+// MARK: - Alternative end effects
+//
+// The original swaps the final colouring pass depending on config.effect:
+//   palette / plain          -> palettePass   (above)
+//   stripes / pride / trans  -> stripePass
+//   image                    -> imagePass
+//   mirror                   -> mirrorPass
+//   none                     -> no pass at all; the raw rain output is shown
+
+/// Port of stripePass.frag.glsl. Same uniforms as the palette pass; the only
+/// difference is that brightness multiplies a horizontal stripe gradient
+/// instead of indexing a brightness ramp.
+fragment float4 stripeFragment(ScreenVaryings in [[stage_in]],
+                               constant PaletteUniforms &u [[buffer(0)]],
+                               texture2d<float> tex [[texture(0)]],
+                               texture2d<float> bloomTex [[texture(1)]],
+                               texture2d<float> stripeTex [[texture(2)]]) {
+    float3 color = stripeTex.sample(linearSampler, float2(in.uv.x, 0.5)).rgb;
+
+    float4 brightness = tex.sample(linearSampler, in.uv)
+                      + bloomTex.sample(linearSampler, in.uv);
+    brightness -= randTime(in.position.xy, u.time) * u.ditherMagnitude / 3.0;
+
+    float3 result = color * brightness.r
+        + min(u.cursorColor * u.cursorIntensity * brightness.g, float3(1.0))
+        + min(u.glintColor * u.glintIntensity * brightness.b, float3(1.0))
+        + u.backgroundColor;
+
+    return float4(result, 1.0);
+}
+
+/// Port of imagePass.frag.glsl. The original loads the image from a URL; this
+/// build is offline, so it comes from a local file instead.
+fragment float4 imageFragment(ScreenVaryings in [[stage_in]],
+                              texture2d<float> tex [[texture(0)]],
+                              texture2d<float> bloomTex [[texture(1)]],
+                              texture2d<float> backgroundTex [[texture(2)]]) {
+    float3 bgColor = backgroundTex.sample(linearSampler, in.uv).rgb;
+    float4 brightness = tex.sample(linearSampler, in.uv)
+                      + bloomTex.sample(linearSampler, in.uv);
+    // Blown out deliberately, to reveal more of the image.
+    return float4(bgColor * (brightness.r + brightness.g * 2.0), 1.0);
+}
+
+struct MirrorUniforms {
+    float3 clicks[5];
+    float time;
+    float aspectRatio;
+    float sourceAspectRatio;
+    float unused;
+};
+
+/// Port of mirrorPass.frag.glsl.
+///
+/// The original mixes the rain with a live webcam feed. A screensaver cannot
+/// ask for camera permission and shouldn't try, so the webcam sampler is fed a
+/// still image instead. The click-ripple maths is kept: with no clicks
+/// recorded its contribution is negligible, exactly as on first load.
+fragment float4 mirrorFragment(ScreenVaryings in [[stage_in]],
+                               constant MirrorUniforms &u [[buffer(0)]],
+                               texture2d<float> tex [[texture(0)]],
+                               texture2d<float> bloomTex [[texture(1)]],
+                               texture2d<float> sourceTex [[texture(2)]]) {
+    float intensity = 0.0;
+    for (int i = 0; i < 5; i++) {
+        float3 click = u.clicks[i];
+        float distanceToClick = length((click.xy - in.uv) * float2(u.aspectRatio, 1.0));
+        float elapsedTime = clamp(u.time - click.z, -100.0, 100.0);
+        float t = distanceToClick - elapsedTime * 0.5;
+        intensity += sin(t * 40.0) / t;
+    }
+    intensity *= 0.2;
+
+    float2 uv = in.uv + intensity * 0.001;
+
+    float aspectAdjust = u.sourceAspectRatio / u.aspectRatio;
+    float2 transform = float2(1.0, aspectAdjust);
+    if (aspectAdjust > 1.0) {
+        transform = float2(1.0 / aspectAdjust, 1.0);
+    }
+    float2 sourceUV = ((uv - 0.5) * transform) + 0.5;
+
+    float3 source = sourceTex.sample(linearSampler, 1.0 - sourceUV).rgb;
+    source *= mix(float3(0.1, 0.3, 0.0), float3(0.9, 1.0, 0.7),
+                  1.0 - length(in.uv - 0.5) * 1.5);
+
+    float3 code = mix(source, float3(0.7, 1.0, 0.4),
+                      tex.sample(linearSampler, uv).r * (1.0 + intensity * 0.3)
+                    + bloomTex.sample(linearSampler, uv).r * 0.5);
+
+    return float4(code, 1.0);
+}
+
+/// Straight copy, used by effect=none to show the rain pass's debug view.
+fragment float4 blitFragment(ScreenVaryings in [[stage_in]],
+                             texture2d<float> tex [[texture(0)]]) {
+    return float4(tex.sample(linearSampler, in.uv).rgb, 1.0);
+}

@@ -85,6 +85,41 @@ struct CombineUniformsSwift {
     var bloomStrength: Float = 0.7
 }
 
+/// Must match `struct MirrorUniforms` in Rain.metal.
+struct MirrorUniforms {
+    /// x, y, and the time the click happened. A far-past time means inactive,
+    /// which is the state the original starts in and the only state a
+    /// screensaver ever sees.
+    var clicks = (SIMD3<Float>(0, 0, -1e9), SIMD3<Float>(0, 0, -1e9),
+                  SIMD3<Float>(0, 0, -1e9), SIMD3<Float>(0, 0, -1e9),
+                  SIMD3<Float>(0, 0, -1e9))
+    var time: Float = 0
+    var aspectRatio: Float = 1
+    var sourceAspectRatio: Float = 1
+    var unused: Float = 0
+}
+
+/// Which pass colours the final image. Mirrors the `effects` table in
+/// regl/main.js; unknown names fall back to `palette`, as in the original.
+enum EndEffect {
+    case palette
+    case stripe
+    case image
+    case mirror
+    case none
+
+    init(configEffect: String) {
+        switch configEffect {
+        case "none": self = .none
+        case "plain", "palette": self = .palette
+        case "customStripes", "stripes", "pride", "transPride", "trans": self = .stripe
+        case "image": self = .image
+        case "mirror": self = .mirror
+        default: self = .palette
+        }
+    }
+}
+
 /// Must match `struct PaletteUniforms` in Rain.metal.
 struct PaletteUniforms {
     var backgroundColor = SIMD3<Float>(0, 0, 0)
@@ -146,7 +181,10 @@ final class RainRenderer {
     private let baseTexture: MTLTexture
     private let glintTexture: MTLTexture
     private let paletteTexture: MTLTexture
+    private let stripeTexture: MTLTexture
+    private let backgroundTexture: MTLTexture
     private let blackTexture: MTLTexture
+    private let endEffect: EndEffect
 
     private let introPipeline: MTLRenderPipelineState
     private let raindropPipeline: MTLRenderPipelineState
@@ -157,6 +195,10 @@ final class RainRenderer {
     private let highPassPipeline: MTLRenderPipelineState
     private let blurPipeline: MTLRenderPipelineState
     private let combinePipeline: MTLRenderPipelineState
+    private let stripePipeline: MTLRenderPipelineState
+    private let imagePipeline: MTLRenderPipelineState
+    private let mirrorPipeline: MTLRenderPipelineState
+    private let blitPipeline: MTLRenderPipelineState
 
     private var tick: Int = 0
     private var startTime = CACurrentMediaTime()
@@ -233,6 +275,25 @@ final class RainRenderer {
         }
         paletteTexture = palette
 
+        endEffect = EndEffect(configEffect: config.effect)
+        stripeTexture = TextureLoader.make1DTexture(
+            TextureLoader.stripeColors(for: config), device: device) ?? placeholder
+
+        // The image and mirror effects take a picture. The original fetches
+        // one over the network; offline, it has to be a local file the user
+        // points at with `url=`. Without one, a white placeholder leaves the
+        // rain visible rather than a black screen.
+        if let path = config.backgroundImagePath {
+            if let loaded = try? TextureLoader.loadImage(atPath: path, device: device) {
+                backgroundTexture = loaded
+            } else {
+                RainRenderer.fail("could not load image at \(path); using a blank background")
+                backgroundTexture = placeholder
+            }
+        } else {
+            backgroundTexture = placeholder
+        }
+
         // 1x1 black stands in for bloom until M5, so the palette maths is
         // already the final version rather than a special case.
         guard let black = device.makeTexture(descriptor: {
@@ -282,13 +343,18 @@ final class RainRenderer {
               let p6 = pipeline("screenVertex", "paletteFragment", format: Self.screenFormat),
               let p7 = pipeline("screenVertex", "bloomHighPassFragment", format: Self.outputFormat),
               let p8 = pipeline("screenVertex", "bloomBlurFragment", format: Self.outputFormat),
-              let p9 = pipeline("screenVertex", "bloomCombineFragment", format: Self.outputFormat)
+              let p9 = pipeline("screenVertex", "bloomCombineFragment", format: Self.outputFormat),
+              let p10 = pipeline("screenVertex", "stripeFragment", format: Self.screenFormat),
+              let p11 = pipeline("screenVertex", "imageFragment", format: Self.screenFormat),
+              let p12 = pipeline("screenVertex", "mirrorFragment", format: Self.screenFormat),
+              let p13 = pipeline("screenVertex", "blitFragment", format: Self.screenFormat)
         else {
             RainRenderer.fail("pipeline creation failed"); return nil
         }
         introPipeline = p1; raindropPipeline = p2; symbolPipeline = p3
         effectPipeline = p4; rainPipeline = p5; palettePipeline = p6
         highPassPipeline = p7; blurPipeline = p8; combinePipeline = p9
+        stripePipeline = p10; imagePipeline = p11; mirrorPipeline = p12; blitPipeline = p13
 
         // No depth buffer, deliberately.
         //
@@ -621,12 +687,49 @@ final class RainRenderer {
         colorPass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)
 
         if let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: colorPass) {
-            encoder.setRenderPipelineState(palettePipeline)
             var pu = paletteUniforms
-            encoder.setFragmentBytes(&pu, length: MemoryLayout<PaletteUniforms>.stride, index: 0)
-            encoder.setFragmentTexture(output, index: 0)
-            encoder.setFragmentTexture(bloom, index: 1)
-            encoder.setFragmentTexture(paletteTexture, index: 2)
+            let paletteLength = MemoryLayout<PaletteUniforms>.stride
+
+            switch endEffect {
+            case .palette:
+                encoder.setRenderPipelineState(palettePipeline)
+                encoder.setFragmentBytes(&pu, length: paletteLength, index: 0)
+                encoder.setFragmentTexture(output, index: 0)
+                encoder.setFragmentTexture(bloom, index: 1)
+                encoder.setFragmentTexture(paletteTexture, index: 2)
+
+            case .stripe:
+                encoder.setRenderPipelineState(stripePipeline)
+                encoder.setFragmentBytes(&pu, length: paletteLength, index: 0)
+                encoder.setFragmentTexture(output, index: 0)
+                encoder.setFragmentTexture(bloom, index: 1)
+                encoder.setFragmentTexture(stripeTexture, index: 2)
+
+            case .image:
+                encoder.setRenderPipelineState(imagePipeline)
+                encoder.setFragmentTexture(output, index: 0)
+                encoder.setFragmentTexture(bloom, index: 1)
+                encoder.setFragmentTexture(backgroundTexture, index: 2)
+
+            case .mirror:
+                encoder.setRenderPipelineState(mirrorPipeline)
+                var mu = MirrorUniforms()
+                mu.time = time
+                mu.aspectRatio = aspect
+                mu.sourceAspectRatio = Float(backgroundTexture.width)
+                    / Float(max(1, backgroundTexture.height))
+                encoder.setFragmentBytes(&mu, length: MemoryLayout<MirrorUniforms>.stride, index: 0)
+                encoder.setFragmentTexture(output, index: 0)
+                encoder.setFragmentTexture(bloom, index: 1)
+                encoder.setFragmentTexture(backgroundTexture, index: 2)
+
+            case .none:
+                // The original drops the colouring pass entirely and shows the
+                // rain pass's debug view. Here that means a straight copy.
+                encoder.setRenderPipelineState(blitPipeline)
+                encoder.setFragmentTexture(output, index: 0)
+            }
+
             encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
             encoder.endEncoding()
         }
