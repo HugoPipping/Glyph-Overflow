@@ -37,12 +37,33 @@ if let outputPath = argValue("--capture") {
         }
     }
 
-    guard let renderer = Renderer(layer: nil) else {
+    // The rain accumulates over time, so a capture has to step the simulation
+    // rather than evaluate a single instant. Default of 60 steps ~= 1s of
+    // frames regardless of the requested timestamp.
+    let warmup = Int(argValue("--warmup") ?? "") ?? 60
+
+    let link = argValue("--config") ?? ProcessInfo.processInfo.environment["MATRIX_CONFIG"] ?? ""
+    let built = ConfigParams.build(link: link)
+    if !built.unknown.isEmpty {
         FileHandle.standardError.write(
-            Data("capture failed: \(Renderer.lastError ?? "unknown")\n".utf8))
+            Data("ignoring unknown parameters: \(built.unknown.joined(separator: ", "))\n".utf8))
+    }
+
+    guard let renderer = RainRenderer(layer: nil, config: built.config) else {
+        FileHandle.standardError.write(
+            Data("capture failed: \(RainRenderer.lastError ?? "unknown")\n".utf8))
         exit(1)
     }
-    guard let image = renderer.renderOffscreen(width: width, height: height, time: time) else {
+    // --atlas renders the glyph atlas itself instead of the effect, to check
+    // the M2 asset pipeline against the source PNG.
+    let wantAtlas = CommandLine.arguments.contains("--atlas")
+    let wantGlint = CommandLine.arguments.contains("--glint")
+
+    let rendered = wantAtlas
+        ? renderer.renderAtlas(width: width, height: height, glint: wantGlint)
+        : renderer.renderOffscreen(width: width, height: height, time: time, warmupFrames: warmup)
+
+    guard let image = rendered else {
         FileHandle.standardError.write(Data("capture failed: offscreen render returned nil\n".utf8))
         exit(1)
     }

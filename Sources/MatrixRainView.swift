@@ -12,7 +12,7 @@ import ScreenSaver
 public final class MatrixRainView: ScreenSaverView {
 
     private let metalLayer = CAMetalLayer()
-    private var renderer: Renderer?
+    private var renderer: RainRenderer?
 
     /// Shown instead of the animation when Metal could not start, so a
     /// failure looks like a failure rather than an ordinary black screen.
@@ -30,6 +30,13 @@ public final class MatrixRainView: ScreenSaverView {
         setUp()
     }
 
+    /// Until the settings panel lands in M10, the configuration comes from
+    /// MATRIX_CONFIG — a Rezmason URL or query string. Empty means "classic".
+    static func currentConfig() -> MatrixConfig {
+        let link = ProcessInfo.processInfo.environment["MATRIX_CONFIG"] ?? ""
+        return ConfigParams.build(link: link).config
+    }
+
     private func setUp() {
         animationTimeInterval = 1.0 / 60.0
 
@@ -44,9 +51,9 @@ public final class MatrixRainView: ScreenSaverView {
         layer = metalLayer
         wantsLayer = true
 
-        renderer = Renderer(layer: metalLayer)
+        renderer = RainRenderer(layer: metalLayer, config: MatrixRainView.currentConfig())
         if renderer == nil {
-            showError(Renderer.lastError ?? "unknown Metal failure")
+            showError(RainRenderer.lastError ?? "unknown Metal failure")
         }
 
         updateDrawableSize()

@@ -1,0 +1,601 @@
+// Port of Rezmason's rainPass, from shaders/glsl/rainPass.*.glsl
+//
+// COORDINATE CONVENTIONS — read this before changing anything.
+//
+// WebGL and Metal disagree about which way is up, in two separate places:
+//
+//   * gl_FragCoord has its origin bottom-left; Metal's [[position]] is
+//     top-left. So a fragment's y means opposite things in the two APIs.
+//   * GL texture coordinate t=0 is the bottom of a texture; Metal's v=0 is
+//     the top.
+//
+// Rather than flip images or render targets, this port keeps everything in
+// Metal-native orientation (v = 0 is the top, of both the screen and every
+// texture) and converts only where the *simulation* cares which way is down:
+//
+//   fragCoord   Metal pixel centre, origin top-left
+//   texUV       fragCoord / gridSize — reads our own state textures
+//   glyphPos    GL-style grid position, y measured from the BOTTOM
+//   screenPos   glyphPos / gridSize — matches the original's screenPos
+//
+// Consequences, each marked at its site below:
+//   1. compute passes derive glyphPos.y as (numRows - fragCoord.y)
+//   2. the render pass negates clip-space y so vUV.y = 0 is the screen top
+//   3. getSymbolUV drops the original's atlas row flip
+//   4. glyphRotation is negated on the Swift side (v runs the other way)
+
+#include <metal_stdlib>
+using namespace metal;
+
+#define PI 3.14159265359
+#define SQRT_2 1.4142135623730951
+#define SQRT_5 2.23606797749979
+
+// Layout must match `RainUniforms` in Swift exactly. Scalars first (an even
+// count, so the float2 block lands 8-byte aligned), then vectors, then the
+// matrix, then flags as uint32.
+struct RainUniforms {
+    float numColumns;
+    float numRows;
+    float time;
+    float tick;
+
+    float animationSpeed;
+    float fallSpeed;
+    float cycleSpeed;
+    float cycleFrameSkip;
+
+    float brightnessDecay;
+    float raindropLength;
+    float glyphSequenceLength;
+    float glyphHeightToWidth;
+
+    float glyphVerticalSpacing;
+    float glyphEdgeCrop;
+    float baseBrightness;
+    float baseContrast;
+
+    float glintBrightness;
+    float glintContrast;
+    float brightnessOverride;
+    float brightnessThreshold;
+
+    float density;
+    float forwardSpeed;
+    float msdfPxRange;
+    float slantScale;
+
+    float rippleType;      // -1 none, 0 box, 1 circle
+    float rippleScale;
+    float rippleSpeed;
+    float rippleThickness;
+
+    float2 slantVec;
+    float2 quadSize;
+    float2 screenSize;
+    float2 glyphTextureGridSize;
+    float2 glyphMSDFSize;
+    float2 glintMSDFSize;
+
+    float2x2 glyphTransform;
+
+    uint skipIntro;
+    uint loops;
+    uint showDebugView;
+    uint volumetric;
+    uint isPolar;
+    uint isolateCursor;
+    uint isolateGlint;
+    uint hasThunder;
+    uint hasBaseTexture;
+    uint hasGlintTexture;
+};
+
+constexpr sampler stateSampler(coord::normalized,
+                               address::clamp_to_edge,
+                               filter::nearest);   // cell values must not blend
+
+constexpr sampler linearSampler(coord::normalized,
+                                address::clamp_to_edge,
+                                filter::linear);
+
+// MARK: - Randomness (ported verbatim)
+
+static inline float randomFloat(float2 uv) {
+    const float a = 12.9898, b = 78.233, c = 43758.5453;
+    float dt = dot(uv, float2(a, b));
+    float sn = fmod(dt, PI);
+    return fract(sin(sn) * c);
+}
+
+static inline float2 randomVec2(float2 uv) {
+    return fract(float2(sin(uv.x * 591.32 + uv.y * 154.077),
+                        cos(uv.x * 391.32 + uv.y * 49.077)));
+}
+
+static inline float wobble(float x) {
+    return x + 0.3 * sin(SQRT_2 * x) + 0.2 * sin(SQRT_5 * x);
+}
+
+// MARK: - Shared fullscreen triangle for the compute passes
+
+struct ComputeVaryings {
+    float4 position [[position]];
+};
+
+vertex ComputeVaryings computeVertex(uint vertexID [[vertex_id]]) {
+    float2 p = float2((vertexID << 1) & 2, vertexID & 2);
+    ComputeVaryings out;
+    out.position = float4(p * 2.0 - 1.0, 0.0, 1.0);
+    return out;
+}
+
+// Convention note 1: y flipped into the simulation's bottom-up space.
+struct GridCoords {
+    float2 fragCoord;
+    float2 texUV;
+    float2 glyphPos;
+    float2 screenPos;
+};
+
+static inline GridCoords gridCoords(float4 position, constant RainUniforms &u) {
+    GridCoords g;
+    g.fragCoord = position.xy;
+    float2 size = float2(u.numColumns, u.numRows);
+    g.texUV = g.fragCoord / size;
+    g.glyphPos = float2(g.fragCoord.x, u.numRows - g.fragCoord.y);
+    g.screenPos = g.glyphPos / size;
+    return g;
+}
+
+// MARK: - Intro pass
+// R: raindrop length. Governs the initial sweep from a blank screen.
+
+fragment float4 introFragment(ComputeVaryings in [[stage_in]],
+                              constant RainUniforms &u [[buffer(0)]]) {
+    GridCoords g = gridCoords(in.position, u);
+
+    if (u.skipIntro != 0) {
+        return float4(2.0, 0.0, 0.0, 0.0);
+    }
+
+    float simTime = u.time * u.animationSpeed;
+
+    float columnTimeOffset;
+    int column = int(g.glyphPos.x);
+    if (column == int(u.numColumns / 2.0)) {
+        columnTimeOffset = -1.0;
+    } else if (column == int(u.numColumns * 0.75)) {
+        columnTimeOffset = -2.0;
+    } else {
+        columnTimeOffset = randomFloat(float2(g.glyphPos.x, 0.0)) * -4.0;
+        columnTimeOffset += (sin(g.glyphPos.x / u.numColumns * PI) - 1.0) * 2.0 - 2.5;
+    }
+    float introTime = (simTime + columnTimeOffset) * u.fallSpeed / u.numRows * 100.0;
+
+    return float4(introTime, 0.0, 0.0, 0.0);
+}
+
+// MARK: - Raindrop pass
+// R: brightness   G: is cursor   B: activated   A: intro progress
+//
+// The heart of the effect. Glyphs in a column light together and are brighter
+// toward the bottom; fract() truncates the lit region into discrete drops.
+
+static inline float getRainBrightness(float simTime, float2 glyphPos,
+                                      constant RainUniforms &u) {
+    float columnTimeOffset = randomFloat(float2(glyphPos.x, 0.0)) * 1000.0;
+    float columnSpeedOffset = randomFloat(float2(glyphPos.x + 0.1, 0.0)) * 0.5 + 0.5;
+    if (u.loops != 0) {
+        columnSpeedOffset = 0.5;
+    }
+    float columnTime = columnTimeOffset + simTime * u.fallSpeed * columnSpeedOffset;
+    float rainTime = (glyphPos.y * 0.01 + columnTime) / u.raindropLength;
+    if (u.loops == 0) {
+        rainTime = wobble(rainTime);
+    }
+    return 1.0 - fract(rainTime);
+}
+
+fragment float4 raindropFragment(ComputeVaryings in [[stage_in]],
+                                 constant RainUniforms &u [[buffer(0)]],
+                                 texture2d<float> previousState [[texture(0)]],
+                                 texture2d<float> introState [[texture(1)]]) {
+    GridCoords g = gridCoords(in.position, u);
+    float simTime = u.time * u.animationSpeed;
+    bool isFirstFrame = u.tick <= 1.0;
+
+    float4 previous = previousState.sample(stateSampler, g.texUV);
+    float4 intro = introState.sample(stateSampler, float2(g.texUV.x, 0.5));
+
+    float brightness = getRainBrightness(simTime, g.glyphPos, u);
+    float brightnessBelow = getRainBrightness(simTime, g.glyphPos + float2(0.0, -1.0), u);
+
+    float introProgress = intro.r - (1.0 - g.glyphPos.y / u.numRows);
+    float introProgressBelow = intro.r - (1.0 - (g.glyphPos.y - 1.0) / u.numRows);
+
+    bool activated = bool(previous.b) || (u.skipIntro != 0) || introProgress > 0.0;
+    bool activatedBelow = (u.skipIntro != 0) || introProgressBelow > 0.0;
+
+    bool cursor = brightness > brightnessBelow || (activated && !activatedBelow);
+
+    // Blend with the previous frame so glyphs wink on and off organically.
+    if (!isFirstFrame) {
+        brightness = mix(previous.r, brightness, u.brightnessDecay);
+    }
+
+    return float4(brightness, cursor ? 1.0 : 0.0, activated ? 1.0 : 0.0, introProgress);
+}
+
+// MARK: - Symbol pass
+// R: glyph index   G: age
+
+fragment float4 symbolFragment(ComputeVaryings in [[stage_in]],
+                               constant RainUniforms &u [[buffer(0)]],
+                               texture2d<float> previousState [[texture(0)]],
+                               texture2d<float> raindropState [[texture(1)]]) {
+    GridCoords g = gridCoords(in.position, u);
+    float simTime = u.time * u.animationSpeed;
+    bool isFirstFrame = u.tick <= 1.0;
+
+    float4 previous = previousState.sample(stateSampler, g.texUV);
+    float4 raindrop = raindropState.sample(stateSampler, g.texUV);
+
+    float previousSymbol = previous.r;
+    float previousAge = previous.g;
+
+    bool resetGlyph = isFirstFrame;
+    if (u.loops != 0) {
+        resetGlyph = resetGlyph || raindrop.r <= 0.0;
+    }
+    if (resetGlyph) {
+        previousAge = randomFloat(g.screenPos + 0.5);
+        previousSymbol = floor(u.glyphSequenceLength * randomFloat(g.screenPos));
+    }
+
+    float cycleSpeed = u.animationSpeed * u.cycleSpeed;
+    float age = previousAge;
+    float symbol = previousSymbol;
+
+    if (fmod(u.tick, u.cycleFrameSkip) == 0.0) {
+        age += cycleSpeed * u.cycleFrameSkip;
+        if (age >= 1.0) {
+            symbol = floor(u.glyphSequenceLength * randomFloat(g.screenPos + simTime));
+            age = fract(age);
+        }
+    }
+
+    return float4(symbol, age, 0.0, 0.0);
+}
+
+// MARK: - Effect pass
+// R: multiplied effects   G: added effects
+
+static inline float getThunder(float simTime, float2 screenPos, constant RainUniforms &u) {
+    if (u.hasThunder == 0) { return 0.0; }
+
+    float thunderTime = simTime * 0.5;
+    float thunder = 1.0 - fract(wobble(thunderTime));
+    if (u.loops != 0) {
+        thunder = 1.0 - fract(thunderTime + 0.3);
+    }
+    thunder = log(thunder * 1.5) * 4.0;
+    thunder = clamp(thunder, 0.0, 1.0) * 10.0 * pow(screenPos.y, 2.0);
+    return thunder;
+}
+
+static inline float getRipple(float simTime, float2 screenPos, constant RainUniforms &u) {
+    int rippleType = int(u.rippleType);
+    if (rippleType == -1) { return 0.0; }
+
+    float rippleTime = (simTime * 0.5 + sin(simTime) * 0.2) * u.rippleSpeed + 1.0;
+    if (u.loops != 0) {
+        rippleTime = (simTime * 0.5) * u.rippleSpeed + 1.0;
+    }
+
+    float2 offset = randomVec2(float2(floor(rippleTime), 0.0)) - 0.5;
+    if (u.loops != 0) {
+        offset = float2(0.0);
+    }
+    float2 ripplePos = screenPos * 2.0 - 1.0 + offset;
+
+    float rippleDistance = 0.0;
+    if (rippleType == 0) {
+        float2 boxDistance = abs(ripplePos) * float2(1.0, u.glyphHeightToWidth);
+        rippleDistance = max(boxDistance.x, boxDistance.y);
+    } else if (rippleType == 1) {
+        rippleDistance = length(ripplePos);
+    }
+
+    float rippleValue = fract(rippleTime) * u.rippleScale - rippleDistance;
+    if (rippleValue > 0.0 && rippleValue < u.rippleThickness) {
+        return 0.75;
+    }
+    return 0.0;
+}
+
+fragment float4 effectFragment(ComputeVaryings in [[stage_in]],
+                               constant RainUniforms &u [[buffer(0)]]) {
+    GridCoords g = gridCoords(in.position, u);
+    float simTime = u.time * u.animationSpeed;
+
+    float multiplied = 1.0 + getThunder(simTime, g.screenPos, u);
+    float added = getRipple(simTime, g.screenPos, u);
+
+    return float4(multiplied, added, 0.0, 0.0);
+}
+
+// MARK: - Render pass
+
+struct RainVaryings {
+    float4 position [[position]];
+    float2 uv;
+    float4 raindrop;
+    float4 symbol;
+    float4 effect;
+    float depth;
+};
+
+// [tl, tr, br, tl, br, bl] — same winding as the original's quadVertices.
+constant float2 kQuadCorners[6] = {
+    float2(0.0, 0.0), float2(0.0, 1.0), float2(1.0, 1.0),
+    float2(0.0, 0.0), float2(1.0, 1.0), float2(1.0, 0.0)
+};
+
+vertex RainVaryings rainVertex(uint vertexID [[vertex_id]],
+                               constant RainUniforms &u [[buffer(0)]],
+                               constant uint2 &quadGrid [[buffer(1)]],
+                               texture2d<float> raindropState [[texture(0)]],
+                               texture2d<float> symbolState [[texture(1)]],
+                               texture2d<float> effectState [[texture(2)]]) {
+    uint quadIndex = vertexID / 6;
+    uint cornerIndex = vertexID % 6;
+
+    float2 aPosition = float2(float(quadIndex % quadGrid.x), float(quadIndex / quadGrid.x));
+    float2 aCorner = kQuadCorners[cornerIndex];
+
+    RainVaryings out;
+    out.uv = (aPosition + aCorner) * u.quadSize;
+
+    float2 stateUV = aPosition * u.quadSize;
+    out.raindrop = raindropState.sample(stateSampler, stateUV);
+    out.symbol   = symbolState.sample(stateSampler, stateUV);
+    out.effect   = effectState.sample(stateSampler, stateUV);
+
+    float quadDepth = 0.0;
+    out.depth = 0.0;
+    if (u.volumetric != 0) {
+        float startDepth = randomFloat(float2(aPosition.x, 0.0));
+        quadDepth = fract(startDepth + u.time * u.animationSpeed * u.forwardSpeed);
+        out.depth = quadDepth;
+    }
+
+    float2 position = (aPosition * float2(1.0, u.glyphVerticalSpacing)
+                       + aCorner * float2(u.density, 1.0)) * u.quadSize;
+    if (u.volumetric != 0) {
+        position.y += randomFloat(float2(aPosition.x, 1.0)) * u.quadSize.y;
+    }
+
+    float4 pos = float4((position - 0.5) * 2.0, quadDepth, 1.0);
+    pos.xy *= u.screenSize;
+    // Convention note 2: flip so uv.y = 0 lands at the top of the screen,
+    // matching Metal's texture origin. (Volumetric mode gets its own
+    // camera matrix in M6 and will handle this there.)
+    pos.y = -pos.y;
+
+    out.position = pos;
+    return out;
+}
+
+static inline float median3(float3 i) {
+    return max(min(i.r, i.g), min(max(i.r, i.g), i.b));
+}
+
+static inline float modI(float a, float b) {
+    float m = a - floor((a + 0.5) / b) * b;
+    return floor(m + 0.5);
+}
+
+static inline float2 getUV(float2 uv, constant RainUniforms &u) {
+    if (u.volumetric != 0) { return uv; }
+
+    if (u.isPolar != 0) {
+        // Curved space, so letters appear to radiate from overhead.
+        uv -= 0.5;
+        uv *= 0.5;
+        uv.y -= 0.5;
+        float radius = length(uv);
+        float angle = atan2(uv.y, uv.x) / (2.0 * PI) + 0.5;
+        uv = float2(fract(angle * 4.0 - 0.5), 1.5 * (1.0 - sqrt(radius)));
+    } else {
+        // Slant, scaled so the viewport stays covered.
+        uv = float2(
+            (uv.x - 0.5) * u.slantVec.x + (uv.y - 0.5) * u.slantVec.y,
+            (uv.y - 0.5) * u.slantVec.x - (uv.x - 0.5) * u.slantVec.y
+        ) * u.slantScale + 0.5;
+    }
+
+    uv.y /= u.glyphHeightToWidth;
+    return uv;
+}
+
+// Convention note 3: the original flips the atlas row here
+// (`symbolY = gridSize.y - symbolY - 1`) because its atlases are uploaded
+// with flipY. Ours are not, so glyph 0 is already the top-left cell.
+static inline float2 getSymbolUV(float index, constant RainUniforms &u) {
+    float symbolX = modI(index, u.glyphTextureGridSize.x);
+    float symbolY = (index - symbolX) / u.glyphTextureGridSize.x;
+    return float2(symbolX, symbolY);
+}
+
+static inline float2 getSymbol(float2 uv, float index,
+                               constant RainUniforms &u,
+                               texture2d<float> glyphMSDF,
+                               texture2d<float> glintMSDF) {
+    uv = fract(uv * float2(u.numColumns, u.numRows));
+    uv -= 0.5;
+    uv = u.glyphTransform * uv;
+    uv *= clamp(1.0 - u.glyphEdgeCrop, 0.0, 1.0);
+    uv += 0.5;
+    uv = (uv + getSymbolUV(index, u)) / u.glyphTextureGridSize;
+
+    float2 symbol = float2(0.0);
+    {
+        float2 unitRange = float2(u.msdfPxRange) / u.glyphMSDFSize;
+        float2 screenTexSize = float2(1.0) / fwidth(uv);
+        float screenPxRange = max(0.5 * dot(unitRange, screenTexSize), 1.0);
+
+        float signedDistance = median3(glyphMSDF.sample(linearSampler, uv).rgb);
+        float screenPxDistance = screenPxRange * (signedDistance - 0.5);
+        symbol.r = clamp(screenPxDistance + 0.5, 0.0, 1.0);
+    }
+    if (u.isolateGlint != 0) {
+        float2 unitRange = float2(u.msdfPxRange) / u.glintMSDFSize;
+        float2 screenTexSize = float2(1.0) / fwidth(uv);
+        float screenPxRange = max(0.5 * dot(unitRange, screenTexSize), 1.0);
+
+        float signedDistance = median3(glintMSDF.sample(linearSampler, uv).rgb);
+        float screenPxDistance = screenPxRange * (signedDistance - 0.5);
+        symbol.g = clamp(screenPxDistance + 0.5, 0.0, 1.0);
+    }
+    return symbol;
+}
+
+static inline float3 getBrightness(float4 raindrop, float4 effect,
+                                   float quadDepth, float2 uv,
+                                   constant RainUniforms &u,
+                                   texture2d<float> baseTexture,
+                                   texture2d<float> glintTexture) {
+    float base = raindrop.r + max(0.0, 1.0 - raindrop.a * 5.0);
+    bool isCursor = bool(raindrop.g) && (u.isolateCursor != 0);
+    float glint = base;
+    float multipliedEffects = effect.r;
+    float addedEffects = effect.g;
+
+    float2 textureUV = fract(uv * float2(u.numColumns, u.numRows));
+
+    base = base * u.baseContrast + u.baseBrightness;
+    if (u.hasBaseTexture != 0) {
+        base *= baseTexture.sample(linearSampler, textureUV).r;
+    }
+    glint = glint * u.glintContrast + u.glintBrightness;
+    if (u.hasGlintTexture != 0) {
+        glint *= glintTexture.sample(linearSampler, textureUV).r;
+    }
+
+    // Modes that don't fade glyphs pin their brightness here instead.
+    if (u.brightnessOverride > 0.0 && base > u.brightnessThreshold && !isCursor) {
+        base = u.brightnessOverride;
+    }
+
+    base = base * multipliedEffects + addedEffects;
+    glint = glint * multipliedEffects + addedEffects;
+
+    if (u.volumetric != 0 && u.showDebugView == 0) {
+        base = base * min(1.0, quadDepth);
+        glint = glint * min(1.0, quadDepth);
+    }
+
+    float2 pair = (isCursor ? float2(0.0, 1.0) : float2(1.0, 0.0)) * base;
+    return float3(pair, glint) * raindrop.b;
+}
+
+fragment float4 rainFragment(RainVaryings in [[stage_in]],
+                             constant RainUniforms &u [[buffer(0)]],
+                             texture2d<float> raindropState [[texture(0)]],
+                             texture2d<float> symbolState [[texture(1)]],
+                             texture2d<float> effectState [[texture(2)]],
+                             texture2d<float> glyphMSDF [[texture(3)]],
+                             texture2d<float> glintMSDF [[texture(4)]],
+                             texture2d<float> baseTexture [[texture(5)]],
+                             texture2d<float> glintTexture [[texture(6)]]) {
+    float2 uv = getUV(in.uv, u);
+
+    bool vol = u.volumetric != 0;
+    float4 raindropData = vol ? in.raindrop : raindropState.sample(stateSampler, uv);
+    float4 symbolData   = vol ? in.symbol   : symbolState.sample(stateSampler, uv);
+    float4 effectData   = vol ? in.effect   : effectState.sample(stateSampler, uv);
+
+    float3 brightness = getBrightness(raindropData, effectData, in.depth, uv,
+                                      u, baseTexture, glintTexture);
+    float2 symbol = getSymbol(uv, symbolData.r, u, glyphMSDF, glintMSDF);
+
+    if (u.showDebugView != 0) {
+        float3 debug = float3(
+            raindropData.g,
+            float2(1.0 - ((1.0 - raindropData.r) * 3.0),
+                   1.0 - ((1.0 - raindropData.r) * 8.0)) * (1.0 - raindropData.g)
+        ) * symbol.r;
+        return float4(debug, 1.0);
+    }
+
+    return float4(brightness.rg * symbol.r, brightness.b * symbol.g, 0.0);
+}
+
+// MARK: - Palette pass
+// Port of shaders/glsl/palettePass.frag.glsl. Bloom arrives in M5; until then
+// the bloom texture is a 1x1 black placeholder so the maths stays identical.
+
+struct PaletteUniforms {
+    float3 backgroundColor;
+    float3 cursorColor;
+    float3 glintColor;
+    float cursorIntensity;
+    float glintIntensity;
+    float ditherMagnitude;
+    float time;
+};
+
+struct ScreenVaryings {
+    float4 position [[position]];
+    float2 uv;
+};
+
+vertex ScreenVaryings screenVertex(uint vertexID [[vertex_id]]) {
+    float2 p = float2((vertexID << 1) & 2, vertexID & 2);
+    ScreenVaryings out;
+    out.position = float4(p * 2.0 - 1.0, 0.0, 1.0);
+    // v = 0 at the top, matching every render target we sample.
+    out.uv = float2(p.x, 1.0 - p.y);
+    return out;
+}
+
+static inline float randTime(float2 uv, float t) {
+    const float a = 12.9898, b = 78.233, c = 43758.5453;
+    float dt = dot(uv, float2(a, b));
+    float sn = fmod(dt, PI);
+    return fract(sin(sn) * c + t);
+}
+
+fragment float4 paletteFragment(ScreenVaryings in [[stage_in]],
+                                constant PaletteUniforms &u [[buffer(0)]],
+                                texture2d<float> tex [[texture(0)]],
+                                texture2d<float> bloomTex [[texture(1)]],
+                                texture2d<float> paletteTex [[texture(2)]]) {
+    float4 primary = tex.sample(linearSampler, in.uv);
+    float4 bloom = bloomTex.sample(linearSampler, in.uv);
+    float4 brightness = primary + bloom;
+
+    brightness -= randTime(in.position.xy, u.time) * u.ditherMagnitude / 3.0;
+
+    float3 color = paletteTex.sample(linearSampler, float2(brightness.r, 0.5)).rgb
+        + min(u.cursorColor * u.cursorIntensity * brightness.g, float3(1.0))
+        + min(u.glintColor * u.glintIntensity * brightness.b, float3(1.0))
+        + u.backgroundColor;
+
+    return float4(color, 1.0);
+}
+
+// MARK: - Atlas debug view
+//
+// Renders a glyph atlas straight to the screen with the MSDF decoded, so the
+// bundled texture's orientation and cell layout can be checked against the
+// source PNG. Used to validate the M2 asset pipeline; not part of the effect.
+
+fragment float4 atlasFragment(ScreenVaryings in [[stage_in]],
+                              texture2d<float> atlas [[texture(0)]]) {
+    float3 sample = atlas.sample(linearSampler, in.uv).rgb;
+    float signedDistance = median3(sample);
+    float v = clamp((signedDistance - 0.5) * 10.0 + 0.5, 0.0, 1.0);
+    return float4(v * 0.2, v, v * 0.3, 1.0);
+}

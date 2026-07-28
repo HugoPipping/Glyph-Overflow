@@ -1,0 +1,609 @@
+import CoreGraphics
+import Foundation
+import Metal
+import QuartzCore
+import simd
+
+/// Uniform block for the rain passes.
+///
+/// **The field order here must match `struct RainUniforms` in Rain.metal
+/// exactly.** Scalars come first in an even count so the `SIMD2` block starts
+/// 8-byte aligned, then vectors, then the matrix, then flags as `UInt32`.
+/// Expected stride is 216 bytes; the renderer asserts it at startup, because
+/// a silent mismatch here shows up as inexplicably corrupted rendering.
+struct RainUniforms {
+    var numColumns: Float = 0
+    var numRows: Float = 0
+    var time: Float = 0
+    var tick: Float = 0
+
+    var animationSpeed: Float = 1
+    var fallSpeed: Float = 0.3
+    var cycleSpeed: Float = 0.03
+    var cycleFrameSkip: Float = 1
+
+    var brightnessDecay: Float = 1
+    var raindropLength: Float = 0.75
+    var glyphSequenceLength: Float = 57
+    var glyphHeightToWidth: Float = 1
+
+    var glyphVerticalSpacing: Float = 1
+    var glyphEdgeCrop: Float = 0
+    var baseBrightness: Float = -0.5
+    var baseContrast: Float = 1.1
+
+    var glintBrightness: Float = -1.5
+    var glintContrast: Float = 2.5
+    var brightnessOverride: Float = 0
+    var brightnessThreshold: Float = 0
+
+    var density: Float = 1
+    var forwardSpeed: Float = 0.25
+    var msdfPxRange: Float = 4
+    var slantScale: Float = 1
+
+    var rippleType: Float = -1
+    var rippleScale: Float = 30
+    var rippleSpeed: Float = 0.2
+    var rippleThickness: Float = 0.2
+
+    var slantVec = SIMD2<Float>(1, 0)
+    var quadSize = SIMD2<Float>(1, 1)
+    var screenSize = SIMD2<Float>(1, 1)
+    var glyphTextureGridSize = SIMD2<Float>(8, 8)
+    var glyphMSDFSize = SIMD2<Float>(512, 512)
+    var glintMSDFSize = SIMD2<Float>(512, 512)
+
+    var glyphTransform = matrix_identity_float2x2
+
+    var skipIntro: UInt32 = 1
+    var loops: UInt32 = 0
+    var showDebugView: UInt32 = 0
+    var volumetric: UInt32 = 0
+    var isPolar: UInt32 = 0
+    var isolateCursor: UInt32 = 1
+    var isolateGlint: UInt32 = 0
+    var hasThunder: UInt32 = 0
+    var hasBaseTexture: UInt32 = 0
+    var hasGlintTexture: UInt32 = 0
+}
+
+/// Must match `struct PaletteUniforms` in Rain.metal.
+struct PaletteUniforms {
+    var backgroundColor = SIMD3<Float>(0, 0, 0)
+    var cursorColor = SIMD3<Float>(1, 1, 1)
+    var glintColor = SIMD3<Float>(1, 1, 1)
+    var cursorIntensity: Float = 2
+    var glintIntensity: Float = 1
+    var ditherMagnitude: Float = 0.05
+    var time: Float = 0
+}
+
+/// Drives the rain: four GPU state passes, a glyph render pass, then colour.
+///
+/// The four state passes are fragment shaders writing to small ping-ponged
+/// textures — one texel per grid cell, not per screen pixel. That's the
+/// original's design and the reason the whole thing is cheap: the CPU sends
+/// almost nothing per frame.
+final class RainRenderer {
+
+    private let device: MTLDevice
+    private let queue: MTLCommandQueue
+    private weak var layer: CAMetalLayer?
+
+    private(set) static var lastError: String?
+
+    private var config: MatrixConfig
+    private var uniforms = RainUniforms()
+    private var paletteUniforms = PaletteUniforms()
+
+    // Grid dimensions. Note numRows comes from config.numColumns — the
+    // original's grid is square in cells, with aspect handled separately.
+    private let numRows: Int
+    private let numColumns: Int
+    private let numQuadRows: Int
+    private let numQuadColumns: Int
+
+    // Ping-ponged state, indexed by tick parity.
+    private var introState: [MTLTexture] = []
+    private var raindropState: [MTLTexture] = []
+    private var symbolState: [MTLTexture] = []
+    private var effectState: [MTLTexture] = []
+
+    private var rainOutput: MTLTexture?
+    private var outputWidth = 0
+    private var outputHeight = 0
+
+    private let glyphMSDF: MTLTexture
+    private let glintMSDF: MTLTexture
+    private let baseTexture: MTLTexture
+    private let glintTexture: MTLTexture
+    private let paletteTexture: MTLTexture
+    private let blackTexture: MTLTexture
+
+    private let introPipeline: MTLRenderPipelineState
+    private let raindropPipeline: MTLRenderPipelineState
+    private let symbolPipeline: MTLRenderPipelineState
+    private let effectPipeline: MTLRenderPipelineState
+    private let rainPipeline: MTLRenderPipelineState
+    private let palettePipeline: MTLRenderPipelineState
+
+    private var tick: Int = 0
+    private var startTime = CACurrentMediaTime()
+
+    /// Kept so the atlas debug view can build its pipeline on demand.
+    private let library: MTLLibrary
+
+    private static let stateFormat: MTLPixelFormat = .rgba16Float   // "half float"
+    private static let outputFormat: MTLPixelFormat = .rgba8Unorm
+    private static let screenFormat: MTLPixelFormat = .bgra8Unorm
+
+    // MARK: - Setup
+
+    init?(layer: CAMetalLayer?, config: MatrixConfig) {
+        // Catch struct-layout drift before it becomes a rendering mystery.
+        let stride = MemoryLayout<RainUniforms>.stride
+        guard stride == 216 else {
+            RainRenderer.fail("RainUniforms stride is \(stride), expected 216 — "
+                              + "Swift and Metal struct layouts have diverged")
+            return nil
+        }
+
+        guard let device = MTLCreateSystemDefaultDevice() else {
+            RainRenderer.fail("no Metal device available"); return nil
+        }
+        guard let queue = device.makeCommandQueue() else {
+            RainRenderer.fail("could not create command queue"); return nil
+        }
+        guard let libraryURL = ResourceLocator.metallibURL() else {
+            RainRenderer.fail("default.metallib not found"); return nil
+        }
+        let library: MTLLibrary
+        do { library = try device.makeLibrary(URL: libraryURL) }
+        catch { RainRenderer.fail("metallib: \(error.localizedDescription)"); return nil }
+
+        self.device = device
+        self.queue = queue
+        self.layer = layer
+        self.config = config
+        self.library = library
+        layer?.device = device
+
+        // Grid. In volumetric mode the columns multiply to reach the
+        // requested density, then overlap; in 2D density is pinned to 1.
+        let volumetric = config.volumetric
+        let density = (volumetric && config.effect != "none") ? config.density : 1.0
+        numRows = config.numColumns
+        numColumns = max(1, Int((Double(config.numColumns) * density).rounded(.down)))
+        numQuadRows = volumetric ? numRows : 1
+        numQuadColumns = volumetric ? numColumns : 1
+
+        // Textures.
+        func loadFont(_ name: String?) -> MTLTexture? {
+            guard let name else { return nil }
+            return try? TextureLoader.loadFont(name, device: device)
+        }
+        func loadSurface(_ name: String?) -> MTLTexture? {
+            guard let name else { return nil }
+            return try? TextureLoader.loadSurface(name, device: device)
+        }
+        guard let placeholder = TextureLoader.makePlaceholder(device: device) else {
+            RainRenderer.fail("could not create placeholder texture"); return nil
+        }
+        guard let glyphs = loadFont(config.glyphMSDF) else {
+            RainRenderer.fail("could not load glyph atlas '\(config.glyphMSDF)'"); return nil
+        }
+        glyphMSDF = glyphs
+        glintMSDF = loadFont(config.glintMSDF) ?? placeholder
+        baseTexture = loadSurface(config.baseTextureName) ?? placeholder
+        glintTexture = loadSurface(config.glintTextureName) ?? placeholder
+
+        guard let palette = TextureLoader.makePaletteTexture(config.palette, device: device) else {
+            RainRenderer.fail("could not build palette texture"); return nil
+        }
+        paletteTexture = palette
+
+        // 1x1 black stands in for bloom until M5, so the palette maths is
+        // already the final version rather than a special case.
+        guard let black = device.makeTexture(descriptor: {
+            let d = MTLTextureDescriptor.texture2DDescriptor(
+                pixelFormat: .rgba8Unorm, width: 1, height: 1, mipmapped: false)
+            d.usage = [.shaderRead]; d.storageMode = .shared
+            return d
+        }()) else {
+            RainRenderer.fail("could not create bloom placeholder"); return nil
+        }
+        var zero: [UInt8] = [0, 0, 0, 0]
+        black.replace(region: MTLRegionMake2D(0, 0, 1, 1), mipmapLevel: 0,
+                      withBytes: &zero, bytesPerRow: 4)
+        blackTexture = black
+
+        // Pipelines.
+        func pipeline(_ vertexName: String, _ fragmentName: String,
+                      format: MTLPixelFormat, additiveBlend: Bool = false) -> MTLRenderPipelineState? {
+            guard let vf = library.makeFunction(name: vertexName),
+                  let ff = library.makeFunction(name: fragmentName) else {
+                RainRenderer.fail("missing shader function \(vertexName)/\(fragmentName)")
+                return nil
+            }
+            let d = MTLRenderPipelineDescriptor()
+            d.vertexFunction = vf
+            d.fragmentFunction = ff
+            d.colorAttachments[0].pixelFormat = format
+            if additiveBlend {
+                // The original's blend: src one, dst one.
+                d.colorAttachments[0].isBlendingEnabled = true
+                d.colorAttachments[0].rgbBlendOperation = .add
+                d.colorAttachments[0].alphaBlendOperation = .add
+                d.colorAttachments[0].sourceRGBBlendFactor = .one
+                d.colorAttachments[0].sourceAlphaBlendFactor = .one
+                d.colorAttachments[0].destinationRGBBlendFactor = .one
+                d.colorAttachments[0].destinationAlphaBlendFactor = .one
+            }
+            return try? device.makeRenderPipelineState(descriptor: d)
+        }
+
+        guard let p1 = pipeline("computeVertex", "introFragment", format: Self.stateFormat),
+              let p2 = pipeline("computeVertex", "raindropFragment", format: Self.stateFormat),
+              let p3 = pipeline("computeVertex", "symbolFragment", format: Self.stateFormat),
+              let p4 = pipeline("computeVertex", "effectFragment", format: Self.stateFormat),
+              let p5 = pipeline("rainVertex", "rainFragment",
+                                format: Self.outputFormat, additiveBlend: true),
+              let p6 = pipeline("screenVertex", "paletteFragment", format: Self.screenFormat)
+        else {
+            RainRenderer.fail("pipeline creation failed"); return nil
+        }
+        introPipeline = p1; raindropPipeline = p2; symbolPipeline = p3
+        effectPipeline = p4; rainPipeline = p5; palettePipeline = p6
+
+        guard makeStateTextures() else { return nil }
+        configureUniforms()
+    }
+
+    private func makeStateTextures() -> Bool {
+        func pair(width: Int, height: Int) -> [MTLTexture]? {
+            var out: [MTLTexture] = []
+            for _ in 0..<2 {
+                let d = MTLTextureDescriptor.texture2DDescriptor(
+                    pixelFormat: Self.stateFormat, width: width, height: height, mipmapped: false)
+                d.usage = [.renderTarget, .shaderRead]
+                d.storageMode = .private
+                guard let t = device.makeTexture(descriptor: d) else { return nil }
+                out.append(t)
+            }
+            return out
+        }
+        guard let i = pair(width: numColumns, height: 1),
+              let r = pair(width: numColumns, height: numRows),
+              let s = pair(width: numColumns, height: numRows),
+              let e = pair(width: numColumns, height: numRows) else {
+            RainRenderer.fail("could not allocate state textures")
+            return false
+        }
+        introState = i; raindropState = r; symbolState = s; effectState = e
+        return true
+    }
+
+    /// Copies the config into the uniform blocks. Everything here is constant
+    /// for the life of the renderer except time and tick.
+    private func configureUniforms() {
+        let c = config
+        uniforms.numColumns = Float(numColumns)
+        uniforms.numRows = Float(numRows)
+        uniforms.animationSpeed = Float(c.animationSpeed)
+        uniforms.fallSpeed = Float(c.fallSpeed)
+        uniforms.cycleSpeed = Float(c.cycleSpeed)
+        uniforms.cycleFrameSkip = Float(c.cycleFrameSkip)
+        uniforms.brightnessDecay = Float(c.brightnessDecay)
+        uniforms.raindropLength = Float(c.raindropLength)
+        uniforms.glyphSequenceLength = Float(c.glyphSequenceLength)
+        uniforms.glyphHeightToWidth = Float(c.glyphHeightToWidth)
+        uniforms.glyphVerticalSpacing = Float(c.glyphVerticalSpacing)
+        uniforms.glyphEdgeCrop = Float(c.glyphEdgeCrop)
+        uniforms.baseBrightness = Float(c.baseBrightness)
+        uniforms.baseContrast = Float(c.baseContrast)
+        uniforms.glintBrightness = Float(c.glintBrightness)
+        uniforms.glintContrast = Float(c.glintContrast)
+        uniforms.brightnessOverride = Float(c.brightnessOverride)
+        uniforms.brightnessThreshold = Float(c.brightnessThreshold)
+
+        let density = (c.volumetric && c.effect != "none") ? c.density : 1.0
+        uniforms.density = Float(density)
+        uniforms.forwardSpeed = Float(c.forwardSpeed)
+        uniforms.msdfPxRange = 4
+
+        // Ripple type: -1 none, 0 box, 1 circle.
+        switch c.rippleTypeName {
+        case "box": uniforms.rippleType = 0
+        case "circle": uniforms.rippleType = 1
+        default: uniforms.rippleType = -1
+        }
+        uniforms.rippleScale = Float(c.rippleScale)
+        uniforms.rippleSpeed = Float(c.rippleSpeed)
+        uniforms.rippleThickness = Float(c.rippleThickness)
+
+        uniforms.slantVec = SIMD2(Float(cos(c.slant)), Float(sin(c.slant)))
+        uniforms.slantScale = Float(1 / (abs(sin(2 * c.slant)) * (2.0.squareRoot() - 1) + 1))
+
+        uniforms.quadSize = SIMD2(1 / Float(numQuadColumns), 1 / Float(numQuadRows))
+        uniforms.glyphTextureGridSize =
+            SIMD2(Float(c.glyphTextureGridColumns), Float(c.glyphTextureGridRows))
+        uniforms.glyphMSDFSize = SIMD2(Float(glyphMSDF.width), Float(glyphMSDF.height))
+        uniforms.glintMSDFSize = SIMD2(Float(glintMSDF.width), Float(glintMSDF.height))
+
+        // Scale then rotate, matching mat2.fromScaling + mat2.rotate.
+        //
+        // Convention note 4: the angle is negated. Our v axis points the
+        // opposite way from WebGL's, so an unnegated angle would spin glyphs
+        // the wrong way.
+        let sx: Float = c.glyphFlip ? -1 : 1
+        let theta = Float(-c.glyphRotation * .pi / 180)
+        let sn = sin(theta), cs = cos(theta)
+        uniforms.glyphTransform = matrix_float2x2(
+            columns: (SIMD2(sx * cs, sn), SIMD2(-sx * sn, cs)))
+
+        uniforms.skipIntro = c.skipIntro ? 1 : 0
+        uniforms.loops = c.loops ? 1 : 0
+        uniforms.showDebugView = (c.effect == "none") ? 1 : 0
+        uniforms.volumetric = c.volumetric ? 1 : 0
+        uniforms.isPolar = c.isPolar ? 1 : 0
+        uniforms.isolateCursor = c.isolateCursor ? 1 : 0
+        uniforms.isolateGlint = c.isolateGlint ? 1 : 0
+        uniforms.hasThunder = c.hasThunder ? 1 : 0
+        uniforms.hasBaseTexture = c.hasBaseTexture ? 1 : 0
+        uniforms.hasGlintTexture = c.hasGlintTexture ? 1 : 0
+
+        paletteUniforms.backgroundColor = c.backgroundColor.simd
+        paletteUniforms.cursorColor = c.cursorColor.simd
+        paletteUniforms.glintColor = c.glintColor.simd
+        paletteUniforms.cursorIntensity = Float(c.cursorIntensity)
+        paletteUniforms.glintIntensity = Float(c.glintIntensity)
+        paletteUniforms.ditherMagnitude = Float(c.ditherMagnitude)
+    }
+
+    func resetClock() {
+        startTime = CACurrentMediaTime()
+        tick = 0
+    }
+
+    // MARK: - Per-frame
+
+    private func ensureOutput(width: Int, height: Int) -> MTLTexture? {
+        if let existing = rainOutput, outputWidth == width, outputHeight == height {
+            return existing
+        }
+        let d = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: Self.outputFormat, width: width, height: height, mipmapped: false)
+        d.usage = [.renderTarget, .shaderRead]
+        d.storageMode = .private
+        guard let t = device.makeTexture(descriptor: d) else { return nil }
+        rainOutput = t
+        outputWidth = width
+        outputHeight = height
+        return t
+    }
+
+    /// Renders one frame into `target`.
+    private func encode(into target: MTLTexture,
+                        commandBuffer: MTLCommandBuffer,
+                        time: Float) {
+        uniforms.time = time
+        uniforms.tick = Float(tick)
+        paletteUniforms.time = time
+
+        // Aspect handling, from the original's setSize.
+        let aspect = Float(target.width) / Float(max(1, target.height))
+        uniforms.screenSize = aspect > 1 ? SIMD2(1, aspect) : SIMD2(1 / aspect, 1)
+
+        let front = tick % 2
+        let back = (tick + 1) % 2
+
+        // --- the four state passes ---
+        runComputePass(introPipeline, target: introState[front],
+                       inputs: [introState[back]], commandBuffer: commandBuffer)
+        runComputePass(raindropPipeline, target: raindropState[front],
+                       inputs: [raindropState[back], introState[front]],
+                       commandBuffer: commandBuffer)
+        runComputePass(symbolPipeline, target: symbolState[front],
+                       inputs: [symbolState[back], raindropState[front]],
+                       commandBuffer: commandBuffer)
+        runComputePass(effectPipeline, target: effectState[front],
+                       inputs: [effectState[back]], commandBuffer: commandBuffer)
+
+        // --- glyphs ---
+        let scale = max(0.05, config.resolution)
+        let rainWidth = max(1, Int(Double(target.width) * scale))
+        let rainHeight = max(1, Int(Double(target.height) * scale))
+        guard let output = ensureOutput(width: rainWidth, height: rainHeight) else { return }
+
+        let rainPass = MTLRenderPassDescriptor()
+        rainPass.colorAttachments[0].texture = output
+        rainPass.colorAttachments[0].loadAction = .clear
+        rainPass.colorAttachments[0].storeAction = .store
+        rainPass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)
+
+        if let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: rainPass) {
+            encoder.setRenderPipelineState(rainPipeline)
+            var u = uniforms
+            var quadGrid = SIMD2<UInt32>(UInt32(numQuadColumns), UInt32(numQuadRows))
+            encoder.setVertexBytes(&u, length: MemoryLayout<RainUniforms>.stride, index: 0)
+            encoder.setVertexBytes(&quadGrid, length: MemoryLayout<SIMD2<UInt32>>.stride, index: 1)
+            encoder.setFragmentBytes(&u, length: MemoryLayout<RainUniforms>.stride, index: 0)
+
+            encoder.setVertexTexture(raindropState[front], index: 0)
+            encoder.setVertexTexture(symbolState[front], index: 1)
+            encoder.setVertexTexture(effectState[front], index: 2)
+
+            encoder.setFragmentTexture(raindropState[front], index: 0)
+            encoder.setFragmentTexture(symbolState[front], index: 1)
+            encoder.setFragmentTexture(effectState[front], index: 2)
+            encoder.setFragmentTexture(glyphMSDF, index: 3)
+            encoder.setFragmentTexture(glintMSDF, index: 4)
+            encoder.setFragmentTexture(baseTexture, index: 5)
+            encoder.setFragmentTexture(glintTexture, index: 6)
+
+            encoder.drawPrimitives(type: .triangle, vertexStart: 0,
+                                   vertexCount: numQuadRows * numQuadColumns * 6)
+            encoder.endEncoding()
+        }
+
+        // --- colour ---
+        let colorPass = MTLRenderPassDescriptor()
+        colorPass.colorAttachments[0].texture = target
+        colorPass.colorAttachments[0].loadAction = .clear
+        colorPass.colorAttachments[0].storeAction = .store
+        colorPass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)
+
+        if let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: colorPass) {
+            encoder.setRenderPipelineState(palettePipeline)
+            var pu = paletteUniforms
+            encoder.setFragmentBytes(&pu, length: MemoryLayout<PaletteUniforms>.stride, index: 0)
+            encoder.setFragmentTexture(output, index: 0)
+            encoder.setFragmentTexture(blackTexture, index: 1)   // bloom, until M5
+            encoder.setFragmentTexture(paletteTexture, index: 2)
+            encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+            encoder.endEncoding()
+        }
+
+        tick += 1
+    }
+
+    private func runComputePass(_ pipeline: MTLRenderPipelineState,
+                                target: MTLTexture,
+                                inputs: [MTLTexture],
+                                commandBuffer: MTLCommandBuffer) {
+        let pass = MTLRenderPassDescriptor()
+        pass.colorAttachments[0].texture = target
+        pass.colorAttachments[0].loadAction = .dontCare
+        pass.colorAttachments[0].storeAction = .store
+
+        guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: pass) else { return }
+        encoder.setRenderPipelineState(pipeline)
+        var u = uniforms
+        encoder.setFragmentBytes(&u, length: MemoryLayout<RainUniforms>.stride, index: 0)
+        for (i, texture) in inputs.enumerated() {
+            encoder.setFragmentTexture(texture, index: i)
+        }
+        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+        encoder.endEncoding()
+    }
+
+    /// Live path.
+    func draw() {
+        guard let layer else { return }
+        let size = layer.drawableSize
+        guard size.width >= 1, size.height >= 1 else { return }
+        guard let drawable = layer.nextDrawable(),
+              let commandBuffer = queue.makeCommandBuffer() else { return }
+
+        encode(into: drawable.texture,
+               commandBuffer: commandBuffer,
+               time: Float(CACurrentMediaTime() - startTime))
+
+        commandBuffer.present(drawable)
+        commandBuffer.commit()
+    }
+
+    /// Headless path. Runs `warmupFrames` state steps first, because the rain
+    /// builds up over time and frame zero is nearly empty.
+    func renderOffscreen(width: Int, height: Int, time: Float,
+                         warmupFrames: Int = 0) -> CGImage? {
+        let d = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: Self.screenFormat, width: width, height: height, mipmapped: false)
+        d.usage = [.renderTarget, .shaderRead]
+        d.storageMode = .shared
+        guard let texture = device.makeTexture(descriptor: d) else { return nil }
+
+        // Step the simulation up to `time` so the state textures are populated.
+        let frames = max(0, warmupFrames)
+        if frames > 0 {
+            for i in 0..<frames {
+                guard let warm = queue.makeCommandBuffer() else { return nil }
+                let t = time * Float(i + 1) / Float(frames)
+                encode(into: texture, commandBuffer: warm, time: t)
+                warm.commit()
+                warm.waitUntilCompleted()
+            }
+        } else {
+            guard let cb = queue.makeCommandBuffer() else { return nil }
+            encode(into: texture, commandBuffer: cb, time: time)
+            cb.commit()
+            cb.waitUntilCompleted()
+        }
+
+        let bytesPerRow = width * 4
+        var pixels = [UInt8](repeating: 0, count: bytesPerRow * height)
+        pixels.withUnsafeMutableBytes { raw in
+            texture.getBytes(raw.baseAddress!, bytesPerRow: bytesPerRow,
+                             from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
+        }
+
+        let bitmapInfo = CGBitmapInfo(rawValue:
+            CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
+        guard let provider = CGDataProvider(data: Data(pixels) as CFData) else { return nil }
+        return CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32,
+                       bytesPerRow: bytesPerRow, space: CGColorSpaceCreateDeviceRGB(),
+                       bitmapInfo: bitmapInfo, provider: provider, decode: nil,
+                       shouldInterpolate: false, intent: .defaultIntent)
+    }
+
+    /// Renders the configured glyph atlas full-frame with the MSDF decoded.
+    ///
+    /// This exists to validate the M2 asset pipeline: comparing the result
+    /// against the source PNG proves the texture's orientation and cell
+    /// layout survived the trip into the bundle. Not part of the effect.
+    func renderAtlas(width: Int, height: Int, glint: Bool = false) -> CGImage? {
+        guard let vf = library.makeFunction(name: "screenVertex"),
+              let ff = library.makeFunction(name: "atlasFragment") else { return nil }
+        let d = MTLRenderPipelineDescriptor()
+        d.vertexFunction = vf
+        d.fragmentFunction = ff
+        d.colorAttachments[0].pixelFormat = Self.screenFormat
+        guard let pipeline = try? device.makeRenderPipelineState(descriptor: d) else { return nil }
+
+        let td = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: Self.screenFormat, width: width, height: height, mipmapped: false)
+        td.usage = [.renderTarget, .shaderRead]
+        td.storageMode = .shared
+        guard let target = device.makeTexture(descriptor: td),
+              let commandBuffer = queue.makeCommandBuffer() else { return nil }
+
+        let pass = MTLRenderPassDescriptor()
+        pass.colorAttachments[0].texture = target
+        pass.colorAttachments[0].loadAction = .clear
+        pass.colorAttachments[0].storeAction = .store
+        pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)
+
+        guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: pass) else { return nil }
+        encoder.setRenderPipelineState(pipeline)
+        encoder.setFragmentTexture(glint ? glintMSDF : glyphMSDF, index: 0)
+        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+        encoder.endEncoding()
+        commandBuffer.commit()
+        commandBuffer.waitUntilCompleted()
+
+        return Self.image(from: target)
+    }
+
+    static func image(from texture: MTLTexture) -> CGImage? {
+        let width = texture.width, height = texture.height
+        let bytesPerRow = width * 4
+        var pixels = [UInt8](repeating: 0, count: bytesPerRow * height)
+        pixels.withUnsafeMutableBytes { raw in
+            texture.getBytes(raw.baseAddress!, bytesPerRow: bytesPerRow,
+                             from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
+        }
+        let bitmapInfo = CGBitmapInfo(rawValue:
+            CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
+        guard let provider = CGDataProvider(data: Data(pixels) as CFData) else { return nil }
+        return CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32,
+                       bytesPerRow: bytesPerRow, space: CGColorSpaceCreateDeviceRGB(),
+                       bitmapInfo: bitmapInfo, provider: provider, decode: nil,
+                       shouldInterpolate: false, intent: .defaultIntent)
+    }
+
+    private static func fail(_ message: String) {
+        lastError = message
+        NSLog("[MatrixRain] %@", message)
+    }
+}

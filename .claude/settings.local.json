@@ -29,7 +29,10 @@
       "Bash(make test-config *)",
       "Bash(git init *)",
       "Bash(git add *)",
-      "Bash(git -c user.name=Hugo -c user.email=hugo.pipping@gmail.com commit -q -m ' *)"
+      "Bash(git -c user.name=Hugo -c user.email=hugo.pipping@gmail.com commit -q -m ' *)",
+      "Bash(make build/preview)",
+      "Bash(MATRIX_METALLIB=__TRACKED_VAR__/build/default.metallib MATRIX_RESOURCES=__TRACKED_VAR__/Resources ./build/preview --capture __TRACKED_VAR__/rain_fixed.png --time 6.0 --warmup 360 --size 900x560)",
+      "Bash(/private/tmp/claude-501/-Users-hugo-Claude-Matrix-Digital-Rain-Screensaver/0a4d334b-e821-4f55-8739-c8d897eabc9c/scratchpad/loadtest)"
     ]
   }
 }

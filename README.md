@@ -75,3 +75,27 @@ Based on [Rezmason/matrix](https://github.com/Rezmason/matrix) (MIT, © 2018 Rez
 Glyph sets derive from third-party fonts — Symbola (George Douros), Silubur
 (Robert Pfeffer) and Huberfish (Teague Chrystie). See the Colophon in the
 original project's README.
+
+## Debug tools
+
+Render a glyph atlas straight to a PNG, to check the asset pipeline against the
+source image in `reference/assets`:
+
+```bash
+./build/preview --capture /tmp/atlas.png --atlas --size 512x512
+```
+
+Render any configuration by pasting a Rezmason URL or query string:
+
+```bash
+./build/preview --capture /tmp/frame.png --config "version=nightmare&fallSpeed=0.2" --time 6 --warmup 360
+```
+
+`--warmup N` steps the simulation N frames before capturing. The rain builds up
+over time, so a capture without warmup shows an almost empty screen.
+
+The same variable works on the live view and the installed screensaver:
+
+```bash
+MATRIX_CONFIG="version=resurrections" make preview
+```

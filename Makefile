@@ -48,6 +48,8 @@ $(BUNDLE): $(SWIFT_SRC) Resources/Info.plist $(BUILD)/default.metallib
 		-output $(BUNDLE)/Contents/MacOS/$(NAME)
 	cp Resources/Info.plist $(BUNDLE)/Contents/Info.plist
 	cp $(BUILD)/default.metallib $(BUNDLE)/Contents/Resources/
+	rm -rf $(BUNDLE)/Contents/Resources/fonts $(BUNDLE)/Contents/Resources/textures
+	cp -R Resources/fonts Resources/textures $(BUNDLE)/Contents/Resources/
 	codesign --force --sign - $(BUNDLE)
 	@echo "built $(BUNDLE)"
 
@@ -71,7 +73,7 @@ $(BUILD)/preview: $(SWIFT_SRC) Preview/main.swift $(BUILD)/default.metallib
 		$(SWIFT_SRC) Preview/main.swift -o $@
 
 preview: $(BUILD)/preview
-	MATRIX_METALLIB="$(PWD)/$(BUILD)/default.metallib" $(BUILD)/preview
+	MATRIX_METALLIB="$(PWD)/$(BUILD)/default.metallib" MATRIX_RESOURCES="$(PWD)/Resources" $(BUILD)/preview
 
 # Headless single-frame capture. Deterministic (TIME is passed to the shader
 # rather than read from the clock), so frames can be diffed between runs and
@@ -82,7 +84,7 @@ TIME ?= 2.0
 SIZE ?= 1280x800
 
 preview-capture: $(BUILD)/preview
-	MATRIX_METALLIB="$(PWD)/$(BUILD)/default.metallib" \
+	MATRIX_METALLIB="$(PWD)/$(BUILD)/default.metallib" MATRIX_RESOURCES="$(PWD)/Resources" \
 		$(BUILD)/preview --capture "$(OUT)" --time $(TIME) --size $(SIZE)
 
 uninstall:
