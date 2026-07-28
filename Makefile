@@ -20,7 +20,7 @@ AIR        := $(patsubst Shaders/%.metal,$(BUILD)/air/%.air,$(METAL_SRC))
 FRAMEWORKS := -framework ScreenSaver -framework AppKit -framework Metal -framework QuartzCore
 SWIFTFLAGS := -swift-version 5 -module-name $(NAME) -O $(FRAMEWORKS)
 
-.PHONY: all install preview preview-capture settings fullscreen app run-app release test test-config test-settings test-atlas clean uninstall
+.PHONY: all install preview preview-capture settings fullscreen app run-app release test test-config test-settings test-atlas test-render clean uninstall
 
 all: $(BUNDLE)
 
@@ -109,7 +109,7 @@ $(BUILD)/test-config: $(CONFIG_SRC) Tests/ConfigParity/main.swift
 test-config: $(BUILD)/test-config
 	@$(BUILD)/test-config
 
-test: test-config test-settings test-atlas
+test: test-config test-settings test-atlas test-render
 
 # Settings panel: driven through NSControl target/action, the same path a real
 # click takes. Rendering the panel to an image does not work headlessly, so
@@ -189,7 +189,7 @@ run-app: $(APP)
 # ---- release -----------------------------------------------------------
 # Both bundles plus install notes, zipped for handing to someone.
 
-VERSION := 0.9.0
+VERSION := 0.9.1
 RELEASE := $(BUILD)/MatrixDigitalRain-$(VERSION)
 
 release: $(BUNDLE) $(APP)
@@ -204,3 +204,14 @@ release: $(BUNDLE) $(APP)
 	@echo "release ready:"
 	@echo "  $(RELEASE).zip"
 	@du -h "$(RELEASE).zip" | cut -f1 | sed 's/^/  size: /'
+
+# Render smoke test: draws every version and several awkward configurations
+# offscreen and checks the pixels are plausible — not all black, not blown out.
+$(BUILD)/test-render: $(SWIFT_SRC) Tests/RenderSmoke/main.swift $(BUILD)/default.metallib
+	@mkdir -p $(BUILD)
+	swiftc $(SWIFTFLAGS) -target arm64-apple-macos$(DEPLOY) \
+		$(SWIFT_SRC) Tests/RenderSmoke/main.swift -o $@
+
+test-render: $(BUILD)/test-render
+	@MATRIX_METALLIB="$(PWD)/$(BUILD)/default.metallib" MATRIX_RESOURCES="$(PWD)/Resources" \
+		$(BUILD)/test-render

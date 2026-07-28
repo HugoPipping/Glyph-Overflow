@@ -7,7 +7,7 @@ import AppKit
 // checking a configuration without waiting for the screensaver to trigger.
 //
 // Opens in a window rather than jumping straight to full screen: an app that
-// seizes the display the instant you launch it is alarming. Cmd+Ctrl+F, or the
+// seizes the display the instant you launch it is alarming. Cmd+F, or the
 // View menu, goes full screen.
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
@@ -82,12 +82,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         viewItem.submenu = viewMenu
         let full = viewMenu.addItem(withTitle: "Enter Full Screen",
                                     action: #selector(toggleFullScreen), keyEquivalent: "f")
-        full.keyEquivalentModifierMask = [.command, .control]
+        full.keyEquivalentModifierMask = [.command]
         full.target = self
 
         let allScreens = viewMenu.addItem(withTitle: "Fill Every Display",
                                           action: #selector(fillAllScreens), keyEquivalent: "F")
-        allScreens.keyEquivalentModifierMask = [.command, .control, .shift]
+        allScreens.keyEquivalentModifierMask = [.command, .shift]
         allScreens.target = self
 
         let windowItem = NSMenuItem()

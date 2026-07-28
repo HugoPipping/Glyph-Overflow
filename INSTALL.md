@@ -1,4 +1,4 @@
-# Matrix Digital Rain — 0.9.0
+# Matrix Digital Rain — 0.9.1
 
 A native macOS port of [Rezmason's Matrix](https://github.com/Rezmason/matrix).
 Two things are in this folder, and you can use either or both.
@@ -26,8 +26,8 @@ message. After you've done the right-click dance once, it behaves normally.
 
 Drag it to your **Applications** folder, then right-click → Open.
 
-- Opens in a window. **⌃⌘F** for full screen, or the View menu.
-- **View → Fill Every Display** covers all your monitors at once.
+- Opens in a window. **⌘F** for full screen, or the View menu.
+- **⇧⌘F** (View → Fill Every Display) covers all your monitors at once.
 - **⌘,** opens the settings.
 - **⌘Q** quits.
 
@@ -66,8 +66,12 @@ website, copy the address bar, paste it here.
 
 ---
 
-## Known limitations in 0.9.0
+## Known limitations in 0.9.1
 
+- **The screensaver may render on the desktop instead of full screen.** macOS
+  14+ can use a screen saver as the desktop wallpaper. If that happens, open
+  **System Settings → Wallpaper** and pick a normal wallpaper, then set the
+  screen saver separately under **System Settings → Screen Saver**.
 - **Multi-monitor is untested.** It's written to handle it and there's a
   "Fill Every Display" option, but nobody has run it on two screens yet.
 - The **mirror** effect doesn't use the webcam — a screensaver shouldn't be

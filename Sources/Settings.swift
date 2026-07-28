@@ -1,7 +1,7 @@
 import Foundation
 import ScreenSaver
 
-/// Persistent settings.
+/// Persistent settings, shared between the screensaver and the standalone app.
 ///
 /// The whole configuration is stored as **one query string** — the same
 /// vocabulary the original uses in its URLs. That choice does a lot of work:
@@ -9,15 +9,27 @@ import ScreenSaver
 /// saved preference are all the same format, so they can never disagree, and
 /// "link fu" is not a special case bolted on the side.
 ///
-/// Preferences live in ScreenSaverDefaults rather than UserDefaults.standard;
-/// inside the screensaver sandbox the latter writes somewhere the screensaver
-/// host cannot read back.
+/// ## Where it is stored, and why it isn't just UserDefaults
+///
+/// The screensaver runs inside `legacyScreenSaver`, which is sandboxed. Its
+/// preference writes are redirected into
+/// `~/Library/Containers/com.apple.ScreenSaver.Engine.legacyScreenSaver/Data/`,
+/// while the standalone app — not sandboxed — writes to the real
+/// `~/Library/Preferences`. Using `ScreenSaverDefaults` alone therefore gives
+/// two independent files that never meet: settings changed in the app appear
+/// to do nothing when the screensaver runs, which is exactly what happened.
+///
+/// So the store is one **plist file at an absolute path inside that
+/// container**. The sandboxed screensaver reaches it as its own home; the app
+/// reaches it by spelling the path out. Both end up on the same bytes.
+/// `ScreenSaverDefaults` is still written as a fallback, so nothing is lost if
+/// the container is unavailable.
 final class Settings {
 
     static let shared = Settings()
 
     private static let suiteName = "com.hugo.matrixrain"
-    private static let key = "configQuery"
+    private static let queryKey = "configQuery"
     private static let presetsKey = "presets"
 
     /// Posted whenever the configuration changes, so a live preview (or the
@@ -28,25 +40,156 @@ final class Settings {
 
     private init() {
         defaults = ScreenSaverDefaults(forModuleWithName: Settings.suiteName)
+        seedSharedStoreIfNeeded()
     }
+
+    /// First run after the shared store was introduced: copy whatever this
+    /// side had saved into it, so an existing setup is not silently reset.
+    ///
+    /// Whichever side runs first wins, and the two sides may have been out of
+    /// step precisely because of the bug this store fixes — so after updating,
+    /// it is worth confirming the settings once.
+    private func seedSharedStoreIfNeeded() {
+        guard !FileManager.default.fileExists(atPath: Settings.storeURL.path) else { return }
+        var seed: [String: Any] = [:]
+        if let query = defaults?.string(forKey: Settings.queryKey), !query.isEmpty {
+            seed[Settings.queryKey] = query
+        }
+        if let presets = defaults?.dictionary(forKey: Settings.presetsKey) as? [String: String],
+           !presets.isEmpty {
+            seed[Settings.presetsKey] = presets
+        }
+        guard !seed.isEmpty else { return }
+        writeStore(seed)
+        NSLog("[MatrixRain] seeded shared settings at %@", Settings.storeURL.path)
+    }
+
+    // MARK: - Shared file
+
+    /// True when running inside any app sandbox — the screensaver host is.
+    private static var isSandboxed: Bool {
+        NSHomeDirectory().contains("/Library/Containers/")
+    }
+
+    /// The one file both sides read and write.
+    private static var storeURL: URL {
+        let base: String
+        if isSandboxed {
+            // Already inside a container; our own home is the shared location.
+            base = NSHomeDirectory()
+        } else {
+            base = NSHomeDirectory()
+                + "/Library/Containers/com.apple.ScreenSaver.Engine.legacyScreenSaver/Data"
+        }
+        return URL(fileURLWithPath: base)
+            .appendingPathComponent("Library/Application Support/MatrixRain", isDirectory: true)
+            .appendingPathComponent("settings.plist")
+    }
+
+    private func readStore() -> [String: Any] {
+        guard let data = try? Data(contentsOf: Settings.storeURL),
+              let plist = try? PropertyListSerialization.propertyList(
+                from: data, options: [], format: nil) as? [String: Any]
+        else { return [:] }
+        return plist
+    }
+
+    @discardableResult
+    private func writeStore(_ contents: [String: Any]) -> Bool {
+        let url = Settings.storeURL
+        do {
+            try FileManager.default.createDirectory(
+                at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let data = try PropertyListSerialization.data(
+                fromPropertyList: contents, format: .binary, options: 0)
+            try data.write(to: url, options: .atomic)
+            return true
+        } catch {
+            NSLog("[MatrixRain] could not write settings to %@: %@",
+                  url.path, error.localizedDescription)
+            return false
+        }
+    }
+
+    // MARK: - Configuration
 
     /// The saved configuration, as a query string.
     var queryString: String {
-        get { defaults?.string(forKey: Settings.key) ?? "" }
+        get {
+            if let shared = readStore()[Settings.queryKey] as? String { return shared }
+            // Nothing shared yet — fall back to whatever this side saved
+            // before, so upgrading does not silently reset someone's setup.
+            return defaults?.string(forKey: Settings.queryKey) ?? ""
+        }
         set {
             guard newValue != queryString else { return }
-            defaults?.set(newValue, forKey: Settings.key)
+            var store = readStore()
+            store[Settings.queryKey] = newValue
+            writeStore(store)
+
+            defaults?.set(newValue, forKey: Settings.queryKey)
             defaults?.synchronize()
+
             NotificationCenter.default.post(name: Settings.didChange, object: nil)
         }
     }
 
+    /// Parameters as a dictionary, for editing.
+    var parameters: [String: String] {
+        get { ConfigParams.parameters(from: queryString) }
+        set { queryString = Settings.encode(newValue) }
+    }
+
+    /// The configuration actually in effect.
+    ///
+    /// MATRIX_CONFIG wins when present so the preview harness and the capture
+    /// tool can override without disturbing saved settings. It is never set in
+    /// the real screensaver — launchd does not pass a shell's environment on.
+    var effectiveConfig: MatrixConfig {
+        if let override = ProcessInfo.processInfo.environment["MATRIX_CONFIG"], !override.isEmpty {
+            return ConfigParams.build(link: override).config
+        }
+        return ConfigParams.build(link: queryString).config
+    }
+
+    func set(_ name: String, _ value: String?) {
+        var params = parameters
+        if let value, !value.isEmpty {
+            params[name] = value
+        } else {
+            params.removeValue(forKey: name)
+        }
+        parameters = params
+    }
+
+    func value(_ name: String) -> String? {
+        parameters[name]
+    }
+
+    func restoreDefaults() {
+        queryString = ""
+    }
+
+    /// Where the settings actually live, for diagnostics.
+    var storeDescription: String {
+        let url = Settings.storeURL
+        let exists = FileManager.default.fileExists(atPath: url.path)
+        return "\(url.path) (\(exists ? "present" : "missing"), "
+            + "\(Settings.isSandboxed ? "sandboxed" : "not sandboxed"))"
+    }
+
     // MARK: - Presets
 
-    /// Saved configurations, name -> query string.
     var presets: [String: String] {
-        get { defaults?.dictionary(forKey: Settings.presetsKey) as? [String: String] ?? [:] }
+        get {
+            if let shared = readStore()[Settings.presetsKey] as? [String: String] { return shared }
+            return defaults?.dictionary(forKey: Settings.presetsKey) as? [String: String] ?? [:]
+        }
         set {
+            var store = readStore()
+            store[Settings.presetsKey] = newValue
+            writeStore(store)
+
             defaults?.set(newValue, forKey: Settings.presetsKey)
             defaults?.synchronize()
         }
@@ -79,43 +222,6 @@ final class Settings {
     var matchingPresetName: String? {
         let current = queryString
         return presetNames.first { presets[$0] == current }
-    }
-
-    /// Parameters as a dictionary, for editing.
-    var parameters: [String: String] {
-        get { ConfigParams.parameters(from: queryString) }
-        set { queryString = Settings.encode(newValue) }
-    }
-
-    /// The configuration actually in effect.
-    ///
-    /// MATRIX_CONFIG wins when present so the preview harness and the capture
-    /// tool can override without disturbing saved settings. It is never set in
-    /// the real screensaver — launchd does not pass a shell's environment on —
-    /// which is exactly why these settings have to exist.
-    var effectiveConfig: MatrixConfig {
-        if let override = ProcessInfo.processInfo.environment["MATRIX_CONFIG"], !override.isEmpty {
-            return ConfigParams.build(link: override).config
-        }
-        return ConfigParams.build(link: queryString).config
-    }
-
-    func set(_ name: String, _ value: String?) {
-        var params = parameters
-        if let value, !value.isEmpty {
-            params[name] = value
-        } else {
-            params.removeValue(forKey: name)
-        }
-        parameters = params
-    }
-
-    func value(_ name: String) -> String? {
-        parameters[name]
-    }
-
-    func restoreDefaults() {
-        queryString = ""
     }
 
     /// Stable ordering, so the saved string does not churn between writes.

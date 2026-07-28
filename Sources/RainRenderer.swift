@@ -432,6 +432,31 @@ final class RainRenderer {
             return false
         }
         introState = i; raindropState = r; symbolState = s; effectState = e
+
+        // Zero them before first use.
+        //
+        // The original creates these buffers with `data: Array(...).fill(0)`.
+        // Freshly allocated private Metal textures hold whatever was in that
+        // memory, and the raindrop pass reads `previous.b` — the "has this
+        // cell been activated yet" flag — on its very first frame. Garbage
+        // there activates the whole grid at once while the intro's progress
+        // value is still far negative, and `max(0, 1 - progress * 5)` then
+        // adds a huge amount of brightness: the entire screen goes white and
+        // stays that way for several seconds until progress catches up.
+        //
+        // Only visible with skipIntro=false, which is why it survived until
+        // the intro sweep was actually looked at.
+        guard let commandBuffer = queue.makeCommandBuffer() else { return false }
+        for texture in introState + raindropState + symbolState + effectState {
+            let pass = MTLRenderPassDescriptor()
+            pass.colorAttachments[0].texture = texture
+            pass.colorAttachments[0].loadAction = .clear
+            pass.colorAttachments[0].storeAction = .store
+            pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
+            commandBuffer.makeRenderCommandEncoder(descriptor: pass)?.endEncoding()
+        }
+        commandBuffer.commit()
+        commandBuffer.waitUntilCompleted()
         return true
     }
 
