@@ -70,6 +70,11 @@ struct RainUniforms {
     float rippleSpeed;
     float rippleThickness;
 
+    float dofStrength;
+    float focalDepth;
+    float focalRange;
+    float _pad0;           // keeps the float2 block below 8-byte aligned
+
     float2 slantVec;
     float2 quadSize;
     float2 screenSize;
@@ -414,6 +419,17 @@ vertex RainVaryings rainVertex(uint vertexID [[vertex_id]],
     return out;
 }
 
+/// How far out of focus a glyph at this depth is, 0...1.
+///
+/// Volumetric only — in 2D every glyph sits on the same plane, so there is
+/// nothing to defocus.
+static inline float defocusAmount(float depth, constant RainUniforms &u) {
+    if (u.volumetric == 0 || u.dofStrength <= 0.0) { return 0.0; }
+    float distance = abs(depth - u.focalDepth);
+    float beyondSharp = max(0.0, distance - u.focalRange);
+    return clamp(beyondSharp / max(1.0 - u.focalRange, 0.001), 0.0, 1.0) * u.dofStrength;
+}
+
 static inline float median3(float3 i) {
     return max(min(i.r, i.g), min(max(i.r, i.g), i.b));
 }
@@ -455,39 +471,94 @@ static inline float2 getSymbolUV(float index, constant RainUniforms &u) {
     return float2(symbolX, symbolY);
 }
 
+/// Eight points on a disc, for the defocus taps. Fixed rather than random so
+/// a still frame does not shimmer.
+constant float2 kDefocusTaps[8] = {
+    float2( 1.000,  0.000), float2( 0.707,  0.707),
+    float2( 0.000,  1.000), float2(-0.707,  0.707),
+    float2(-1.000,  0.000), float2(-0.707, -0.707),
+    float2( 0.000, -1.000), float2( 0.707, -0.707)
+};
+
+/// Resolves one MSDF sample at a position inside the glyph's own cell.
+///
+/// Taps that fall outside the cell return nothing rather than sampling, which
+/// keeps a blurred glyph from bleeding into whatever sits in the neighbouring
+/// atlas cell — those are unrelated characters, not more of this one.
+static inline float sampleGlyphCoverage(texture2d<float> atlas,
+                                        float2 localUV,
+                                        float2 cell,
+                                        float2 gridSize,
+                                        float2 atlasSize,
+                                        float pxRange) {
+    if (localUV.x < 0.0 || localUV.x > 1.0 || localUV.y < 0.0 || localUV.y > 1.0) {
+        return 0.0;
+    }
+    float2 atlasUV = (localUV + cell) / gridSize;
+    float2 unitRange = float2(pxRange) / atlasSize;
+    float2 screenTexSize = float2(1.0) / fwidth(atlasUV);
+    float screenPxRange = max(0.5 * dot(unitRange, screenTexSize), 1.0);
+
+    float signedDistance = median3(atlas.sample(linearSampler, atlasUV).rgb);
+    return clamp(screenPxRange * (signedDistance - 0.5) + 0.5, 0.0, 1.0);
+}
+
+/// Coverage for one glyph, blurred by `defocus`.
+///
+/// The blur is done by **averaging several sharp samples** across a disc, not
+/// by widening the distance field's edge. Widening looks like the obvious
+/// approach and was the first thing tried here — but an MSDF only stores
+/// distance within a few texels of the outline, so past that the field
+/// saturates and the glyph collapses into a flat rectangle the size of its
+/// cell. Multi-tap has no such ceiling.
+static inline float blurredCoverage(texture2d<float> atlas,
+                                    float2 localUV,
+                                    float2 cell,
+                                    float2 gridSize,
+                                    float2 atlasSize,
+                                    float pxRange,
+                                    float defocus) {
+    if (defocus <= 0.02) {
+        return sampleGlyphCoverage(atlas, localUV, cell, gridSize, atlasSize, pxRange);
+    }
+
+    // Radius in cell units. A whole cell wide at full defocus would smear a
+    // glyph across its neighbours' space, so this stays well under that.
+    float radius = defocus * 0.30;
+
+    float total = sampleGlyphCoverage(atlas, localUV, cell, gridSize, atlasSize, pxRange);
+    for (int i = 0; i < 8; i++) {
+        total += sampleGlyphCoverage(atlas, localUV + kDefocusTaps[i] * radius,
+                                     cell, gridSize, atlasSize, pxRange);
+        // A second, tighter ring keeps the middle from hollowing out.
+        total += sampleGlyphCoverage(atlas, localUV + kDefocusTaps[i] * radius * 0.5,
+                                     cell, gridSize, atlasSize, pxRange);
+    }
+    return total / 17.0;
+}
+
 static inline float2 getSymbol(float2 uv, float index,
                                constant RainUniforms &u,
                                texture2d<float> glyphMSDF,
-                               texture2d<float> glintMSDF) {
+                               texture2d<float> glintMSDF,
+                               float defocus) {
     uv = fract(uv * float2(u.numColumns, u.numRows));
     uv -= 0.5;
     uv = u.glyphTransform * uv;
     uv *= clamp(1.0 - u.glyphEdgeCrop, 0.0, 1.0);
     uv += 0.5;
-    uv = (uv + getSymbolUV(index, u)) / u.glyphTextureGridSize;
+
+    float2 cell = getSymbolUV(index, u);
 
     float2 symbol = float2(0.0);
-    {
-        float2 unitRange = float2(u.msdfPxRange) / u.glyphMSDFSize;
-        float2 screenTexSize = float2(1.0) / fwidth(uv);
-        float screenPxRange = max(0.5 * dot(unitRange, screenTexSize), 1.0);
-
-        float signedDistance = median3(glyphMSDF.sample(linearSampler, uv).rgb);
-        float screenPxDistance = screenPxRange * (signedDistance - 0.5);
-        symbol.r = clamp(screenPxDistance + 0.5, 0.0, 1.0);
-    }
+    symbol.r = blurredCoverage(glyphMSDF, uv, cell, u.glyphTextureGridSize,
+                               u.glyphMSDFSize, u.msdfPxRange, defocus);
     if (u.isolateGlint != 0) {
-        float2 unitRange = float2(u.msdfPxRange) / u.glintMSDFSize;
-        float2 screenTexSize = float2(1.0) / fwidth(uv);
-        float screenPxRange = max(0.5 * dot(unitRange, screenTexSize), 1.0);
-
-        float signedDistance = median3(glintMSDF.sample(linearSampler, uv).rgb);
-        float screenPxDistance = screenPxRange * (signedDistance - 0.5);
-        symbol.g = clamp(screenPxDistance + 0.5, 0.0, 1.0);
+        symbol.g = blurredCoverage(glintMSDF, uv, cell, u.glyphTextureGridSize,
+                                   u.glintMSDFSize, u.msdfPxRange, defocus);
     }
     return symbol;
 }
-
 static inline float3 getBrightness(float4 raindrop, float4 effect,
                                    float quadDepth, float2 uv,
                                    constant RainUniforms &u,
@@ -543,9 +614,17 @@ fragment float4 rainFragment(RainVaryings in [[stage_in]],
     float4 symbolData   = vol ? in.symbol   : symbolState.sample(stateSampler, uv);
     float4 effectData   = vol ? in.effect   : effectState.sample(stateSampler, uv);
 
+    float defocus = defocusAmount(in.depth, u);
+
     float3 brightness = getBrightness(raindropData, effectData, in.depth, uv,
                                       u, baseTexture, glintTexture);
-    float2 symbol = getSymbol(uv, symbolData.r, u, glyphMSDF, glintMSDF);
+
+    // A defocused glyph spreads the same light over a wider area, so it also
+    // gets dimmer. Without this, blurred glyphs read as brighter smudges
+    // rather than as out-of-focus ones.
+    brightness *= 1.0 - defocus * 0.55;
+
+    float2 symbol = getSymbol(uv, symbolData.r, u, glyphMSDF, glintMSDF, defocus);
 
     if (u.showDebugView != 0) {
         float3 debug = float3(

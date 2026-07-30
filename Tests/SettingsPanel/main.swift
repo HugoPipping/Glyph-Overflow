@@ -71,15 +71,15 @@ let valueFields = fields.filter { $0.identifier?.rawValue.hasPrefix("value-") ==
 
 check("five popups (version, glyph set, effect, rotation, presets)", popups.count == 5,
       "found \(popups.count)")
-check("nine sliders", sliders.count == 9, "found \(sliders.count)")
-check("nine editable value fields, one per slider", valueFields.count == 9,
+check("twelve sliders", sliders.count == 12, "found \(sliders.count)")
+check("twelve editable value fields, one per slider", valueFields.count == 12,
       "found \(valueFields.count)")
 check("link and extra fields are editable",
       fields.count == valueFields.count + 2, "found \(fields.count) editable in total")
 check("every named control is reachable by identifier",
       ["versionPopup", "fontPopup", "effectPopup", "rotationPopup", "presetPopup",
        "volumetricCheck", "introCheck", "blankGlyphCheck", "cursorWell", "glintWell",
-       "linkField", "extraField", "fullScreenButton", "linkFuButton"].allSatisfy { name in
+       "linkField", "extraField", "fullScreenButton", "linkFuButton", "copyLinkButton"].allSatisfy { name in
           controls.contains { $0.identifier?.rawValue == name }
       })
 
@@ -367,6 +367,50 @@ check("Link-Fu documents nothing the parser rejects", phantom.isEmpty,
 
 check("the reference has content for every section",
       ParameterReference.sections.allSatisfy { !$0.entries.isEmpty && !$0.blurb.isEmpty })
+
+// MARK: - Copy as link
+//
+// The inverse of the paste box, so the two are checked against each other:
+// whatever we emit must parse back to the settings it came from.
+
+// Borrow the settings for these checks and hand them back, so this block can
+// sit anywhere in the file without breaking what follows.
+let settingsBeforeLinkChecks = Settings.shared.queryString
+Settings.shared.queryString = "version=nightmare&fallSpeed=0.4&numColumns=60&skipBlankGlyphs=false"
+
+if let copy = control("copyLinkButton", as: NSButton.self) {
+    NSPasteboard.general.clearContents()
+    fire(copy)
+    let copied = NSPasteboard.general.string(forType: .string) ?? ""
+
+    check("a link is put on the clipboard", copied.hasPrefix(ConfigParams.webBaseURL),
+          "got '\(copied)'")
+
+    let reparsed = ConfigParams.parameters(from: copied)
+    check("the link round-trips back to the same settings",
+          reparsed["version"] == "nightmare" && reparsed["fallSpeed"] == "0.4"
+            && reparsed["numColumns"] == "60",
+          "reparsed to \(reparsed)")
+
+    check("settings the web original does not have are left out",
+          reparsed["skipBlankGlyphs"] == nil,
+          "skipBlankGlyphs survived into the link")
+
+    check("the omission is reported, not silent",
+          ConfigParams.omittedFromWebLink(Settings.shared.parameters) == ["skipBlankGlyphs"])
+}
+
+// A local image path is meaningless to anyone else, so it must not travel.
+Settings.shared.queryString = "effect=image&url=/Users/someone/Pictures/x.png&version=twilight"
+let linkWithImage = ConfigParams.webLink(from: Settings.shared.parameters)
+check("a local file path is never put in a shared link",
+      !linkWithImage.contains("Pictures") && linkWithImage.contains("twilight"),
+      "got '\(linkWithImage)'")
+
+check("with default settings the link is just the base address",
+      ConfigParams.webLink(from: [:]) == ConfigParams.webBaseURL)
+
+Settings.shared.queryString = settingsBeforeLinkChecks
 
 // MARK: - Persistence and reset
 

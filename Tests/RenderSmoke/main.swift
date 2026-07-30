@@ -135,5 +135,28 @@ render("blanks not skipped", "skipBlankGlyphs=false", standard)
 render("polar", "version=paradise", standard)
 
 print("")
+print("— depth of field —")
+// Regression: the first attempt widened the distance field's edge, which
+// saturates it and collapses each glyph into a filled rectangle. A frame full
+// of blocks has *more* structure than one of glyphs, so uniformity will not
+// catch it — coverage will. Blurring spreads light, so a defocused frame
+// should not be brighter than a sharp one.
+let sharp = "version=3d&density=3&numColumns=40&forwardSpeed=0.05&dofStrength=0"
+let blurred = "version=3d&density=3&numColumns=40&forwardSpeed=0.05"
+             + "&dofStrength=1&focalDepth=0.15&focalRange=0.1"
+
+var sharpMean = 0.0
+render("focus everywhere", sharp) { s in sharpMean = s.mean; return standard(s) }
+render("focus on the far plane", blurred) { s in
+    if let problem = standard(s) { return problem }
+    if s.mean > sharpMean * 1.35 {
+        return String(format: "defocus brightened the frame (%.3f vs %.3f) — "
+                      + "glyphs may be collapsing into filled blocks", s.mean, sharpMean)
+    }
+    return nil
+}
+render("defocus with glint", "version=trinity&dofStrength=0.8", standard)
+
+print("")
 print("\(checks - failures)/\(checks) render checks passed")
 exit(failures == 0 ? 0 : 1)

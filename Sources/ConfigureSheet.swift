@@ -24,7 +24,7 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
 
     // Geometry
     private static let windowWidth: CGFloat = 820
-    private static let windowHeight: CGFloat = 760
+    private static let windowHeight: CGFloat = 844
     private static let leftMargin: CGFloat = 20
     private static let labelWidth: CGFloat = 150
     private static let controlX: CGFloat = 180
@@ -89,6 +89,14 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
         SliderSpec(key: "slant", title: "Slant (degrees)", min: -45, max: 45, decimals: 0,
                    read: { $0.slant * 180 / .pi },
                    toStored: { String(Int($0.rounded())) }),
+
+        // Depth of field. Only volumetric mode has depths to focus between.
+        SliderSpec(key: "dofStrength", title: "Defocus (3D)", min: 0, max: 1, decimals: 2,
+                   read: { $0.dofStrength }),
+        SliderSpec(key: "focalDepth", title: "Focus distance (3D)", min: 0, max: 1, decimals: 2,
+                   read: { $0.focalDepth }),
+        SliderSpec(key: "focalRange", title: "Focus depth (3D)", min: 0.01, max: 1, decimals: 2,
+                   read: { $0.focalRange }),
     ]
 
     private var sliders: [String: NSSlider] = [:]
@@ -409,6 +417,15 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
         reset.bezelStyle = .rounded
         content.addSubview(reset)
 
+        let copyLink = NSButton(title: "Copy as Link", target: self,
+                                action: #selector(copyAsLink(_:)))
+        copyLink.frame = NSRect(x: 366, y: 16, width: 140, height: 30)
+        copyLink.bezelStyle = .rounded
+        copyLink.identifier = .init("copyLinkButton")
+        copyLink.toolTip = "Copy these settings as a rezmason.github.io link, "
+            + "to open in a browser or send to someone"
+        content.addSubview(copyLink)
+
         let fullScreen = NSButton(title: "Preview Full Screen", target: self,
                                   action: #selector(showFullScreen(_:)))
         fullScreen.frame = NSRect(x: 186, y: 16, width: 170, height: 30)
@@ -424,6 +441,21 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
 
     @objc private func showLinkFu(_ sender: Any) {
         LinkFuWindow.show()
+    }
+
+    @objc private func copyAsLink(_ sender: Any) {
+        let params = settings.parameters
+        let link = ConfigParams.webLink(from: params)
+
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(link, forType: .string)
+
+        // Say what could not travel, rather than handing over a link that
+        // quietly does less than the settings it came from.
+        let omitted = ConfigParams.omittedFromWebLink(params)
+        summaryLabel.stringValue = omitted.isEmpty
+            ? "Copied: \(link)"
+            : "Copied — \(omitted.joined(separator: ", ")) left out, the web version has no such setting"
     }
 
     // MARK: - Preview lifecycle

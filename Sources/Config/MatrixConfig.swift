@@ -91,6 +91,22 @@ struct MatrixConfig {
     var volumetric = false
     var isometric = false
 
+    // MARK: Depth of field (volumetric only)
+    //
+    // Not in the original. Applied per glyph rather than as a screen-space
+    // pass: glyphs are drawn additively with no depth buffer, so there is no
+    // single depth per pixel to blur against. Each glyph is instead softened
+    // by its own distance from the focal plane, which is both more correct for
+    // overlapping transparent sprites and cheaper.
+
+    /// How much out-of-focus glyphs soften. 0 turns the whole thing off.
+    var dofStrength: Double = 0
+    /// Where the sharp plane sits, in the same 0...1 depth the rain uses:
+    /// 0 is furthest away, 1 is at the lens.
+    var focalDepth: Double = 0.65
+    /// How much depth either side of that stays sharp.
+    var focalRange: Double = 0.2
+
     // MARK: Set dressing
     var hasThunder = false
     /// "box" | "circle" | nil

@@ -112,6 +112,25 @@ enum ParameterReference {
                   values: "any number", defaultValue: "0.25"),
             Entry(name: "isometric", summary: "Views the 3D scene from a tilted, flattened angle.",
                   values: "true or false", defaultValue: "false"),
+
+            Entry(name: "dofStrength",
+                  summary: "Depth of field: how much glyphs away from the focus point blur. "
+                         + "0 keeps everything sharp.",
+                  values: "0 to 1", defaultValue: "0",
+                  note: "Not in the original. 3D only — in 2D every glyph is the same "
+                      + "distance away, so there is nothing to focus between."),
+
+            Entry(name: "focalDepth",
+                  summary: "Where the sharp plane sits. 0 is the far distance, 1 is right "
+                         + "at the lens.",
+                  values: "0 to 1", defaultValue: "0.65",
+                  note: "Not in the original."),
+
+            Entry(name: "focalRange",
+                  summary: "How much depth either side of that stays sharp. Small values "
+                         + "give a shallow, photographic focus.",
+                  values: "0.01 to 1", defaultValue: "0.2",
+                  note: "Not in the original."),
         ]),
 
         Section(title: "Light", blurb: "Glow, contrast and grain.", entries: [

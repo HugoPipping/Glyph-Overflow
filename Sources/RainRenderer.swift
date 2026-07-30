@@ -9,7 +9,7 @@ import simd
 /// **The field order here must match `struct RainUniforms` in Rain.metal
 /// exactly.** Scalars come first in an even count so the `SIMD2` block starts
 /// 8-byte aligned, then vectors, then the matrix, then flags as `UInt32`.
-/// Expected stride is 216 bytes; the renderer asserts it at startup, because
+/// Expected stride is 232 bytes; the renderer asserts it at startup, because
 /// a silent mismatch here shows up as inexplicably corrupted rendering.
 struct RainUniforms {
     var numColumns: Float = 0
@@ -46,6 +46,11 @@ struct RainUniforms {
     var rippleScale: Float = 30
     var rippleSpeed: Float = 0.2
     var rippleThickness: Float = 0.2
+
+    var dofStrength: Float = 0
+    var focalDepth: Float = 0.65
+    var focalRange: Float = 0.2
+    var pad0: Float = 0
 
     var slantVec = SIMD2<Float>(1, 0)
     var quadSize = SIMD2<Float>(1, 1)
@@ -216,8 +221,8 @@ final class RainRenderer {
     init?(layer: CAMetalLayer?, config: MatrixConfig) {
         // Catch struct-layout drift before it becomes a rendering mystery.
         let stride = MemoryLayout<RainUniforms>.stride
-        guard stride == 216 else {
-            RainRenderer.fail("RainUniforms stride is \(stride), expected 216 — "
+        guard stride == 232 else {
+            RainRenderer.fail("RainUniforms stride is \(stride), expected 232 — "
                               + "Swift and Metal struct layouts have diverged")
             return nil
         }
@@ -497,6 +502,10 @@ final class RainRenderer {
         uniforms.rippleScale = Float(c.rippleScale)
         uniforms.rippleSpeed = Float(c.rippleSpeed)
         uniforms.rippleThickness = Float(c.rippleThickness)
+
+        uniforms.dofStrength = Float(c.dofStrength)
+        uniforms.focalDepth = Float(c.focalDepth)
+        uniforms.focalRange = Float(c.focalRange)
 
         uniforms.slantVec = SIMD2(Float(cos(c.slant)), Float(sin(c.slant)))
         uniforms.slantScale = Float(1 / (abs(sin(2 * c.slant)) * (2.0.squareRoot() - 1) + 1))

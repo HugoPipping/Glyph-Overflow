@@ -142,6 +142,11 @@ enum ConfigParams {
         // Not in the original's parameter table; see MatrixConfig.
         t["skipBlankGlyphs"] = flag("skipBlankGlyphs") { c, v in c.skipBlankGlyphs = v }
         t["isometric"] = flag("isometric") { c, v in c.isometric = v }
+
+        // Depth of field. Not in the original; volumetric mode only.
+        t["dofStrength"] = number("dofStrength", lo: 0, hi: 1) { c, v in c.dofStrength = v }
+        t["focalDepth"] = number("focalDepth", lo: 0, hi: 1) { c, v in c.focalDepth = v }
+        t["focalRange"] = number("focalRange", lo: 0.01, hi: 1) { c, v in c.focalRange = v }
         t["loops"] = flag("loops") { c, v in c.loops = v }
 
         // In the original this is a remote image URL. Offline, it is a path.
@@ -199,6 +204,47 @@ enum ConfigParams {
     }()
 
     static var knownParameterNames: [String] { specs.keys.sorted() }
+
+    // MARK: - Sharing
+
+    /// Parameters this build adds that the web original knows nothing about.
+    /// They are dropped when building a shareable link rather than sent along
+    /// to be silently ignored.
+    static let localOnlyParameterNames: Set<String> = [
+        "skipBlankGlyphs", "dofStrength", "focalDepth", "focalRange",
+    ]
+
+    static let webBaseURL = "https://rezmason.github.io/matrix/"
+
+    /// Turns the current settings into a link that opens the same look in a
+    /// browser — the exact inverse of the paste box.
+    ///
+    /// Two kinds of parameter are left out: the ones only this build
+    /// understands, and `url`, whose value here is a path on this Mac and so
+    /// means nothing to anyone else.
+    static func webLink(from params: [String: String]) -> String {
+        let shareable = params.filter { name, _ in
+            guard specs[name] != nil else { return false }
+            guard !localOnlyParameterNames.contains(name) else { return false }
+            if name == "url" { return false }
+            return true
+        }
+        guard !shareable.isEmpty else { return webBaseURL }
+
+        var components = URLComponents(string: webBaseURL)
+        components?.queryItems = shareable
+            .sorted { $0.key < $1.key }
+            .map { URLQueryItem(name: $0.key, value: $0.value) }
+        return components?.url?.absoluteString ?? webBaseURL
+    }
+
+    /// What `webLink` had to leave behind, so the user can be told rather than
+    /// quietly handed a link that does less than their settings do.
+    static func omittedFromWebLink(_ params: [String: String]) -> [String] {
+        params.keys.filter {
+            localOnlyParameterNames.contains($0) || $0 == "url"
+        }.sorted()
+    }
 
     // MARK: - Building
 
