@@ -967,6 +967,6 @@ final class RainRenderer {
 
     private static func fail(_ message: String) {
         lastError = message
-        NSLog("[MatrixRain] %@", message)
+        NSLog("[GlyphOverflow] %@", message)
     }
 }

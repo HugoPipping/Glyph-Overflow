@@ -5,15 +5,15 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleExecutable</key>
-	<string>MatrixRain</string>
+	<string>GlyphOverflow</string>
 	<key>CFBundleIdentifier</key>
-	<string>com.hugo.matrixrain</string>
+	<string>com.hugo.glyphoverflow</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>MatrixRain</string>
+	<string>Glyph Overflow</string>
 	<key>CFBundleDisplayName</key>
-	<string>Matrix Digital Rain</string>
+	<string>Glyph Overflow</string>
 	<!-- BNDL, not APPL: a .saver is a plug-in bundle, not an application. -->
 	<key>CFBundlePackageType</key>
 	<string>BNDL</string>
@@ -23,7 +23,7 @@
 	<string>1</string>
 	<!-- Must match the @objc(...) name on the ScreenSaverView subclass. -->
 	<key>NSPrincipalClass</key>
-	<string>MatrixRainView</string>
+	<string>GlyphOverflowView</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>14.0</string>
 	<key>NSHumanReadableCopyright</key>

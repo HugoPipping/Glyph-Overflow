@@ -1,9 +1,14 @@
-# Matrix Digital Rain — macOS Screensaver
+# Glyph Overflow
 
-A native Swift + Metal port of [Rezmason's Matrix](https://github.com/Rezmason/matrix),
-packaged as an offline macOS screensaver.
+A macOS screensaver and ambient display: digital rain, with depth of field,
+picture backgrounds and colour matching.
 
-See [PLAN.md](PLAN.md) for scope and milestones.
+A fork of a faithful native Metal port of
+[Rezmason's Matrix](https://github.com/Rezmason/matrix) (MIT, © 2018 Rezmason).
+The port itself is frozen at tag `v0.9.2`; this branch adds features of its own.
+
+
+[PLAN.md](PLAN.md) covers the original port's scope and milestones.
 
 ## Requirements
 
@@ -22,7 +27,7 @@ directly. That keeps the build to one readable file.
 make release
 ```
 
-Produces `build/MatrixDigitalRain-<version>.zip` containing both bundles,
+Produces `build/GlyphOverflow-<version>.zip` containing both bundles,
 `INSTALL.md` and `LICENSE`. Both are universal (arm64 + x86_64) and ad-hoc
 signed, so recipients must right-click → Open once to get past Gatekeeper.
 
@@ -59,15 +64,23 @@ Build and run the standalone app:
 make run-app
 ```
 
-Install into `~/Library/Screen Savers` and reload the screensaver host:
+Install into `~/Library/Screen Savers` as **Glyph Overflow.saver** and reload:
 
 ```bash
 make install
 ```
 
-Then open **System Settings → Screen Saver** and pick *Matrix Digital Rain*.
+Then open **System Settings → Screen Saver** and pick **Glyph Overflow**.
 
 Other targets: `make` (build only), `make clean`, `make uninstall`.
+
+Every `make release` is archived to `releases/`, which `make clean` never touches, so
+previous versions stay available to compare against.
+
+```bash
+make test          # config parity, settings panel, atlas audit, render smoke
+make test-install  # loads the installed .saver the way macOS does
+```
 
 ## Layout
 
@@ -88,7 +101,7 @@ goes nowhere useful, the settings pane spawns two instances, and every change
 needs a reinstall. So day-to-day work happens in `make preview`, and we only
 `make install` to verify.
 
-Three macOS 26 quirks are handled in `MatrixRainView.updateDrawableSize()`:
+Three macOS 26 quirks are handled in `GlyphOverflowView.updateDrawableSize()`:
 the view's initial `bounds` is `0×0`; `bounds` can arrive in backing pixels
 rather than points; and the layer needs an explicit `contentsScale` or Retina
 output is blurry.

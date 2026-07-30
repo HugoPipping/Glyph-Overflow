@@ -5,11 +5,11 @@ import ScreenSaver
 
 /// The screensaver view.
 ///
-/// `@objc(MatrixRainView)` is required: macOS looks this class up by name via
+/// `@objc(GlyphOverflowView)` is required: macOS looks this class up by name via
 /// the NSPrincipalClass key in Info.plist, so the Objective-C runtime name has
 /// to be stable and must not be mangled by Swift.
-@objc(MatrixRainView)
-public final class MatrixRainView: ScreenSaverView {
+@objc(GlyphOverflowView)
+public final class GlyphOverflowView: ScreenSaverView {
 
     private let metalLayer = CAMetalLayer()
     private var renderer: RainRenderer?

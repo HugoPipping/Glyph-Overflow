@@ -1,4 +1,4 @@
-# Matrix Digital Rain — 0.9.1
+# Glyph Overflow — 0.10.0
 
 A native macOS port of [Rezmason's Matrix](https://github.com/Rezmason/matrix).
 Two things are in this folder, and you can use either or both.
@@ -22,7 +22,7 @@ message. After you've done the right-click dance once, it behaves normally.
 
 ---
 
-## Matrix Digital Rain.app — the standalone app
+## Glyph Overflow.app — the standalone app
 
 Drag it to your **Applications** folder, then right-click → Open.
 
@@ -31,12 +31,12 @@ Drag it to your **Applications** folder, then right-click → Open.
 - **⌘,** opens the settings.
 - **⌘Q** quits.
 
-## MatrixRain.saver — the screensaver
+## GlyphOverflow.saver — the screensaver
 
 Double-click it (right-click → Open the first time). macOS will ask whether to
 install it for you or for all users; either is fine.
 
-Then open **System Settings → Screen Saver** and pick **Matrix Digital Rain**.
+Then open **System Settings → Screen Saver** and pick **Glyph Overflow**.
 The **Options…** button there opens the same settings panel.
 
 If it doesn't appear in the list, log out and back in.

@@ -33,9 +33,9 @@ enum TextureLoader {
     }
 
     /// Looks in the bundle's Resources/<subdirectory>, falling back to
-    /// MATRIX_RESOURCES for the preview harness.
+    /// GLYPH_RESOURCES for the preview harness.
     static func url(named name: String, subdirectory: String) -> URL? {
-        if let root = ProcessInfo.processInfo.environment["MATRIX_RESOURCES"] {
+        if let root = ProcessInfo.processInfo.environment["GLYPH_RESOURCES"] {
             let candidate = URL(fileURLWithPath: root)
                 .appendingPathComponent(subdirectory)
                 .appendingPathComponent(name)

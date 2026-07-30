@@ -99,7 +99,7 @@ func rect(_ view: NSView) -> NSRect {
 func allBoxes(_ view: NSView) -> [NSView] {
     view.subviews.flatMap { sub -> [NSView] in
         var found: [NSView] = []
-        if sub is NSControl || sub is MatrixRainView { found.append(sub) }
+        if sub is NSControl || sub is GlyphOverflowView { found.append(sub) }
         found.append(contentsOf: allBoxes(sub))
         return found
     }
@@ -131,7 +131,7 @@ check("every control fits inside the panel", outside.isEmpty,
 // Regression test for the preview appearing in the bottom-left corner, under
 // the controls, a frame or two after opening the panel.
 //
-// Cause: MatrixRainView assigned `metalLayer.frame = CGRect(origin: .zero, …)`
+// Cause: GlyphOverflowView assigned `metalLayer.frame = CGRect(origin: .zero, …)`
 // every frame. A backing layer's frame is expressed in its *superlayer's*
 // coordinate space, so that pinned the rain to the bottom-left of the panel
 // while the view itself stayed where it was put.
@@ -140,7 +140,7 @@ check("every control fits inside the panel", outside.isEmpty,
 // `view.frame` alone does not work — the view never moved, which is why an
 // earlier version of this test passed with the bug still present.
 
-if let preview = content.subviews.compactMap({ $0 as? MatrixRainView }).first {
+if let preview = content.subviews.compactMap({ $0 as? GlyphOverflowView }).first {
     let placed = preview.frame
 
     check("preview sits in the upper right, clear of the controls",
@@ -166,7 +166,7 @@ if let preview = content.subviews.compactMap({ $0 as? MatrixRainView }).first {
         check("preview has a backing layer", false)
     }
 } else {
-    check("live preview exists", false, "no MatrixRainView in the panel")
+    check("live preview exists", false, "no GlyphOverflowView in the panel")
 }
 
 // MARK: - Behaviour

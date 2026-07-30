@@ -17,7 +17,7 @@ import CoreGraphics
 /// what the renderer actually uses.
 let fonts = Fonts.all.keys.sorted().map { (name: $0, def: Fonts.all[$0]!) }
 
-let root = ProcessInfo.processInfo.environment["MATRIX_RESOURCES"]
+let root = ProcessInfo.processInfo.environment["GLYPH_RESOURCES"]
     ?? FileManager.default.currentDirectoryPath + "/Resources"
 
 func loadPixels(_ path: String) -> (w: Int, h: Int, px: [UInt8])? {

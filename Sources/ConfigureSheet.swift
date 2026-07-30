@@ -54,7 +54,7 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
     private var chooseImageButton: NSButton!
     private var matchPaletteCheck: NSButton!
 
-    private var previewView: MatrixRainView?
+    private var previewView: GlyphOverflowView?
 
     private enum SliderColumn { case left, right }
 
@@ -163,7 +163,7 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
             backing: .buffered,
             defer: false
         )
-        window.title = "Matrix Digital Rain"
+        window.title = "Glyph Overflow"
         super.init()
         window.delegate = self
         buildUI()
@@ -379,7 +379,7 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
         var y = ConfigureSheet.windowHeight - 30 - ph
 
         let frame = NSRect(x: px, y: y, width: pw, height: ph)
-        if let preview = MatrixRainView(frame: frame, isPreview: true) {
+        if let preview = GlyphOverflowView(frame: frame, isPreview: true) {
             preview.autoresizingMask = []
             content.addSubview(preview)
             previewView = preview

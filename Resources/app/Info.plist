@@ -5,15 +5,15 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleExecutable</key>
-	<string>MatrixDigitalRain</string>
+	<string>GlyphOverflow</string>
 	<key>CFBundleIdentifier</key>
-	<string>com.hugo.matrixrain.app</string>
+	<string>com.hugo.glyphoverflow.app</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>Matrix Digital Rain</string>
+	<string>Glyph Overflow</string>
 	<key>CFBundleDisplayName</key>
-	<string>Matrix Digital Rain</string>
+	<string>Glyph Overflow</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>

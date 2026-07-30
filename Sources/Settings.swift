@@ -28,18 +28,21 @@ final class Settings {
 
     static let shared = Settings()
 
-    private static let suiteName = "com.hugo.matrixrain"
+    private static let suiteName = "com.hugo.glyphoverflow"
     private static let queryKey = "configQuery"
     private static let presetsKey = "presets"
 
     /// Posted whenever the configuration changes, so a live preview (or the
     /// screensaver itself) can pick it up without polling.
-    static let didChange = Notification.Name("MatrixRainSettingsDidChange")
+    static let didChange = Notification.Name("GlyphOverflowSettingsDidChange")
 
     private let defaults: UserDefaults?
+    /// The pre-rename preference domain, read once during migration.
+    private let legacyDefaults: UserDefaults?
 
     private init() {
         defaults = ScreenSaverDefaults(forModuleWithName: Settings.suiteName)
+        legacyDefaults = ScreenSaverDefaults(forModuleWithName: "com.hugo.matrixrain")
         seedSharedStoreIfNeeded()
     }
 
@@ -50,18 +53,33 @@ final class Settings {
     /// step precisely because of the bug this store fixes — so after updating,
     /// it is worth confirming the settings once.
     private func seedSharedStoreIfNeeded() {
+        guard ProcessInfo.processInfo.environment["GLYPH_SETTINGS_STORE"] == nil else { return }
         guard !FileManager.default.fileExists(atPath: Settings.storeURL.path) else { return }
+
+        // Carry settings over from before the rename, if there are any.
+        if let data = try? Data(contentsOf: Settings.legacyStoreURL),
+           let plist = try? PropertyListSerialization.propertyList(
+               from: data, options: [], format: nil) as? [String: Any],
+           !plist.isEmpty {
+            writeStore(plist)
+            NSLog("[GlyphOverflow] carried settings over from %@", Settings.legacyStoreURL.path)
+            return
+        }
+
         var seed: [String: Any] = [:]
-        if let query = defaults?.string(forKey: Settings.queryKey), !query.isEmpty {
+        let query = defaults?.string(forKey: Settings.queryKey)
+            ?? legacyDefaults?.string(forKey: Settings.queryKey)
+        if let query, !query.isEmpty {
             seed[Settings.queryKey] = query
         }
-        if let presets = defaults?.dictionary(forKey: Settings.presetsKey) as? [String: String],
-           !presets.isEmpty {
+        let presets = (defaults?.dictionary(forKey: Settings.presetsKey) as? [String: String])
+            ?? (legacyDefaults?.dictionary(forKey: Settings.presetsKey) as? [String: String])
+        if let presets, !presets.isEmpty {
             seed[Settings.presetsKey] = presets
         }
         guard !seed.isEmpty else { return }
         writeStore(seed)
-        NSLog("[MatrixRain] seeded shared settings at %@", Settings.storeURL.path)
+        NSLog("[GlyphOverflow] seeded shared settings at %@", Settings.storeURL.path)
     }
 
     // MARK: - Shared file
@@ -72,7 +90,18 @@ final class Settings {
     }
 
     /// The one file both sides read and write.
+    ///
+    /// GLYPH_SETTINGS_STORE redirects it. The test suite sets that, because
+    /// otherwise running the tests writes to — and, at teardown, wipes — the
+    /// real saved configuration. It did exactly that once.
     private static var storeURL: URL {
+        if let override = ProcessInfo.processInfo.environment["GLYPH_SETTINGS_STORE"] {
+            return URL(fileURLWithPath: override)
+        }
+        return defaultStoreURL
+    }
+
+    private static var defaultStoreURL: URL {
         let base: String
         if isSandboxed {
             // Already inside a container; our own home is the shared location.
@@ -81,6 +110,21 @@ final class Settings {
             base = NSHomeDirectory()
                 + "/Library/Containers/com.apple.ScreenSaver.Engine.legacyScreenSaver/Data"
         }
+        return URL(fileURLWithPath: base)
+            .appendingPathComponent("Library/Application Support/GlyphOverflow", isDirectory: true)
+            .appendingPathComponent("settings.plist")
+    }
+
+    /// Where settings lived before this fork was renamed.
+    ///
+    /// The store path is keyed to the product name, so renaming would
+    /// otherwise strand every saved setting and preset. Read once, on first
+    /// run, and then never again.
+    private static var legacyStoreURL: URL {
+        let base = isSandboxed
+            ? NSHomeDirectory()
+            : NSHomeDirectory()
+                + "/Library/Containers/com.apple.ScreenSaver.Engine.legacyScreenSaver/Data"
         return URL(fileURLWithPath: base)
             .appendingPathComponent("Library/Application Support/MatrixRain", isDirectory: true)
             .appendingPathComponent("settings.plist")
@@ -105,7 +149,7 @@ final class Settings {
             try data.write(to: url, options: .atomic)
             return true
         } catch {
-            NSLog("[MatrixRain] could not write settings to %@: %@",
+            NSLog("[GlyphOverflow] could not write settings to %@: %@",
                   url.path, error.localizedDescription)
             return false
         }
@@ -142,11 +186,11 @@ final class Settings {
 
     /// The configuration actually in effect.
     ///
-    /// MATRIX_CONFIG wins when present so the preview harness and the capture
+    /// GLYPH_CONFIG wins when present so the preview harness and the capture
     /// tool can override without disturbing saved settings. It is never set in
     /// the real screensaver — launchd does not pass a shell's environment on.
     var effectiveConfig: MatrixConfig {
-        if let override = ProcessInfo.processInfo.environment["MATRIX_CONFIG"], !override.isEmpty {
+        if let override = ProcessInfo.processInfo.environment["GLYPH_CONFIG"], !override.isEmpty {
             return ConfigParams.build(link: override).config
         }
         return ConfigParams.build(link: queryString).config

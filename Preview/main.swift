@@ -42,7 +42,7 @@ if let outputPath = argValue("--capture"), !CommandLine.arguments.contains("--se
     // frames regardless of the requested timestamp.
     let warmup = Int(argValue("--warmup") ?? "") ?? 60
 
-    let link = argValue("--config") ?? ProcessInfo.processInfo.environment["MATRIX_CONFIG"] ?? ""
+    let link = argValue("--config") ?? ProcessInfo.processInfo.environment["GLYPH_CONFIG"] ?? ""
     let built = ConfigParams.build(link: link)
     if !built.unknown.isEmpty {
         FileHandle.standardError.write(
@@ -141,13 +141,13 @@ if CommandLine.arguments.contains("--settings") {
 
 final class PreviewDelegate: NSObject, NSApplicationDelegate {
     private var window: NSWindow!
-    private var saverView: MatrixRainView!
+    private var saverView: GlyphOverflowView!
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let frame = NSRect(x: 0, y: 0, width: 1280, height: 800)
 
-        guard let view = MatrixRainView(frame: frame, isPreview: false) else {
-            NSLog("[MatrixRain] view failed to initialise")
+        guard let view = GlyphOverflowView(frame: frame, isPreview: false) else {
+            NSLog("[GlyphOverflow] view failed to initialise")
             NSApp.terminate(nil)
             return
         }
@@ -160,7 +160,7 @@ final class PreviewDelegate: NSObject, NSApplicationDelegate {
             backing: .buffered,
             defer: false
         )
-        window.title = "Matrix Rain — Preview"
+        window.title = "Glyph Overflow — Preview"
         window.contentView = saverView
         window.center()
         window.makeKeyAndOrderFront(nil)

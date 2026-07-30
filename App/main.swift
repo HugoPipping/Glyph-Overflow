@@ -13,14 +13,14 @@ import AppKit
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private var window: NSWindow!
-    private var rainView: MatrixRainView!
+    private var rainView: GlyphOverflowView!
     private var settingsSheet: ConfigureSheet?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         buildMenu()
 
         let frame = NSRect(x: 0, y: 0, width: 1280, height: 800)
-        guard let view = MatrixRainView(frame: frame, isPreview: false) else {
+        guard let view = GlyphOverflowView(frame: frame, isPreview: false) else {
             presentFatal(RainRenderer.lastError ?? "the renderer could not start")
             return
         }
@@ -31,11 +31,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                           styleMask: [.titled, .closable, .miniaturizable, .resizable],
                           backing: .buffered,
                           defer: false)
-        window.title = "Matrix Digital Rain"
+        window.title = "Glyph Overflow"
         window.contentView = rainView
         window.delegate = self
         window.center()
-        window.setFrameAutosaveName("MatrixRainWindow")
+        window.setFrameAutosaveName("GlyphOverflowWindow")
         window.makeKeyAndOrderFront(nil)
 
         rainView.startAnimation()
@@ -62,7 +62,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         mainMenu.addItem(appItem)
         let appMenu = NSMenu()
         appItem.submenu = appMenu
-        appMenu.addItem(withTitle: "About Matrix Digital Rain",
+        appMenu.addItem(withTitle: "About Glyph Overflow",
                         action: #selector(showAbout), keyEquivalent: "")
             .target = self
         appMenu.addItem(.separator())
@@ -70,10 +70,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                                        action: #selector(showSettings), keyEquivalent: ",")
         settings.target = self
         appMenu.addItem(.separator())
-        appMenu.addItem(withTitle: "Hide Matrix Digital Rain",
+        appMenu.addItem(withTitle: "Hide Glyph Overflow",
                         action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         appMenu.addItem(.separator())
-        appMenu.addItem(withTitle: "Quit Matrix Digital Rain",
+        appMenu.addItem(withTitle: "Quit Glyph Overflow",
                         action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
 
         let viewItem = NSMenuItem()
@@ -127,7 +127,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     @objc private func showAbout() {
         let alert = NSAlert()
-        alert.messageText = "Matrix Digital Rain"
+        alert.messageText = "Glyph Overflow"
         alert.informativeText = """
             A native Metal port of Rezmason's Matrix.
 
@@ -142,7 +142,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func presentFatal(_ message: String) {
         let alert = NSAlert()
         alert.alertStyle = .critical
-        alert.messageText = "Matrix Digital Rain could not start"
+        alert.messageText = "Glyph Overflow could not start"
         alert.informativeText = message
         alert.addButton(withTitle: "Quit")
         alert.runModal()

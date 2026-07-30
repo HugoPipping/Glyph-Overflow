@@ -12,7 +12,7 @@ import AppKit
 final class FullScreenPreview: NSObject, NSWindowDelegate {
 
     private var windows: [NSWindow] = []
-    private var views: [MatrixRainView] = []
+    private var views: [GlyphOverflowView] = []
     private var monitor: Any?
 
     private static var active: FullScreenPreview?
@@ -53,7 +53,7 @@ final class FullScreenPreview: NSObject, NSWindowDelegate {
                                          .canJoinAllSpaces, .ignoresCycle]
             window.delegate = self
 
-            guard let view = MatrixRainView(
+            guard let view = GlyphOverflowView(
                 frame: NSRect(origin: .zero, size: screen.frame.size),
                 isPreview: false
             ) else { continue }

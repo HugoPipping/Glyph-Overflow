@@ -1,4 +1,4 @@
-# Matrix Digital Rain — macOS Screensaver
+# Glyph Overflow — macOS Screensaver
 
 A standalone, offline macOS screensaver: a **full, faithful native port** of
 [Rezmason's Matrix](https://github.com/Rezmason/matrix) (MIT, © 2018 Rezmason).
@@ -90,10 +90,10 @@ These were tested, not assumed:
 ## 4. Architecture
 
 ```
-MatrixRain.saver/
+GlyphOverflow.saver/
 └── Contents/
-    ├── Info.plist              CFBundlePackageType=BNDL, NSPrincipalClass=MatrixRainView
-    ├── MacOS/MatrixRain        universal binary (arm64 + x86_64, via lipo)
+    ├── Info.plist              CFBundlePackageType=BNDL, NSPrincipalClass=GlyphOverflowView
+    ├── MacOS/GlyphOverflow        universal binary (arm64 + x86_64, via lipo)
     └── Resources/
         ├── shaders/*.metal     ported from shaders/glsl/
         ├── fonts/*.png         MSDF atlases
@@ -101,7 +101,7 @@ MatrixRain.saver/
 ```
 
 **Swift layer**
-- `MatrixRainView: ScreenSaverView` — hosts a `CAMetalLayer`, drives frames from `animateOneFrame()`
+- `GlyphOverflowView: ScreenSaverView` — hosts a `CAMetalLayer`, drives frames from `animateOneFrame()`
 - `Config` — the 40 parameters, 13 version presets, HSL/RGB parsing
 - `Renderer` — pass graph, texture allocation, resize handling
 - `GlyphAtlas` — MSDF texture + metrics loading

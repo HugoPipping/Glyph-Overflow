@@ -1,4 +1,6 @@
-# Matrix Digital Rain — macOS screensaver
+# Glyph Overflow — macOS screensaver and ambient display
+#
+# A fork of the faithful Matrix digital rain port, with features of its own.
 #
 #   make            build the .saver bundle
 #   make install    build, install to ~/Library/Screen Savers, reload
@@ -7,7 +9,11 @@
 #
 # No Xcode project needed — this drives swiftc and the Metal compiler directly.
 
-NAME      := MatrixRain
+NAME      := GlyphOverflow
+# The user-facing name has a space; make would split that into two targets, so
+# the build path stays space-free and the pretty name is applied on the way out.
+# Same approach as APPNAME below.
+SAVERNAME := Glyph Overflow
 DEPLOY    := 14.0
 BUILD     := build
 BUNDLE    := $(BUILD)/$(NAME).saver
@@ -20,7 +26,7 @@ AIR        := $(patsubst Shaders/%.metal,$(BUILD)/air/%.air,$(METAL_SRC))
 FRAMEWORKS := -framework ScreenSaver -framework AppKit -framework Metal -framework QuartzCore
 SWIFTFLAGS := -swift-version 5 -module-name $(NAME) -O $(FRAMEWORKS)
 
-.PHONY: all install preview preview-capture settings fullscreen app run-app release test test-config test-settings test-atlas test-render clean uninstall
+.PHONY: all install preview preview-capture settings fullscreen app run-app release test test-config test-settings test-atlas test-render test-install clean uninstall
 
 all: $(BUNDLE)
 
@@ -55,12 +61,12 @@ $(BUNDLE): $(SWIFT_SRC) Resources/Info.plist $(BUILD)/default.metallib
 
 install: $(BUNDLE)
 	@mkdir -p "$(INSTALLDIR)"
-	rm -rf "$(INSTALLDIR)/$(NAME).saver"
-	cp -R $(BUNDLE) "$(INSTALLDIR)/"
+	rm -rf "$(INSTALLDIR)/$(SAVERNAME).saver" "$(INSTALLDIR)/$(NAME).saver"
+	cp -R $(BUNDLE) "$(INSTALLDIR)/$(SAVERNAME).saver"
 	@killall legacyScreenSaver 2>/dev/null || true
 	@killall ScreenSaverEngine 2>/dev/null || true
-	@echo "installed to $(INSTALLDIR)/$(NAME).saver"
-	@echo "open System Settings > Screen Saver and pick \"$(NAME)\""
+	@echo "installed to $(INSTALLDIR)/$(SAVERNAME).saver"
+	@echo "open System Settings > Screen Saver and pick \"$(SAVERNAME)\""
 
 # ---- preview harness ---------------------------------------------------
 # Runs the exact same view in a normal window. The screensaver sandbox is
@@ -73,7 +79,7 @@ $(BUILD)/preview: $(SWIFT_SRC) Preview/main.swift $(BUILD)/default.metallib
 		$(SWIFT_SRC) Preview/main.swift -o $@
 
 preview: $(BUILD)/preview
-	MATRIX_METALLIB="$(PWD)/$(BUILD)/default.metallib" MATRIX_RESOURCES="$(PWD)/Resources" $(BUILD)/preview
+	GLYPH_METALLIB="$(PWD)/$(BUILD)/default.metallib" GLYPH_RESOURCES="$(PWD)/Resources" $(BUILD)/preview
 
 # Headless single-frame capture. Deterministic (TIME is passed to the shader
 # rather than read from the clock), so frames can be diffed between runs and
@@ -84,11 +90,11 @@ TIME ?= 2.0
 SIZE ?= 1280x800
 
 preview-capture: $(BUILD)/preview
-	MATRIX_METALLIB="$(PWD)/$(BUILD)/default.metallib" MATRIX_RESOURCES="$(PWD)/Resources" \
+	GLYPH_METALLIB="$(PWD)/$(BUILD)/default.metallib" GLYPH_RESOURCES="$(PWD)/Resources" \
 		$(BUILD)/preview --capture "$(OUT)" --time $(TIME) --size $(SIZE)
 
 uninstall:
-	rm -rf "$(INSTALLDIR)/$(NAME).saver"
+	rm -rf "$(INSTALLDIR)/$(SAVERNAME).saver" "$(INSTALLDIR)/$(NAME).saver"
 	@killall legacyScreenSaver 2>/dev/null || true
 
 clean:
@@ -126,12 +132,17 @@ $(BUILD)/test-settings: $(PANEL_SRC) Tests/SettingsPanel/main.swift $(BUILD)/def
 # The resource paths matter here: the panel embeds a live preview, so without
 # them the preview fails to load its atlas and the test would pass while the
 # most visible part of the panel was broken.
+# GLYPH_SETTINGS_STORE is essential, not tidiness: these tests write settings
+# and clear them at teardown, so without it a test run wipes the real saved
+# configuration. It did once.
 test-settings: $(BUILD)/test-settings
-	@MATRIX_METALLIB="$(PWD)/$(BUILD)/default.metallib" MATRIX_RESOURCES="$(PWD)/Resources" \
+	@rm -f $(BUILD)/test-settings-store.plist
+	@GLYPH_METALLIB="$(PWD)/$(BUILD)/default.metallib" GLYPH_RESOURCES="$(PWD)/Resources" \
+	 GLYPH_SETTINGS_STORE="$(PWD)/$(BUILD)/test-settings-store.plist" \
 		$(BUILD)/test-settings
 
 settings: $(BUILD)/preview
-	MATRIX_METALLIB="$(PWD)/$(BUILD)/default.metallib" MATRIX_RESOURCES="$(PWD)/Resources" \
+	GLYPH_METALLIB="$(PWD)/$(BUILD)/default.metallib" GLYPH_RESOURCES="$(PWD)/Resources" \
 		$(BUILD)/preview --settings
 
 # Run the effect full screen at the current settings — for checking a config
@@ -140,8 +151,21 @@ settings: $(BUILD)/preview
 #   make fullscreen ALL=1      every display
 ALL ?=
 fullscreen: $(BUILD)/preview
-	MATRIX_METALLIB="$(PWD)/$(BUILD)/default.metallib" MATRIX_RESOURCES="$(PWD)/Resources" \
+	GLYPH_METALLIB="$(PWD)/$(BUILD)/default.metallib" GLYPH_RESOURCES="$(PWD)/Resources" \
 		$(BUILD)/preview --fullscreen $(if $(ALL),--all-screens,)
+
+# Install check: loads the bundle from ~/Library/Screen Savers the way macOS
+# does. Separate from the other tests, which all run against source — a bundle
+# can build cleanly and still fail to load if the plist and binary disagree
+# about the principal class.
+$(BUILD)/test-install: Tests/InstallCheck/main.swift
+	@mkdir -p $(BUILD)
+	swiftc -swift-version 5 -O -framework AppKit -framework ScreenSaver \
+		-target arm64-apple-macos$(DEPLOY) \
+		Tests/InstallCheck/main.swift -o $@
+
+test-install: $(BUILD)/test-install
+	@$(BUILD)/test-install
 
 # Atlas audit: re-derives each font's blank cells from the artwork and checks
 # them against Fonts.blankGlyphIndices, which the renderer uses to skip them.
@@ -152,7 +176,7 @@ $(BUILD)/test-atlas: $(CONFIG_SRC) Tests/AtlasAudit/main.swift
 		$(CONFIG_SRC) Tests/AtlasAudit/main.swift -o $@
 
 test-atlas: $(BUILD)/test-atlas
-	@MATRIX_RESOURCES="$(PWD)/Resources" $(BUILD)/test-atlas
+	@GLYPH_RESOURCES="$(PWD)/Resources" $(BUILD)/test-atlas
 
 # ---- standalone app ----------------------------------------------------
 # Same renderer, same settings, different container. Universal so friends on
@@ -161,9 +185,9 @@ test-atlas: $(BUILD)/test-atlas
 # The user-facing name has spaces; make cannot have spaces in a target, or it
 # splits them into three targets and builds everything three times. So the
 # build path is space-free and the pretty name is applied when packaging.
-APPNAME := Matrix Digital Rain
-APP     := $(BUILD)/MatrixDigitalRain.app
-APPEXEC := MatrixDigitalRain
+APPNAME := Glyph Overflow
+APP     := $(BUILD)/GlyphOverflow.app
+APPEXEC := GlyphOverflow
 
 $(APP): $(SWIFT_SRC) App/main.swift Resources/app/Info.plist $(BUILD)/default.metallib
 	@rm -rf "$(APP)"
@@ -190,7 +214,7 @@ run-app: $(APP)
 # Both bundles plus install notes, zipped for handing to someone.
 
 VERSION := 0.10.0
-RELEASE := $(BUILD)/MatrixDigitalRain-$(VERSION)
+RELEASE := $(BUILD)/GlyphOverflow-$(VERSION)
 
 # Never cleaned. Every release build is copied here so previous versions stay
 # available to compare against or fall back to.
@@ -199,7 +223,7 @@ ARCHIVE := releases
 release: $(BUNDLE) $(APP)
 	@rm -rf "$(RELEASE)" "$(RELEASE).zip"
 	@mkdir -p "$(RELEASE)"
-	cp -R $(BUNDLE) "$(RELEASE)/"
+	cp -R $(BUNDLE) "$(RELEASE)/$(SAVERNAME).saver"
 	cp -R "$(APP)" "$(RELEASE)/$(APPNAME).app"
 	cp INSTALL.md LICENSE "$(RELEASE)/"
 	@# ditto preserves the bundles' signatures and resource forks; plain zip does not.
@@ -227,5 +251,5 @@ $(BUILD)/test-render: $(SWIFT_SRC) Tests/RenderSmoke/main.swift $(BUILD)/default
 		$(SWIFT_SRC) Tests/RenderSmoke/main.swift -o $@
 
 test-render: $(BUILD)/test-render
-	@MATRIX_METALLIB="$(PWD)/$(BUILD)/default.metallib" MATRIX_RESOURCES="$(PWD)/Resources" \
+	@GLYPH_METALLIB="$(PWD)/$(BUILD)/default.metallib" GLYPH_RESOURCES="$(PWD)/Resources" \
 		$(BUILD)/test-render
