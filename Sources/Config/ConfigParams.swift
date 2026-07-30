@@ -144,6 +144,17 @@ enum ConfigParams {
         t["isometric"] = flag("isometric") { c, v in c.isometric = v }
 
         // Depth of field. Not in the original; volumetric mode only.
+        // Background picture. Not in the original.
+        t["background"] = text("background") { c, v in c.background = v }
+        t["backgroundDim"] = number("backgroundDim", lo: 0, hi: 1) { c, v in c.backgroundDim = v }
+        t["backgroundBlur"] = number("backgroundBlur", lo: 0, hi: 1) { c, v in c.backgroundBlur = v }
+        t["paletteFromBackground"] = flag("paletteFromBackground") { c, v in
+            c.paletteFromBackground = v
+        }
+        t["paletteSaturation"] = number("paletteSaturation", lo: 0, hi: 3) { c, v in
+            c.paletteSaturation = v
+        }
+
         t["dofStrength"] = number("dofStrength", lo: 0, hi: 1) { c, v in c.dofStrength = v }
         t["focalDepth"] = number("focalDepth", lo: 0, hi: 1) { c, v in c.focalDepth = v }
         t["focalRange"] = number("focalRange", lo: 0.01, hi: 1) { c, v in c.focalRange = v }
@@ -212,6 +223,8 @@ enum ConfigParams {
     /// to be silently ignored.
     static let localOnlyParameterNames: Set<String> = [
         "skipBlankGlyphs", "dofStrength", "focalDepth", "focalRange",
+        "background", "backgroundDim", "backgroundBlur",
+        "paletteFromBackground", "paletteSaturation",
     ]
 
     static let webBaseURL = "https://rezmason.github.io/matrix/"

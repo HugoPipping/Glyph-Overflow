@@ -870,3 +870,62 @@ fragment float4 blitFragment(ScreenVaryings in [[stage_in]],
                              texture2d<float> tex [[texture(0)]]) {
     return float4(tex.sample(linearSampler, in.uv).rgb, 1.0);
 }
+
+// MARK: - Background picture
+//
+// Not in the original. The `image` effect there multiplies a picture *by* the
+// rain, so the picture only exists where rain is. This does the opposite: the
+// picture sits underneath, dimmed and blurred to taste, with the rain drawn
+// over it. Wallpaper with rain falling across it.
+
+struct BackgroundUniforms {
+    float2 texelSize;   // one pixel of the background, in uv
+    float dim;
+    float blur;
+};
+
+/// A cheap separable-ish blur: 12 taps on two rings. Not a true gaussian, but
+/// a background is exactly where nobody can tell.
+static inline float3 blurredBackground(texture2d<float> tex, float2 uv,
+                                       float2 texelSize, float blur) {
+    if (blur <= 0.001) {
+        return tex.sample(linearSampler, uv).rgb;
+    }
+    // Scaled by uv, not texels, so the blur looks the same on any display.
+    float radius = blur * 0.05;
+
+    float3 total = tex.sample(linearSampler, uv).rgb;
+    float weight = 1.0;
+    for (int i = 0; i < 8; i++) {
+        float2 outer = kDefocusTaps[i] * radius;
+        float2 inner = kDefocusTaps[i] * radius * 0.45;
+        total += tex.sample(linearSampler, uv + outer).rgb * 0.6;
+        total += tex.sample(linearSampler, uv + inner).rgb * 0.9;
+        weight += 1.5;
+    }
+    return total / weight;
+}
+
+fragment float4 backgroundPaletteFragment(ScreenVaryings in [[stage_in]],
+                                          constant PaletteUniforms &u [[buffer(0)]],
+                                          constant BackgroundUniforms &b [[buffer(1)]],
+                                          texture2d<float> tex [[texture(0)]],
+                                          texture2d<float> bloomTex [[texture(1)]],
+                                          texture2d<float> paletteTex [[texture(2)]],
+                                          texture2d<float> backgroundTex [[texture(3)]]) {
+    float3 picture = blurredBackground(backgroundTex, in.uv, b.texelSize, b.blur);
+    picture *= (1.0 - b.dim);
+
+    float4 brightness = tex.sample(linearSampler, in.uv)
+                      + bloomTex.sample(linearSampler, in.uv);
+    brightness -= randTime(in.position.xy, u.time) * u.ditherMagnitude / 3.0;
+
+    float3 rain = paletteTex.sample(linearSampler, float2(brightness.r, 0.5)).rgb
+        + min(u.cursorColor * u.cursorIntensity * brightness.g, float3(1.0))
+        + min(u.glintColor * u.glintIntensity * brightness.b, float3(1.0));
+
+    // Added, not blended: the rain is light falling on the picture, and the
+    // palette's own dark end is already near-black, so it does not wash the
+    // picture out where there is no rain.
+    return float4(picture + rain + u.backgroundColor, 1.0);
+}

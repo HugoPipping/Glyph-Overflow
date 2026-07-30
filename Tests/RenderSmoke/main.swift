@@ -158,5 +158,16 @@ render("focus on the far plane", blurred) { s in
 render("defocus with glint", "version=trinity&dofStrength=0.8", standard)
 
 print("")
+print("— background picture —")
+// The desktop path must degrade gracefully: if there is no wallpaper to read,
+// the rain still has to draw rather than the renderer refusing to start.
+render("over the desktop picture", "background=desktop", standard)
+render("colours taken from it", "background=desktop&paletteFromBackground=true", standard)
+render("dimmed to black", "background=desktop&backgroundDim=1", standard)
+render("heavily blurred", "background=desktop&backgroundBlur=1", standard)
+render("source set but file missing",
+       "background=file&url=/no/such/picture.png", standard)
+
+print("")
 print("\(checks - failures)/\(checks) render checks passed")
 exit(failures == 0 ? 0 : 1)

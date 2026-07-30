@@ -2,3 +2,6 @@ build/
 .DS_Store
 *.dSYM/
 reference/
+
+# Release archives are kept on disk but are too large for the repo.
+releases/

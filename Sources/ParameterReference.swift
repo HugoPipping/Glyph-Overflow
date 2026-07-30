@@ -133,6 +133,43 @@ enum ParameterReference {
                   note: "Not in the original."),
         ]),
 
+        Section(title: "Background picture", blurb:
+            "Not in the original. The rain falls over a picture instead of over black. "
+            + "Distinct from the image effect, which shows a picture only where rain is.",
+            entries: [
+
+            Entry(name: "background",
+                  summary: "Where the picture comes from.",
+                  values: "none · desktop (follows your current wallpaper) · file (uses url)",
+                  defaultValue: "none",
+                  note: "A live screenshot is not offered: it would need Screen Recording "
+                      + "permission, which a screensaver has no business asking for. "
+                      + "Reading the wallpaper needs no permission at all."),
+
+            Entry(name: "backgroundDim",
+                  summary: "How far the picture is darkened, so the rain still reads over it.",
+                  values: "0 (untouched) to 1 (black)", defaultValue: "0.45",
+                  note: "Not in the original."),
+
+            Entry(name: "backgroundBlur",
+                  summary: "How far the picture is blurred.",
+                  values: "0 to 1", defaultValue: "0.25",
+                  note: "Not in the original."),
+
+            Entry(name: "paletteFromBackground",
+                  summary: "Takes the rain's colour from the picture. The picture's dominant "
+                         + "hue is found and a fresh ramp built in it — the image's own "
+                         + "colours are not used as ramp stops directly, which gives mud.",
+                  values: "true or false", defaultValue: "false",
+                  note: "Not in the original."),
+
+            Entry(name: "paletteSaturation",
+                  summary: "Multiplies the colour taken from the picture, for when a photo "
+                         + "is too muted to read.",
+                  values: "0 to 3", defaultValue: "1",
+                  note: "Not in the original."),
+        ]),
+
         Section(title: "Light", blurb: "Glow, contrast and grain.", entries: [
             Entry(name: "bloomStrength", summary: "How strongly bright glyphs bleed into their surroundings.",
                   values: "0 to 1", defaultValue: "0.7"),

@@ -125,6 +125,13 @@ enum EndEffect {
     }
 }
 
+/// Must match `struct BackgroundUniforms` in Rain.metal.
+struct BackgroundUniformsSwift {
+    var texelSize = SIMD2<Float>(0, 0)
+    var dim: Float = 0.45
+    var blur: Float = 0.25
+}
+
 /// Must match `struct PaletteUniforms` in Rain.metal.
 struct PaletteUniforms {
     var backgroundColor = SIMD3<Float>(0, 0, 0)
@@ -189,6 +196,7 @@ final class RainRenderer {
     private let glyphIndexTexture: MTLTexture
     private let stripeTexture: MTLTexture
     private let backgroundTexture: MTLTexture
+    private let pictureTexture: MTLTexture?
     private let blackTexture: MTLTexture
     private let endEffect: EndEffect
 
@@ -205,6 +213,7 @@ final class RainRenderer {
     private let imagePipeline: MTLRenderPipelineState
     private let mirrorPipeline: MTLRenderPipelineState
     private let blitPipeline: MTLRenderPipelineState
+    private let backgroundPipeline: MTLRenderPipelineState
 
     private var tick: Int = 0
     private var startTime = CACurrentMediaTime()
@@ -276,7 +285,28 @@ final class RainRenderer {
         baseTexture = loadSurface(config.baseTextureName) ?? placeholder
         glintTexture = loadSurface(config.glintTextureName) ?? placeholder
 
-        guard let palette = TextureLoader.makePaletteTexture(config.palette, device: device) else {
+        // The picture the rain falls over, and optionally its colours.
+        let backgroundSource = BackgroundImage.Source(configValue: config.background,
+                                                      path: config.backgroundImagePath)
+        let pictureURL = BackgroundImage.resolve(backgroundSource)
+        if let pictureURL {
+            pictureTexture = try? TextureLoader.loadImage(atPath: pictureURL.path, device: device)
+            if pictureTexture == nil {
+                RainRenderer.fail("could not load background picture at \(pictureURL.path)")
+            }
+        } else {
+            pictureTexture = nil
+        }
+
+        // Palette from the picture, when asked and when there is one to read.
+        var paletteEntries = config.palette
+        if config.paletteFromBackground, let pictureURL,
+           let derived = BackgroundImage.palette(from: pictureURL,
+                                                 saturationBoost: config.paletteSaturation) {
+            paletteEntries = derived
+        }
+
+        guard let palette = TextureLoader.makePaletteTexture(paletteEntries, device: device) else {
             RainRenderer.fail("could not build palette texture"); return nil
         }
         paletteTexture = palette
@@ -363,7 +393,9 @@ final class RainRenderer {
               let p10 = pipeline("screenVertex", "stripeFragment", format: Self.screenFormat),
               let p11 = pipeline("screenVertex", "imageFragment", format: Self.screenFormat),
               let p12 = pipeline("screenVertex", "mirrorFragment", format: Self.screenFormat),
-              let p13 = pipeline("screenVertex", "blitFragment", format: Self.screenFormat)
+              let p13 = pipeline("screenVertex", "blitFragment", format: Self.screenFormat),
+              let p14 = pipeline("screenVertex", "backgroundPaletteFragment",
+                                 format: Self.screenFormat)
         else {
             RainRenderer.fail("pipeline creation failed"); return nil
         }
@@ -371,6 +403,7 @@ final class RainRenderer {
         effectPipeline = p4; rainPipeline = p5; palettePipeline = p6
         highPassPipeline = p7; blurPipeline = p8; combinePipeline = p9
         stripePipeline = p10; imagePipeline = p11; mirrorPipeline = p12; blitPipeline = p13
+        backgroundPipeline = p14
 
         // No depth buffer, deliberately.
         //
@@ -736,6 +769,22 @@ final class RainRenderer {
             let paletteLength = MemoryLayout<PaletteUniforms>.stride
 
             switch endEffect {
+            case .palette where pictureTexture != nil:
+                // Same colouring as the palette pass, over a picture.
+                encoder.setRenderPipelineState(backgroundPipeline)
+                var bg = BackgroundUniformsSwift(
+                    texelSize: SIMD2(1 / Float(max(1, pictureTexture!.width)),
+                                     1 / Float(max(1, pictureTexture!.height))),
+                    dim: Float(config.backgroundDim),
+                    blur: Float(config.backgroundBlur))
+                encoder.setFragmentBytes(&pu, length: paletteLength, index: 0)
+                encoder.setFragmentBytes(&bg, length: MemoryLayout<BackgroundUniformsSwift>.stride,
+                                         index: 1)
+                encoder.setFragmentTexture(output, index: 0)
+                encoder.setFragmentTexture(bloom, index: 1)
+                encoder.setFragmentTexture(paletteTexture, index: 2)
+                encoder.setFragmentTexture(pictureTexture!, index: 3)
+
             case .palette:
                 encoder.setRenderPipelineState(palettePipeline)
                 encoder.setFragmentBytes(&pu, length: paletteLength, index: 0)

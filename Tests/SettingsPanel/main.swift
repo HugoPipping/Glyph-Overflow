@@ -69,17 +69,17 @@ let valueFields = fields.filter { $0.identifier?.rawValue.hasPrefix("value-") ==
 
 // MARK: - Structure
 
-check("five popups (version, glyph set, effect, rotation, presets)", popups.count == 5,
+check("six popups", popups.count == 6,
       "found \(popups.count)")
-check("twelve sliders", sliders.count == 12, "found \(sliders.count)")
-check("twelve editable value fields, one per slider", valueFields.count == 12,
+check("fifteen sliders", sliders.count == 15, "found \(sliders.count)")
+check("fifteen editable value fields, one per slider", valueFields.count == 15,
       "found \(valueFields.count)")
 check("link and extra fields are editable",
       fields.count == valueFields.count + 2, "found \(fields.count) editable in total")
 check("every named control is reachable by identifier",
       ["versionPopup", "fontPopup", "effectPopup", "rotationPopup", "presetPopup",
        "volumetricCheck", "introCheck", "blankGlyphCheck", "cursorWell", "glintWell",
-       "linkField", "extraField", "fullScreenButton", "linkFuButton", "copyLinkButton"].allSatisfy { name in
+       "linkField", "extraField", "fullScreenButton", "linkFuButton", "copyLinkButton", "backgroundPopup", "matchPaletteCheck", "chooseImageButton"].allSatisfy { name in
           controls.contains { $0.identifier?.rawValue == name }
       })
 

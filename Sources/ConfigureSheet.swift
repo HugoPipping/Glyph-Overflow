@@ -1,4 +1,5 @@
 import AppKit
+import UniformTypeIdentifiers
 
 /// The screensaver's settings panel, built in code (no nib).
 ///
@@ -49,8 +50,13 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
     private var paletteRow: NSView!
 
     private var presetPopup: NSPopUpButton!
+    private var backgroundPopup: NSPopUpButton!
+    private var chooseImageButton: NSButton!
+    private var matchPaletteCheck: NSButton!
 
     private var previewView: MatrixRainView?
+
+    private enum SliderColumn { case left, right }
 
     private struct SliderSpec {
         let key: String
@@ -63,6 +69,7 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
         /// radians out).
         var toStored: (Double) -> String = { String(format: "%.2f", $0) }
         var fromConfig: ((MatrixConfig) -> Double)?
+        var column: SliderColumn = .left
     }
 
     private static let sliderSpecs: [SliderSpec] = [
@@ -97,6 +104,13 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
                    read: { $0.focalDepth }),
         SliderSpec(key: "focalRange", title: "Focus depth (3D)", min: 0.01, max: 1, decimals: 2,
                    read: { $0.focalRange }),
+
+        SliderSpec(key: "backgroundDim", title: "Dim", min: 0, max: 1, decimals: 2,
+                   read: { $0.backgroundDim }, column: .right),
+        SliderSpec(key: "backgroundBlur", title: "Blur", min: 0, max: 1, decimals: 2,
+                   read: { $0.backgroundBlur }, column: .right),
+        SliderSpec(key: "paletteSaturation", title: "Colour strength", min: 0, max: 3, decimals: 2,
+                   read: { $0.paletteSaturation }, column: .right),
     ]
 
     private var sliders: [String: NSSlider] = [:]
@@ -123,10 +137,15 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
 
     private static let rotations = ["0", "90", "180", "270"]
 
+    /// "file" uses whatever picture has been chosen; "desktop" follows the
+    /// current wallpaper, which needs no permission to read.
+    private static let backgroundSources = ["none", "desktop", "file"]
+
     /// Keys the curated controls own; anything else belongs in "extra".
     private static var handledKeys: Set<String> {
         Set(["version", "font", "effect", "volumetric", "skipIntro", "skipBlankGlyphs",
              "glyphRotation",
+             "background", "paletteFromBackground", "url",
              "cursorRGB", "cursorColor", "cursorHSL",
              "glintRGB", "glintColor", "glintHSL",
              "palette", "paletteRGB", "paletteHSL"]
@@ -233,8 +252,27 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
 
         // Sliders, each with a value readout and a reset button that only
         // lights up when that setting is explicitly overridden.
-        for spec in ConfigureSheet.sliderSpecs {
-            let title = addLabel(spec.title, at: y, to: content)
+        for spec in ConfigureSheet.sliderSpecs where spec.column == .left {
+            addSliderRow(spec, at: y, labelX: ConfigureSheet.leftMargin,
+                         labelWidth: ConfigureSheet.labelWidth,
+                         controlX: cx, controlWidth: cw, in: content)
+            y -= 28
+        }
+
+        y -= 6
+        buildRestOfLeftColumn(in: content, startingAt: &y)
+    }
+
+    /// One slider row: label, slider, editable value, reset button.
+    private func addSliderRow(_ spec: SliderSpec, at y: CGFloat,
+                              labelX: CGFloat, labelWidth: CGFloat,
+                              controlX cx: CGFloat, controlWidth cw: CGFloat,
+                              in content: NSView) {
+        do {
+            let title = NSTextField(labelWithString: spec.title)
+            title.frame = NSRect(x: labelX, y: y, width: labelWidth, height: 20)
+            title.alignment = .right
+            content.addSubview(title)
             sliderTitleLabels[spec.key] = title
 
             let slider = NSSlider(frame: NSRect(x: cx, y: y - 2, width: cw - 96, height: 24))
@@ -272,11 +310,12 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
             reset.identifier = NSUserInterfaceItemIdentifier(spec.key)
             content.addSubview(reset)
             sliderResetButtons[spec.key] = reset
-
-            y -= 28
         }
+    }
 
-        y -= 6
+    private func buildRestOfLeftColumn(in content: NSView, startingAt y: inout CGFloat) {
+        let cx = ConfigureSheet.controlX
+        let cw = ConfigureSheet.controlWidth
 
         // Colour wells
         _ = addLabel("Cursor / glint", at: y, to: content)
@@ -401,6 +440,48 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
         linkFuBlurb.font = .systemFont(ofSize: 10)
         linkFuBlurb.textColor = .tertiaryLabelColor
         content.addSubview(linkFuBlurb)
+
+        y -= 44
+
+        let backgroundHeading = NSTextField(labelWithString: "Background picture")
+        backgroundHeading.frame = NSRect(x: px, y: y, width: pw, height: 18)
+        backgroundHeading.font = .boldSystemFont(ofSize: 12)
+        content.addSubview(backgroundHeading)
+        y -= 30
+
+        let bgLabel = NSTextField(labelWithString: "Source")
+        bgLabel.frame = NSRect(x: px, y: y, width: 100, height: 20)
+        bgLabel.alignment = .right
+        content.addSubview(bgLabel)
+
+        backgroundPopup = NSPopUpButton(frame: NSRect(x: px + 110, y: y - 3,
+                                                      width: pw - 110, height: 26))
+        backgroundPopup.addItems(withTitles: ConfigureSheet.backgroundSources)
+        backgroundPopup.identifier = .init("backgroundPopup")
+        backgroundPopup.target = self
+        backgroundPopup.action = #selector(controlChanged(_:))
+        content.addSubview(backgroundPopup)
+        y -= 32
+
+        chooseImageButton = NSButton(title: "Choose Picture…", target: self,
+                                     action: #selector(chooseBackgroundImage(_:)))
+        chooseImageButton.frame = NSRect(x: px + 110, y: y, width: pw - 110, height: 26)
+        chooseImageButton.bezelStyle = .rounded
+        chooseImageButton.identifier = .init("chooseImageButton")
+        content.addSubview(chooseImageButton)
+        y -= 32
+
+        for spec in ConfigureSheet.sliderSpecs where spec.column == .right {
+            addSliderRow(spec, at: y, labelX: px, labelWidth: 100,
+                         controlX: px + 110, controlWidth: pw - 110, in: content)
+            y -= 28
+        }
+
+        matchPaletteCheck = NSButton(checkboxWithTitle: "Take the rain's colour from the picture",
+                                     target: self, action: #selector(controlChanged(_:)))
+        matchPaletteCheck.identifier = .init("matchPaletteCheck")
+        matchPaletteCheck.frame = NSRect(x: px + 110, y: y, width: pw - 110, height: 22)
+        content.addSubview(matchPaletteCheck)
     }
 
     private func buildButtons(in content: NSView) {
@@ -441,6 +522,18 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
 
     @objc private func showLinkFu(_ sender: Any) {
         LinkFuWindow.show()
+    }
+
+    @objc private func chooseBackgroundImage(_ sender: Any) {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.image]
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        panel.message = "Pick a picture for the rain to fall over"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        settings.set("url", url.path)
+        settings.set("background", "file")
+        reloadFromSettings()
     }
 
     @objc private func copyAsLink(_ sender: Any) {
@@ -499,6 +592,13 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
         volumetricCheck.state = config.volumetric ? .on : .off
         introCheck.state = config.skipIntro ? .off : .on
         blankGlyphCheck.state = config.skipBlankGlyphs ? .on : .off
+
+        let source = ConfigureSheet.backgroundSources.contains(config.background)
+            ? config.background : "none"
+        backgroundPopup.selectItem(withTitle: source)
+        chooseImageButton.isEnabled = source == "file"
+        matchPaletteCheck.state = config.paletteFromBackground ? .on : .off
+        matchPaletteCheck.isEnabled = source != "none"
 
         for spec in ConfigureSheet.sliderSpecs {
             let value = spec.read(config)
@@ -593,6 +693,12 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
             settings.set("skipIntro", introCheck.state == .on ? "false" : "true")
         } else if sender == blankGlyphCheck {
             settings.set("skipBlankGlyphs", blankGlyphCheck.state == .on ? "true" : "false")
+        } else if sender == backgroundPopup {
+            let source = backgroundPopup.titleOfSelectedItem ?? "none"
+            settings.set("background", source == "none" ? nil : source)
+        } else if sender == matchPaletteCheck {
+            settings.set("paletteFromBackground",
+                         matchPaletteCheck.state == .on ? "true" : "false")
         }
         reloadFromSettings()
     }

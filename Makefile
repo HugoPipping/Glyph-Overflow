@@ -189,8 +189,12 @@ run-app: $(APP)
 # ---- release -----------------------------------------------------------
 # Both bundles plus install notes, zipped for handing to someone.
 
-VERSION := 0.9.2
+VERSION := 0.10.0
 RELEASE := $(BUILD)/MatrixDigitalRain-$(VERSION)
+
+# Never cleaned. Every release build is copied here so previous versions stay
+# available to compare against or fall back to.
+ARCHIVE := releases
 
 release: $(BUNDLE) $(APP)
 	@rm -rf "$(RELEASE)" "$(RELEASE).zip"
@@ -200,10 +204,20 @@ release: $(BUNDLE) $(APP)
 	cp INSTALL.md LICENSE "$(RELEASE)/"
 	@# ditto preserves the bundles' signatures and resource forks; plain zip does not.
 	ditto -c -k --sequesterRsrc --keepParent "$(RELEASE)" "$(RELEASE).zip"
+	@# Keep every build. `make clean` wipes build/, so archived copies live
+	@# outside it — old versions stay around to go back to and compare against.
+	@mkdir -p $(ARCHIVE)
+	@cp "$(RELEASE).zip" "$(ARCHIVE)/"
+	@rm -rf "$(ARCHIVE)/$(NAME)-$(VERSION).app" 2>/dev/null || true
+	@cp -R "$(APP)" "$(ARCHIVE)/$(APPNAME) $(VERSION).app"
 	@echo ""
 	@echo "release ready:"
 	@echo "  $(RELEASE).zip"
 	@du -h "$(RELEASE).zip" | cut -f1 | sed 's/^/  size: /'
+	@echo "  archived to $(ARCHIVE)/"
+	@echo ""
+	@echo "kept builds:"
+	@ls -1 $(ARCHIVE)/*.zip 2>/dev/null | sed 's|^|  |'
 
 # Render smoke test: draws every version and several awkward configurations
 # offscreen and checks the pixels are plausible — not all black, not blown out.

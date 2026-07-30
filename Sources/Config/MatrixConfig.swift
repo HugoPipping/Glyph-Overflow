@@ -122,6 +122,22 @@ struct MatrixConfig {
     /// `skipBlankGlyphs=false` to get the original's behaviour back.
     var skipBlankGlyphs = true
 
+    // MARK: Background picture
+    //
+    // Not in the original. The rain falls *over* a picture, rather than the
+    // `image` effect's behaviour of revealing a picture only where rain is.
+
+    /// "none" · "desktop" (the current wallpaper) · "file" (uses `url`)
+    var background = "none"
+    /// How far the picture is darkened, 0 (untouched) to 1 (black).
+    var backgroundDim: Double = 0.45
+    /// How far the picture is blurred, 0 to 1.
+    var backgroundBlur: Double = 0.25
+    /// Take the rain's colours from the picture.
+    var paletteFromBackground = false
+    /// Multiplies the extracted saturation, for when a photo is too muted.
+    var paletteSaturation: Double = 1.0
+
     // MARK: Effect inputs
     /// Alternating stripe colours for the "stripes" effect.
     var stripeColors: [MatrixColor] = []
