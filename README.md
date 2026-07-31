@@ -78,7 +78,7 @@ Every `make release` is archived to `releases/`, which `make clean` never touche
 previous versions stay available to compare against.
 
 ```bash
-make test          # config parity, settings panel, atlas audit, render smoke
+make test          # config parity, settings panel, atlas audit, glyph sets, render smoke
 make test-install  # loads the installed .saver the way macOS does
 ```
 
@@ -86,6 +86,7 @@ make test-install  # loads the installed .saver the way macOS does
 
 ```
 Sources/          Swift: the ScreenSaverView, renderer, settings, resource lookup
+Sources/GlyphSet/ Builds distance-field atlases from any installed font
 App/              Standalone app entry point and menus
 Shaders/          Metal shaders, compiled ahead of time by the Makefile
 Resources/        Info.plist and bundled assets
@@ -139,7 +140,7 @@ over time, so a capture without warmup shows an almost empty screen.
 The same variable works on the live view and the installed screensaver:
 
 ```bash
-MATRIX_CONFIG="version=resurrections" make preview
+GLYPH_CONFIG="version=resurrections" make preview
 ```
 
 ## Running it full screen
@@ -197,6 +198,58 @@ Two adaptations for running offline as a screensaver:
 - **`mirror` does not use the webcam.** A screensaver should not be asking for
   camera permission, so `mirror` is fed the same still image as `image`. The
   `camera=true` parameter parses but has no effect.
+
+## Glyphs from any font
+
+Besides the ten bundled atlases, the rain can be made of any typeface installed
+on the Mac:
+
+```bash
+./build/preview --config "font=custom&fontFamily=Menlo&glyphs=ABCDEF0123456789"
+```
+
+or **Glyph set → custom** in the settings panel, which then offers a font
+picker and a box for the characters. `fontFamily` also accepts the path to a
+font file. Up to 256 different characters; repeats and anything the typeface
+cannot draw are dropped.
+
+### How it works
+
+The bundled atlases are multi-channel signed distance fields, which is what
+lets a glyph stay sharp at any size. Generating one needs curves, and CoreText
+hands those over directly — so there is no font parser here, and TrueType,
+OpenType, variable and system faces all work the same way.
+
+Outlines are coloured by [msdfgen](https://github.com/Chlumsky/msdfgen)'s rule
+(the colour changes at every corner), flattened to line segments, and sampled
+into a 64-pixel cell per glyph with a 4-texel distance range — the same format,
+cell size and range as the shipped artwork, because `msdfPxRange` is shared
+with it.
+
+Every glyph is placed at **one shared scale on one shared baseline**. Scaling
+each to fill its cell would pack in more ink, but it makes a lowercase "l" as
+tall as an "M", and text made of those letters unreadable. This is what makes
+words and a clock possible later.
+
+Atlases are cached beside the settings file, so a set is built once and reused
+— including by the sandboxed screensaver, which cannot reach the app's own
+storage.
+
+### How good it is
+
+`make test-glyphs` reconstructs each glyph from its field the way the shader
+does and compares against CoreText's own rasterisation of the same outline:
+
+| Measurement | Single channel | Multi-channel |
+|---|---|---|
+| Whole glyph, 4× | 0.06% | 0.05% |
+| Near corners, 16× | 1.875% | 1.636% |
+
+The whole-glyph figure cannot tell the two apart, and should not be expected
+to: at 4× a rounded corner is a couple of samples. Corners get their own
+measurement because they are the entire reason multi-channel fields exist. The
+gain comes from the pseudo-distance extension past each colour run — without
+it the two measure identically, which is how this started.
 
 ### Blank glyphs
 

@@ -94,6 +94,14 @@ final class Settings {
     /// GLYPH_SETTINGS_STORE redirects it. The test suite sets that, because
     /// otherwise running the tests writes to — and, at teardown, wipes — the
     /// real saved configuration. It did exactly that once.
+    /// The directory the settings file lives in, and with it anything else
+    /// both sides of the app have to agree on — generated glyph atlases, for
+    /// one. Derived from the store rather than rebuilt, so redirecting the
+    /// store in tests moves the whole lot to the throwaway location.
+    static var supportDirectory: URL {
+        storeURL.deletingLastPathComponent()
+    }
+
     private static var storeURL: URL {
         if let override = ProcessInfo.processInfo.environment["GLYPH_SETTINGS_STORE"] {
             return URL(fileURLWithPath: override)

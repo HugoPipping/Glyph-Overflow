@@ -69,17 +69,21 @@ let valueFields = fields.filter { $0.identifier?.rawValue.hasPrefix("value-") ==
 
 // MARK: - Structure
 
-check("six popups", popups.count == 6,
+check("seven popups", popups.count == 7,
       "found \(popups.count)")
 check("fifteen sliders", sliders.count == 15, "found \(sliders.count)")
 check("fifteen editable value fields, one per slider", valueFields.count == 15,
       "found \(valueFields.count)")
-check("link and extra fields are editable",
-      fields.count == valueFields.count + 2, "found \(fields.count) editable in total")
+// The link box, the extra-parameters box, and the characters of a custom
+// glyph set.
+check("the three free-text fields are editable",
+      fields.count == valueFields.count + 3, "found \(fields.count) editable in total")
 check("every named control is reachable by identifier",
       ["versionPopup", "fontPopup", "effectPopup", "rotationPopup", "presetPopup",
        "volumetricCheck", "introCheck", "blankGlyphCheck", "cursorWell", "glintWell",
-       "linkField", "extraField", "fullScreenButton", "linkFuButton", "copyLinkButton", "backgroundPopup", "matchPaletteCheck", "chooseImageButton"].allSatisfy { name in
+       "linkField", "extraField", "fullScreenButton", "linkFuButton", "copyLinkButton",
+       "backgroundPopup", "matchPaletteCheck", "chooseImageButton",
+       "customFontPopup", "glyphsField", "glyphsResetButton"].allSatisfy { name in
           controls.contains { $0.identifier?.rawValue == name }
       })
 
@@ -411,6 +415,68 @@ check("with default settings the link is just the base address",
       ConfigParams.webLink(from: [:]) == ConfigParams.webBaseURL)
 
 Settings.shared.queryString = settingsBeforeLinkChecks
+
+// MARK: - Glyphs from an installed font
+
+// Put back afterwards: the checks below this one carry on from the settings
+// the link section left behind.
+let settingsBeforeGlyphChecks = Settings.shared.queryString
+Settings.shared.restoreDefaults()
+sheet.reloadFromSettings()
+
+if let fontPopup = control("fontPopup", as: NSPopUpButton.self),
+   let familyPopup = control("customFontPopup", as: NSPopUpButton.self),
+   let glyphs = control("glyphsField", as: NSTextField.self),
+   let resetGlyphs = controls.first(where: { $0.identifier?.rawValue == "glyphsResetButton" }) {
+
+    check("the font controls are off until a custom glyph set is chosen",
+          !familyPopup.isEnabled && !glyphs.isEnabled)
+
+    check("every installed family is offered", familyPopup.numberOfItems > 10,
+          "\(familyPopup.numberOfItems) families")
+
+    fontPopup.selectItem(withTitle: Fonts.customName)
+    fire(fontPopup)
+
+    check("choosing a custom glyph set is saved",
+          Settings.shared.value("font") == Fonts.customName)
+    // Switching it on without naming a typeface would leave the rain on the
+    // default atlas with nothing on screen to say why.
+    check("a typeface is filled in rather than left empty",
+          (Settings.shared.value("fontFamily") ?? "").isEmpty == false,
+          "fontFamily is \(Settings.shared.value("fontFamily") ?? "nil")")
+    check("the font controls come alive with it",
+          familyPopup.isEnabled && glyphs.isEnabled)
+
+    if familyPopup.itemTitles.contains("Helvetica") {
+        familyPopup.selectItem(withTitle: "Helvetica")
+        fire(familyPopup)
+        check("picking a typeface is saved", Settings.shared.value("fontFamily") == "Helvetica")
+    }
+
+    glyphs.stringValue = "01"
+    fire(glyphs)
+    check("typed characters are saved", Settings.shared.value("glyphs") == "01")
+    check("the built glyph set holds exactly those characters",
+          (try? CustomGlyphSet.resolve(fontNamed: "Helvetica",
+                                       characters: "01"))?.characters == ["0", "1"])
+
+    fire(resetGlyphs)
+    check("resetting the characters goes back to the default alphabet",
+          Settings.shared.value("glyphs") == nil)
+
+    // A generated atlas exists only on this Mac; sending font=custom would
+    // land the recipient on the default atlas with no explanation.
+    let link = ConfigParams.webLink(from: Settings.shared.parameters)
+    check("a custom glyph set is left out of a shared link",
+          !link.contains("custom") && !link.contains("fontFamily"),
+          "got '\(link)'")
+    check("leaving it out is reported",
+          ConfigParams.omittedFromWebLink(Settings.shared.parameters).contains("font"))
+}
+
+Settings.shared.queryString = settingsBeforeGlyphChecks
+sheet.reloadFromSettings()
 
 // MARK: - Window lifetime
 //

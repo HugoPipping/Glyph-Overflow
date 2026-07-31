@@ -26,7 +26,7 @@ AIR        := $(patsubst Shaders/%.metal,$(BUILD)/air/%.air,$(METAL_SRC))
 FRAMEWORKS := -framework ScreenSaver -framework AppKit -framework Metal -framework QuartzCore
 SWIFTFLAGS := -swift-version 5 -module-name $(NAME) -O $(FRAMEWORKS)
 
-.PHONY: all install preview preview-capture settings fullscreen app run-app release test test-config test-settings test-atlas test-render test-install clean uninstall
+.PHONY: all install preview preview-capture settings fullscreen app run-app release test test-config test-settings test-atlas test-glyphs test-render test-install clean uninstall
 
 all: $(BUNDLE)
 
@@ -115,7 +115,26 @@ $(BUILD)/test-config: $(CONFIG_SRC) Tests/ConfigParity/main.swift
 test-config: $(BUILD)/test-config
 	@$(BUILD)/test-config
 
-test: test-config test-settings test-atlas test-render
+test: test-config test-settings test-atlas test-glyphs test-render
+
+# Glyph sets generated from an installed font. Checks the distance fields
+# against CoreText's own rasterisation of the same outlines, supersampled, so
+# ground truth comes from the system rather than from the code under test.
+GLYPHSET_SRC := $(shell find Sources/GlyphSet -name '*.swift')
+
+# Config and Settings come along because a generated glyph set describes itself
+# with a FontDefinition and caches beside the settings file.
+$(BUILD)/test-glyphs: $(GLYPHSET_SRC) $(CONFIG_SRC) Sources/Settings.swift \
+                      Tests/GlyphSet/main.swift
+	@mkdir -p $(BUILD)
+	swiftc -swift-version 5 -O -framework AppKit \
+		-target arm64-apple-macos$(DEPLOY) \
+		$(GLYPHSET_SRC) $(CONFIG_SRC) Sources/Settings.swift \
+		Tests/GlyphSet/main.swift -o $@
+
+test-glyphs: $(BUILD)/test-glyphs
+	@GLYPH_ATLAS_OUT="$(PWD)/$(BUILD)/sample-atlas.png" \
+	 GLYPH_SETTINGS_STORE="$(PWD)/$(BUILD)/test-glyphs-store.plist" $(BUILD)/test-glyphs
 
 # Settings panel: driven through NSControl target/action, the same path a real
 # click takes. Rendering the panel to an image does not work headlessly, so
@@ -213,7 +232,7 @@ run-app: $(APP)
 # ---- release -----------------------------------------------------------
 # Both bundles plus install notes, zipped for handing to someone.
 
-VERSION := 0.10.1
+VERSION := 0.11.0
 RELEASE := $(BUILD)/GlyphOverflow-$(VERSION)
 
 # Never cleaned. Every release build is copied here so previous versions stay
@@ -250,6 +269,9 @@ $(BUILD)/test-render: $(SWIFT_SRC) Tests/RenderSmoke/main.swift $(BUILD)/default
 	swiftc $(SWIFTFLAGS) -target arm64-apple-macos$(DEPLOY) \
 		$(SWIFT_SRC) Tests/RenderSmoke/main.swift -o $@
 
+# GLYPH_SETTINGS_STORE again: generated glyph atlases are cached beside the
+# settings file, and a test run has no business writing into the real one.
 test-render: $(BUILD)/test-render
 	@GLYPH_METALLIB="$(PWD)/$(BUILD)/default.metallib" GLYPH_RESOURCES="$(PWD)/Resources" \
+	 GLYPH_SETTINGS_STORE="$(PWD)/$(BUILD)/test-render-store.plist" \
 		$(BUILD)/test-render

@@ -40,6 +40,15 @@ struct FontDefinition: Equatable {
 }
 
 enum Fonts {
+
+    /// The font name meaning "build an atlas from an installed typeface".
+    ///
+    /// Deliberately not an entry in `all`: there is no artwork to ship for it.
+    /// Its atlas is generated on demand from `fontFamily` and `glyphs`, and
+    /// the real definition — glyph count, grid, blank cells — only exists once
+    /// that has happened.
+    static let customName = "custom"
+
     static let all: [String: FontDefinition] = [
         // The script the Gnostic codices were written in
         "coptic": FontDefinition(

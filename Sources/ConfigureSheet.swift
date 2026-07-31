@@ -35,6 +35,9 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
 
     private var versionPopup: NSPopUpButton!
     private var fontPopup: NSPopUpButton!
+    private var customFontPopup: NSPopUpButton!
+    private var glyphsField: NSTextField!
+    private var glyphsResetButton: NSButton!
     private var effectPopup: NSPopUpButton!
     private var rotationPopup: NSPopUpButton!
     private var volumetricCheck: NSButton!
@@ -125,11 +128,19 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
         "palimpsest", "twilight",
     ]
 
+    /// The bundled atlases, plus `custom` — which is not an atlas at all but
+    /// an instruction to build one from an installed typeface. It sits in the
+    /// same list because that is where someone looks for it.
     private static let fonts = [
         "matrixcode", "resurrections", "megacity", "gothic", "coptic",
         "huberfishA", "huberfishD", "gtarg_alientext", "gtarg_tenretniolleh",
-        "neomatrixology",
+        "neomatrixology", Fonts.customName,
     ]
+
+    /// Offered first when a custom glyph set is switched on and no font has
+    /// been chosen yet. Monospaced, present on every Mac, and legible small —
+    /// which is what rain asks of a typeface.
+    private static let preferredCustomFonts = ["Menlo", "Courier New", "Helvetica"]
 
     private static let effects = [
         "palette", "plain", "stripes", "pride", "trans", "image", "mirror", "none",
@@ -144,7 +155,7 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
     /// Keys the curated controls own; anything else belongs in "extra".
     private static var handledKeys: Set<String> {
         Set(["version", "font", "effect", "volumetric", "skipIntro", "skipBlankGlyphs",
-             "glyphRotation",
+             "glyphRotation", "fontFamily", "fontFile", "glyphs",
              "background", "paletteFromBackground", "url",
              "cursorRGB", "cursorColor", "cursorHSL",
              "glintRGB", "glintColor", "glintHSL",
@@ -218,6 +229,34 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
 
         versionPopup = popup("Version", ConfigureSheet.versions)
         fontPopup = popup("Glyph set", ConfigureSheet.fonts, extraFirst: "Use version's default")
+
+        // Custom glyph sets. Both rows stay in place and grey out when the
+        // glyph set is one of the bundled atlases — hiding them would make the
+        // whole column jump every time the popup above changes.
+        customFontPopup = popup("Font", FontOutlines.installedFamilies())
+        customFontPopup.identifier = .init("customFontPopup")
+        customFontPopup.toolTip = "Any installed typeface. The atlas is built once "
+            + "and kept, so switching back to it later is instant."
+
+        _ = addLabel("Characters", at: y, to: content)
+        glyphsField = NSTextField(frame: NSRect(x: cx, y: y - 3, width: cw - 66, height: 24))
+        glyphsField.identifier = .init("glyphsField")
+        glyphsField.target = self
+        glyphsField.action = #selector(controlChanged(_:))
+        glyphsField.placeholderString = "A–Z a–z 0–9"
+        glyphsField.toolTip = "The characters the rain is made of. Repeats are ignored, "
+            + "and anything the font cannot draw is left out."
+        content.addSubview(glyphsField)
+
+        glyphsResetButton = NSButton(title: "Reset", target: self,
+                                     action: #selector(resetGlyphs(_:)))
+        glyphsResetButton.frame = NSRect(x: cx + cw - 60, y: y - 4, width: 60, height: 26)
+        glyphsResetButton.bezelStyle = .rounded
+        glyphsResetButton.controlSize = .small
+        glyphsResetButton.identifier = .init("glyphsResetButton")
+        content.addSubview(glyphsResetButton)
+        y -= 32
+
         effectPopup = popup("Effect", ConfigureSheet.effects)
         rotationPopup = popup("Glyph rotation", ConfigureSheet.rotations)
 
@@ -568,7 +607,12 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
 
     // MARK: - Sync
 
-    private func reloadFromSettings() {
+    /// Pulls every control back into line with the saved settings.
+    ///
+    /// Not private so the panel's tests can change a setting behind its back
+    /// and then check that the controls follow — which is how a user arriving
+    /// with a pasted link or a preset sees it.
+    func reloadFromSettings() {
         let params = settings.parameters
         let config = ConfigParams.build(params).config
 
@@ -581,6 +625,19 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
         } else {
             fontPopup.selectItem(at: 0)
         }
+
+        let isCustom = params["font"] == Fonts.customName
+        if let family = config.customFontName,
+           customFontPopup.itemTitles.contains(family) {
+            customFontPopup.selectItem(withTitle: family)
+        } else if let fallback = defaultCustomFont() {
+            customFontPopup.selectItem(withTitle: fallback)
+        }
+        glyphsField.stringValue = config.customGlyphs
+        glyphsField.placeholderString = String(CustomGlyphSet.defaultCharacters.prefix(28)) + "…"
+        customFontPopup.isEnabled = isCustom
+        glyphsField.isEnabled = isCustom
+        glyphsResetButton.isEnabled = isCustom && !config.customGlyphs.isEmpty
 
         effectPopup.selectItem(withTitle:
             ConfigureSheet.effects.contains(config.effect) ? config.effect : "palette")
@@ -680,8 +737,20 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
         if sender == versionPopup {
             settings.set("version", versionPopup.titleOfSelectedItem)
         } else if sender == fontPopup {
-            settings.set("font", fontPopup.indexOfSelectedItem == 0
-                         ? nil : fontPopup.titleOfSelectedItem)
+            let chosen = fontPopup.indexOfSelectedItem == 0 ? nil : fontPopup.titleOfSelectedItem
+            settings.set("font", chosen)
+            // Choosing "custom" with no typeface behind it would leave the
+            // rain on the default atlas with no hint as to why, so a font is
+            // filled in the moment it is switched on.
+            if chosen == Fonts.customName, settings.value("fontFamily") == nil {
+                settings.set("fontFamily", customFontPopup.titleOfSelectedItem
+                             ?? defaultCustomFont())
+            }
+        } else if sender == customFontPopup {
+            settings.set("fontFamily", customFontPopup.titleOfSelectedItem)
+        } else if sender == glyphsField {
+            let text = glyphsField.stringValue
+            settings.set("glyphs", text.isEmpty ? nil : text)
         } else if sender == effectPopup {
             settings.set("effect", effectPopup.titleOfSelectedItem)
         } else if sender == rotationPopup {
@@ -833,6 +902,20 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
               let name = presetPopup.titleOfSelectedItem else { return }
         settings.deletePreset(named: name)
         reloadPresetPopup()
+    }
+
+    /// Back to the built-in alphabet, which is what an empty setting means.
+    @objc private func resetGlyphs(_ sender: Any) {
+        settings.set("glyphs", nil)
+        reloadFromSettings()
+    }
+
+    /// The first of the preferred faces that is actually installed, falling
+    /// back to whatever the popup lists first.
+    private func defaultCustomFont() -> String? {
+        let installed = Set(customFontPopup.itemTitles)
+        return ConfigureSheet.preferredCustomFonts.first { installed.contains($0) }
+            ?? customFontPopup.itemTitles.first
     }
 
     @objc private func restoreDefaults(_ sender: Any) {

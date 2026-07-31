@@ -155,6 +155,11 @@ enum ConfigParams {
             c.paletteSaturation = v
         }
 
+        // Glyphs from an installed font. Not in the original.
+        t["fontFamily"] = text("customFontName") { c, v in c.customFontName = v }
+        t["fontFile"] = text("customFontName") { c, v in c.customFontName = v }
+        t["glyphs"] = text("customGlyphs") { c, v in c.customGlyphs = v }
+
         t["dofStrength"] = number("dofStrength", lo: 0, hi: 1) { c, v in c.dofStrength = v }
         t["focalDepth"] = number("focalDepth", lo: 0, hi: 1) { c, v in c.focalDepth = v }
         t["focalRange"] = number("focalRange", lo: 0.01, hi: 1) { c, v in c.focalRange = v }
@@ -225,6 +230,7 @@ enum ConfigParams {
         "skipBlankGlyphs", "dofStrength", "focalDepth", "focalRange",
         "background", "backgroundDim", "backgroundBlur",
         "paletteFromBackground", "paletteSaturation",
+        "fontFamily", "fontFile", "glyphs",
     ]
 
     static let webBaseURL = "https://rezmason.github.io/matrix/"
@@ -236,10 +242,14 @@ enum ConfigParams {
     /// understands, and `url`, whose value here is a path on this Mac and so
     /// means nothing to anyone else.
     static func webLink(from params: [String: String]) -> String {
-        let shareable = params.filter { name, _ in
+        let shareable = params.filter { name, value in
             guard specs[name] != nil else { return false }
             guard !localOnlyParameterNames.contains(name) else { return false }
             if name == "url" { return false }
+            // A generated glyph set exists only on this Mac. Sending
+            // `font=custom` would land on a name the original does not know
+            // and quietly give the recipient the default atlas instead.
+            if name == "font", value == Fonts.customName { return false }
             return true
         }
         guard !shareable.isEmpty else { return webBaseURL }
@@ -254,9 +264,10 @@ enum ConfigParams {
     /// What `webLink` had to leave behind, so the user can be told rather than
     /// quietly handed a link that does less than their settings do.
     static func omittedFromWebLink(_ params: [String: String]) -> [String] {
-        params.keys.filter {
-            localOnlyParameterNames.contains($0) || $0 == "url"
-        }.sorted()
+        params.filter { name, value in
+            localOnlyParameterNames.contains(name) || name == "url"
+                || (name == "font" && value == Fonts.customName)
+        }.keys.sorted()
     }
 
     // MARK: - Building
@@ -302,16 +313,24 @@ enum ConfigParams {
 
         // 3. Resolve the glyph set: parameter, then version, then default —
         //    skipping any name that isn't a real font.
-        let fontName = [params["font"], versionFont, "matrixcode"]
-            .compactMap { $0 }
-            .first { Fonts.all[$0] != nil } ?? "matrixcode"
-        let font = Fonts.all[fontName]!
-        c.font = fontName
-        c.glyphMSDF = font.glyphMSDF
-        c.glintMSDF = font.glintMSDF
-        c.glyphSequenceLength = font.glyphSequenceLength
-        c.glyphTextureGridColumns = font.glyphTextureGridSize.0
-        c.glyphTextureGridRows = font.glyphTextureGridSize.1
+        if params["font"] == Fonts.customName {
+            // A generated glyph set. The atlas does not exist yet, so the
+            // fields below keep the default atlas's values until the renderer
+            // has built one — anything reading the config in between still
+            // gets a coherent answer rather than zeroes.
+            c.font = Fonts.customName
+        } else {
+            let fontName = [params["font"], versionFont, "matrixcode"]
+                .compactMap { $0 }
+                .first { Fonts.all[$0] != nil } ?? "matrixcode"
+            let font = Fonts.all[fontName]!
+            c.font = fontName
+            c.glyphMSDF = font.glyphMSDF
+            c.glintMSDF = font.glintMSDF
+            c.glyphSequenceLength = font.glyphSequenceLength
+            c.glyphTextureGridColumns = font.glyphTextureGridSize.0
+            c.glyphTextureGridRows = font.glyphTextureGridSize.1
+        }
 
         // 4. Parameters last, so they beat both defaults and the version.
         for apply in appliers { apply(&c) }

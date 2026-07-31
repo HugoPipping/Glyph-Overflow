@@ -189,6 +189,10 @@ final class RainRenderer {
     private var cameraUniforms = CameraUniforms()
 
     private let glyphMSDF: MTLTexture
+    /// Set when the atlas was generated from an installed font rather than
+    /// loaded from the bundle. Its glyph count and grid override the config's,
+    /// which still describe the default atlas.
+    private let customFont: FontDefinition?
     private let glintMSDF: MTLTexture
     private let baseTexture: MTLTexture
     private let glintTexture: MTLTexture
@@ -277,10 +281,30 @@ final class RainRenderer {
         guard let placeholder = TextureLoader.makePlaceholder(device: device) else {
             RainRenderer.fail("could not create placeholder texture"); return nil
         }
-        guard let glyphs = loadFont(config.glyphMSDF) else {
+        // A glyph set generated from an installed font, if one is asked for.
+        // It replaces the bundled atlas and brings its own glyph count, grid
+        // and blank cells with it — none of which the config could know.
+        var customFont: FontDefinition?
+        var customAtlas: MTLTexture?
+        if config.font == Fonts.customName, let family = config.customFontName {
+            do {
+                let set = try CustomGlyphSet.resolve(fontNamed: family,
+                                                     characters: config.customGlyphs)
+                customAtlas = try TextureLoader.loadImage(atPath: set.atlasURL.path,
+                                                          device: device)
+                customFont = set.definition
+            } catch {
+                // Falling back to the bundled atlas keeps the rain running;
+                // an unreadable font should not leave a black screen.
+                RainRenderer.fail("could not build a glyph set from '\(family)': \(error)")
+            }
+        }
+
+        guard let glyphs = customAtlas ?? loadFont(config.glyphMSDF) else {
             RainRenderer.fail("could not load glyph atlas '\(config.glyphMSDF)'"); return nil
         }
         glyphMSDF = glyphs
+        self.customFont = customFont
         glintMSDF = loadFont(config.glintMSDF) ?? placeholder
         baseTexture = loadSurface(config.baseTextureName) ?? placeholder
         glintTexture = loadSurface(config.glintTextureName) ?? placeholder
@@ -313,7 +337,7 @@ final class RainRenderer {
 
         // Table of atlas cells the symbol pass may pick from. With
         // skipBlankGlyphs off this is the identity, matching the original.
-        let font = Fonts.all[config.font]
+        let font = customFont ?? Fonts.all[config.font]
         let usable = font?.usableGlyphIndices(skippingBlanks: config.skipBlankGlyphs)
             ?? Array(0..<config.glyphSequenceLength)
         guard let indexTable = TextureLoader.makeGlyphIndexTexture(usable, device: device) else {
@@ -510,7 +534,8 @@ final class RainRenderer {
         uniforms.cycleFrameSkip = Float(c.cycleFrameSkip)
         uniforms.brightnessDecay = Float(c.brightnessDecay)
         uniforms.raindropLength = Float(c.raindropLength)
-        uniforms.glyphSequenceLength = Float(c.glyphSequenceLength)
+        uniforms.glyphSequenceLength = Float(customFont?.glyphSequenceLength
+                                             ?? c.glyphSequenceLength)
         uniforms.glyphHeightToWidth = Float(c.glyphHeightToWidth)
         uniforms.glyphVerticalSpacing = Float(c.glyphVerticalSpacing)
         uniforms.glyphEdgeCrop = Float(c.glyphEdgeCrop)
@@ -544,8 +569,9 @@ final class RainRenderer {
         uniforms.slantScale = Float(1 / (abs(sin(2 * c.slant)) * (2.0.squareRoot() - 1) + 1))
 
         uniforms.quadSize = SIMD2(1 / Float(numQuadColumns), 1 / Float(numQuadRows))
-        uniforms.glyphTextureGridSize =
-            SIMD2(Float(c.glyphTextureGridColumns), Float(c.glyphTextureGridRows))
+        uniforms.glyphTextureGridSize = customFont.map {
+            SIMD2(Float($0.glyphTextureGridSize.0), Float($0.glyphTextureGridSize.1))
+        } ?? SIMD2(Float(c.glyphTextureGridColumns), Float(c.glyphTextureGridRows))
         uniforms.glyphMSDFSize = SIMD2(Float(glyphMSDF.width), Float(glyphMSDF.height))
         uniforms.glintMSDFSize = SIMD2(Float(glintMSDF.width), Float(glintMSDF.height))
 

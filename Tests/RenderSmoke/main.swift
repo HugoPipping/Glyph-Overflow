@@ -169,5 +169,17 @@ render("source set but file missing",
        "background=file&url=/no/such/picture.png", standard)
 
 print("")
+print("— glyphs from an installed font —")
+// Helvetica is on every Mac, so this is not a test of what happens to be
+// installed here.
+render("an alphabet from a font", "font=custom&fontFamily=Helvetica", standard)
+render("a chosen set of characters",
+       "font=custom&fontFamily=Helvetica&glyphs=01", standard)
+// A font that does not exist must fall back to the bundled atlas and keep
+// raining, rather than leaving a black screen.
+render("a font that is not installed", "font=custom&fontFamily=Nonesuch Font", standard)
+render("custom asked for with no font named", "font=custom", standard)
+
+print("")
 print("\(checks - failures)/\(checks) render checks passed")
 exit(failures == 0 ? 0 : 1)

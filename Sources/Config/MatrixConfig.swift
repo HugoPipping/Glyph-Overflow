@@ -122,6 +122,17 @@ struct MatrixConfig {
     /// `skipBlankGlyphs=false` to get the original's behaviour back.
     var skipBlankGlyphs = true
 
+    // MARK: Glyphs from any font
+    //
+    // Not in the original, which only has the ten atlases it ships. With
+    // `font=custom` the atlas is generated from an installed typeface instead.
+
+    /// Font family (`"Menlo"`) or a path to a font file. Only read when
+    /// `font` is `custom`.
+    var customFontName: String?
+    /// The characters the rain is made of. Empty means the default alphabet.
+    var customGlyphs = ""
+
     // MARK: Background picture
     //
     // Not in the original. The rain falls *over* a picture, rather than the

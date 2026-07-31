@@ -61,8 +61,25 @@ enum ParameterReference {
                   summary: "Which set of glyphs to draw.",
                   values: "matrixcode · resurrections · megacity · gothic · coptic · "
                         + "huberfishA · huberfishD · gtarg_alientext · gtarg_tenretniolleh · "
-                        + "neomatrixology",
-                  defaultValue: "the version's own"),
+                        + "neomatrixology · custom",
+                  defaultValue: "the version's own",
+                  note: "custom is not in the original: it builds an atlas from an "
+                      + "installed typeface instead of using a shipped one."),
+
+            Entry(name: "fontFamily", aliases: ["fontFile"],
+                  summary: "Which typeface to build the glyphs from, when font=custom. "
+                         + "A family name, or the path to a font file.",
+                  values: "any installed family, e.g. Menlo",
+                  defaultValue: "none",
+                  note: "Not in the original. The atlas is generated once and kept."),
+
+            Entry(name: "glyphs",
+                  summary: "The characters the rain is made of, when font=custom. "
+                         + "Repeats are ignored, and anything the typeface cannot "
+                         + "draw is left out.",
+                  values: "any text, up to 256 different characters",
+                  defaultValue: "A–Z, a–z and 0–9",
+                  note: "Not in the original."),
 
             Entry(name: "numColumns", aliases: ["width"],
                   summary: "How many glyphs across the grid. Higher means smaller, denser text.",
