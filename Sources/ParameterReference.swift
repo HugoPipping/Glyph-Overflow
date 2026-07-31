@@ -97,6 +97,20 @@ enum ParameterReference {
                   summary: "Mirrors each glyph horizontally.",
                   values: "true or false", defaultValue: "false"),
 
+            Entry(name: "clickRipples",
+                  summary: "A click sends a ripple through the rain.",
+                  values: "true or false", defaultValue: "false",
+                  note: "Not in the original. The screensaver never sees a click — one "
+                      + "dismisses it — so this is for the app and the full screen view. "
+                      + "There, a double click goes full screen and back, and any key "
+                      + "still leaves."),
+
+            Entry(name: "clickRipplesAtPointer",
+                  summary: "Start a click's ripple where the pointer is, rather than at "
+                         + "the middle of the screen.",
+                  values: "true or false", defaultValue: "true",
+                  note: "Not in the original."),
+
             Entry(name: "skipBlankGlyphs",
                   summary: "Two of the fonts contain a blank cell, which the rain would "
                          + "otherwise draw as an occasional hole.",

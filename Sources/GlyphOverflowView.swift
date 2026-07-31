@@ -245,6 +245,31 @@ public final class GlyphOverflowView: ScreenSaverView {
     /// clearing the layer underneath us.
     public override func draw(_ rect: NSRect) {}
 
+    // MARK: - Clicking
+    //
+    // The screensaver itself never sees a click — one dismisses it, which is
+    // the whole point of a screensaver. This is for the app, the full screen
+    // view and the panel's preview.
+
+    /// Called on a double click, when something has asked to be told. The app
+    /// uses it to go full screen and back.
+    public var doubleClickAction: (() -> Void)?
+
+    public override func mouseDown(with event: NSEvent) {
+        if event.clickCount == 2, let doubleClickAction {
+            doubleClickAction()
+            return
+        }
+
+        let point = convert(event.locationInWindow, from: nil)
+        guard bounds.width > 0, bounds.height > 0 else { return }
+        // The shaders measure y from the bottom, and so does an AppKit view,
+        // so this needs no flip — one of the few places in this port where the
+        // two conventions agree.
+        renderer?.addClickRipple(at: SIMD2(Float(point.x / bounds.width),
+                                           Float(point.y / bounds.height)))
+    }
+
     // MARK: - Settings
 
     /// Held for the lifetime of the view; the host asks for `configureSheet`

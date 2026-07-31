@@ -204,6 +204,52 @@ Two adaptations for running offline as a screensaver:
   camera permission, so `mirror` is fed the same still image as `image`. The
   `camera=true` parameter parses but has no effect.
 
+## The background picture
+
+`background=desktop` follows the current wallpaper — which, unlike a
+screenshot, needs no permission to read. `background=file` with `url=` takes any
+picture. `backgroundDim` and `backgroundBlur` set how far it recedes behind the
+rain, and `paletteFromBackground` takes the rain's colour from it.
+
+### Blurred once, in linear light
+
+Two things about the blur are worth knowing, because both were wrong to begin
+with.
+
+**It happens once.** The picture never moves, so blurring it every frame was
+paying the same bill sixty times a second. It is now prepared when it loads:
+halved repeatedly until the blur is a few texels wide, then two passes of a
+separable Gaussian. Stepping down first is most of why the result is smooth —
+it removes the detail that a sparse ring of taps used to alias against — and it
+turns a several-hundred-tap kernel into a couple of dozen.
+
+**Every average is in linear light.** sRGB values are roughly the square root of
+light, so averaging them as though they *were* light darkens the result: the
+average of two square roots is less than the square root of the average. That
+is what muddies blurred edges. The picture is loaded in an sRGB pixel format, so
+the hardware converts on every read including the ones inside bilinear
+filtering, the working copies are half float, and it is encoded back only at the
+end.
+
+The test blurs black-and-white stripes until they are flat grey: averaged as
+light that is **188**, averaged as sRGB it is 128.
+
+Dimming is deliberately *not* linear — it stays a plain multiply on the encoded
+value, so the slider behaves the way it looks. Blending is what has a right
+answer; a dim control is a matter of taste.
+
+## Clicking
+
+Off by default. `clickRipples=true` makes a click send a ripple through the
+rain, and `clickRipplesAtPointer=false` starts it from the middle of the screen
+instead of the pointer. The ring takes its shape from the version's own ripples,
+or a circle if that version has none.
+
+The screensaver never sees a click — one dismisses it — so this is for the app
+and the full screen view. There, a **double click** goes full screen and back.
+Any key still leaves full screen, whatever the click settings are, so there is
+no way to get stuck in it.
+
 ## Glyphs from any font
 
 Besides the ten bundled atlases, the rain can be made of any typeface installed

@@ -122,6 +122,17 @@ struct MatrixConfig {
     /// `skipBlankGlyphs=false` to get the original's behaviour back.
     var skipBlankGlyphs = true
 
+    // MARK: Clicking
+    //
+    // Not in the original, whose only click response is in the webcam mirror
+    // effect. The screensaver never sees a click — one dismisses it — so this
+    // is for the app and the full screen view.
+
+    /// A click sets off a ripple through the rain.
+    var clickRipples = false
+    /// Start it where the pointer is, rather than at the middle of the screen.
+    var clickRipplesAtPointer = true
+
     // MARK: Glyphs from any font
     //
     // Not in the original, which only has the ten atlases it ships. With

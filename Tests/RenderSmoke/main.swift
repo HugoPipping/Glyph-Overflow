@@ -316,5 +316,255 @@ checkFill("a picture already the right shape", pictureWidth: 960, pictureHeight:
 // scale both paths use; the effect itself was confirmed by eye.
 
 print("")
+print("— ripples from a click —")
+//
+// The ring has to appear where it was clicked, so the test looks at *where*
+// the frame changed, not merely that it did. Two renderers on identical
+// timelines, one of them clicked: the difference between them is the ripple.
+
+/// Middle of the pixels that changed between two frames, in 0…1 with y
+/// measured from the bottom, to match the space clicks are given in.
+func changeCentre(_ a: CGImage, _ b: CGImage) -> (x: Double, y: Double, pixels: Int)? {
+    let w = a.width, h = a.height
+    guard b.width == w, b.height == h else { return nil }
+
+    func bytes(_ image: CGImage) -> [UInt8]? {
+        var px = [UInt8](repeating: 0, count: w * h * 4)
+        guard let ctx = CGContext(data: &px, width: w, height: h, bitsPerComponent: 8,
+                                  bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+                                    | CGBitmapInfo.byteOrder32Big.rawValue) else { return nil }
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+        return px
+    }
+    guard let first = bytes(a), let second = bytes(b) else { return nil }
+
+    var sumX = 0.0, sumY = 0.0, weight = 0.0, counted = 0
+    for y in 0..<h {
+        for x in 0..<w {
+            let o = (y * w + x) * 4
+            let difference = abs(Int(first[o]) - Int(second[o]))
+                + abs(Int(first[o + 1]) - Int(second[o + 1]))
+                + abs(Int(first[o + 2]) - Int(second[o + 2]))
+            guard difference > 24 else { continue }
+            let value = Double(difference)
+            sumX += Double(x) * value
+            sumY += Double(y) * value
+            weight += value
+            counted += 1
+        }
+    }
+    guard weight > 0 else { return nil }
+    // Image rows run top-down; clicks are given bottom-up.
+    return (sumX / weight / Double(w), 1 - (sumY / weight / Double(h)), counted)
+}
+
+/// Renders the same moment twice, clicking once in between.
+func rippleCentre(_ link: String, clickAt click: SIMD2<Float>?) -> (x: Double, y: Double,
+                                                                   pixels: Int)? {
+    let config = ConfigParams.build(link: link).config
+    guard let quiet = RainRenderer(layer: nil, config: config),
+          let noisy = RainRenderer(layer: nil, config: config) else { return nil }
+
+    // Warm both to the same moment, so the rain itself is identical and the
+    // only difference left is the ripple.
+    _ = quiet.renderOffscreen(width: 400, height: 400, time: 4, warmupFrames: 120)
+    _ = noisy.renderOffscreen(width: 400, height: 400, time: 4, warmupFrames: 120)
+
+    if let click { noisy.addClickRipple(at: click) }
+
+    // A ripple crosses the screen in well under a second, so the ring is only
+    // a short way out at this point — near enough the click to place it.
+    guard let before = quiet.renderOffscreen(width: 400, height: 400, time: 4.1),
+          let after = noisy.renderOffscreen(width: 400, height: 400, time: 4.1) else { return nil }
+    return changeCentre(before, after)
+}
+
+// Ripples off: a click must change nothing at all.
+checks += 1
+if rippleCentre("clickRipples=false", clickAt: SIMD2(0.25, 0.75)) == nil {
+    print("✓ a click does nothing when ripples are off")
+} else {
+    failures += 1
+    print("✗ a click changed the frame with ripples switched off")
+}
+
+checks += 1
+if let centre = rippleCentre("clickRipples=true", clickAt: SIMD2(0.25, 0.75)) {
+    let close = abs(centre.x - 0.25) < 0.12 && abs(centre.y - 0.75) < 0.12
+    if close {
+        print(String(format: "✓ %-26@ centred on (%.2f, %.2f)",
+                     "the ripple starts at the click" as NSString, centre.x, centre.y))
+    } else {
+        failures += 1
+        print(String(format: "✗ the ripple came up at (%.2f, %.2f), not the click at (0.25, 0.75)",
+                     centre.x, centre.y))
+    }
+} else {
+    failures += 1
+    print("✗ clicking with ripples on changed nothing")
+}
+
+checks += 1
+if let centre = rippleCentre("clickRipples=true&clickRipplesAtPointer=false",
+                             clickAt: SIMD2(0.25, 0.75)) {
+    let close = abs(centre.x - 0.5) < 0.12 && abs(centre.y - 0.5) < 0.12
+    if close {
+        print(String(format: "✓ %-26@ centred on (%.2f, %.2f)",
+                     "or in the middle, when asked" as NSString, centre.x, centre.y))
+    } else {
+        failures += 1
+        print(String(format: "✗ the middle-of-screen ripple came up at (%.2f, %.2f)",
+                     centre.x, centre.y))
+    }
+} else {
+    failures += 1
+    print("✗ the middle-of-screen ripple changed nothing")
+}
+
+print("")
+print("— the picture is blurred in linear light —")
+//
+// sRGB values are roughly the square root of light. Average them as though
+// they were light and the result comes out too dark — the average of two
+// square roots is less than the square root of the average — which is what
+// muddies blurred edges.
+//
+// Blur a black-and-white striped picture until it is flat grey and the two
+// answers are far apart and unmistakable: mid grey in *light* encodes to about
+// 188, while averaging the encoded values gives 128.
+
+/// A picture the rain cannot be confused with: the palette, cursor, glint and
+/// dither are all turned off, so the frame is the picture and nothing else.
+let pictureOnly = "&palette=0,0,0,0,0,0,0,1&cursorColor=0,0,0&glintColor=0,0,0"
+    + "&ditherMagnitude=0&backgroundDim=0"
+
+func writeStripes(width: Int, height: Int, to url: URL) -> Bool {
+    guard let ctx = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+                              bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
+        return false
+    }
+    ctx.setFillColor(CGColor(red: 0, green: 0, blue: 0, alpha: 1))
+    ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
+    ctx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+    for x in stride(from: 0, to: width, by: 2) {
+        ctx.fill(CGRect(x: x, y: 0, width: 1, height: height))
+    }
+    guard let image = ctx.makeImage(),
+          let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
+    else { return false }
+    return (try? data.write(to: url)) != nil
+}
+
+/// A single bright dot on black — the classic way to see what a blur really
+/// does, because the result *is* the kernel.
+func writeDot(width: Int, height: Int, to url: URL) -> Bool {
+    guard let ctx = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+                              bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
+        return false
+    }
+    ctx.setFillColor(CGColor(red: 0, green: 0, blue: 0, alpha: 1))
+    ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
+    ctx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+    let radius = CGFloat(min(width, height)) / 32
+    ctx.fillEllipse(in: CGRect(x: CGFloat(width) / 2 - radius, y: CGFloat(height) / 2 - radius,
+                               width: radius * 2, height: radius * 2))
+    guard let image = ctx.makeImage(),
+          let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
+    else { return false }
+    return (try? data.write(to: url)) != nil
+}
+
+/// One row of the rendered frame, as 0…255 greys.
+func middleRow(_ image: CGImage) -> [Double]? {
+    let w = image.width, h = image.height
+    var px = [UInt8](repeating: 0, count: w * h * 4)
+    guard let ctx = CGContext(data: &px, width: w, height: h, bitsPerComponent: 8,
+                              bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(),
+                              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+                                | CGBitmapInfo.byteOrder32Big.rawValue) else { return nil }
+    ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+    let y = h / 2
+    return (0..<w).map { x in
+        let o = (y * w + x) * 4
+        return (Double(px[o]) + Double(px[o + 1]) + Double(px[o + 2])) / 3
+    }
+}
+
+func renderPicture(_ link: String) -> CGImage? {
+    let config = ConfigParams.build(link: link).config
+    guard let renderer = RainRenderer(layer: nil, config: config) else { return nil }
+    return renderer.renderOffscreen(width: 480, height: 300, time: 4, warmupFrames: 60)
+}
+
+let stripesURL = FileManager.default.temporaryDirectory
+    .appendingPathComponent("glyphoverflow-stripes.png")
+checks += 1
+if writeStripes(width: 512, height: 512, to: stripesURL),
+   let image = renderPicture("background=file&url=\(stripesURL.path)&backgroundBlur=1"
+                             + pictureOnly),
+   let row = middleRow(image) {
+    // Away from the edges, where the crop and the clamped blur meet.
+    let middle = Array(row[(row.count / 4)..<(row.count * 3 / 4)])
+    let mean = middle.reduce(0, +) / Double(middle.count)
+    if mean > 170, mean < 205 {
+        print(String(format: "✓ %-26@ black and white average to %.0f, not 128",
+                     "blurred to flat grey" as NSString, mean))
+    } else {
+        failures += 1
+        print(String(format: "✗ blurred stripes came out at %.0f — %@", mean,
+                     mean < 170 ? "averaged as sRGB, not as light" : "unexpectedly bright"))
+    }
+} else {
+    failures += 1
+    print("✗ blurred stripes: produced no image")
+}
+try? FileManager.default.removeItem(at: stripesURL)
+
+// Blur a single dot and the result is the kernel itself. A Gaussian falls away
+// from its centre and never climbs again; the blur this replaced was 17 taps
+// on two rings, so a dot came back as a dot surrounded by rings of copies —
+// which is what "choppy" looked like. Counting the times the profile turns
+// back upwards tells the two apart.
+let dotURL = FileManager.default.temporaryDirectory
+    .appendingPathComponent("glyphoverflow-dot.png")
+checks += 1
+if writeDot(width: 512, height: 512, to: dotURL),
+   let image = renderPicture("background=file&url=\(dotURL.path)&backgroundBlur=1"
+                             + pictureOnly),
+   let row = middleRow(image) {
+    // Outwards from the centre. A difference of one grey level is quantisation,
+    // not a ridge.
+    let outward = Array(row[(row.count / 2)...])
+    var climbs = 0
+    var previous = outward.first ?? 0
+    var falling = true
+    for value in outward.dropFirst() {
+        if value > previous + 1 {
+            if falling { climbs += 1 }
+            falling = false
+            previous = value
+        } else if value < previous - 1 {
+            falling = true
+            previous = value
+        }
+    }
+    if climbs == 0 {
+        print(String(format: "✓ %-26@ falls away smoothly from the centre",
+                     "a blurred dot" as NSString))
+    } else {
+        failures += 1
+        print("✗ the blurred dot brightens again \(climbs) time(s) on the way out — "
+              + "that is a ring of tap copies, not a blur")
+    }
+} else {
+    failures += 1
+    print("✗ blurred dot: produced no image")
+}
+try? FileManager.default.removeItem(at: dotURL)
+
+print("")
 print("\(checks - failures)/\(checks) render checks passed")
 exit(failures == 0 ? 0 : 1)

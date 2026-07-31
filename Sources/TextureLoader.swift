@@ -94,7 +94,8 @@ enum TextureLoader {
     private static func makeTexture(from image: CGImage,
                                     name: String,
                                     device: MTLDevice,
-                                    mipmapped: Bool) throws -> MTLTexture {
+                                    mipmapped: Bool,
+                                    srgb: Bool = false) throws -> MTLTexture {
         let width = image.width
         let height = image.height
         let bytesPerRow = width * 4
@@ -122,7 +123,10 @@ enum TextureLoader {
         context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
 
         let descriptor = MTLTextureDescriptor.texture2DDescriptor(
-            pixelFormat: .rgba8Unorm,     // NOT sRGB — see note above
+            // Distance fields and surface textures are data, not pictures, and
+            // must never be gamma-converted; only a real photograph asks for
+            // sRGB. See the note at the top and on loadImage.
+            pixelFormat: srgb ? .rgba8Unorm_srgb : .rgba8Unorm,
             width: width,
             height: height,
             mipmapped: mipmapped
@@ -148,8 +152,18 @@ enum TextureLoader {
     }
 
     /// Loads an arbitrary image from an absolute path, for the `image` and
-    /// `mirror` effects. `~` is expanded so pasted paths behave as typed.
-    static func loadImage(atPath path: String, device: MTLDevice) throws -> MTLTexture {
+    /// `mirror` effects and the background picture. `~` is expanded so pasted
+    /// paths behave as typed.
+    ///
+    /// `srgb` asks for an sRGB pixel format, which makes the hardware convert
+    /// every read to linear light — including the reads inside bilinear
+    /// filtering. That is what the background picture wants, because it gets
+    /// averaged: sRGB values are roughly the square root of light, and
+    /// averaging them darkens the result. The other users sample the picture
+    /// without ever mixing two texels together, so they take it as it comes
+    /// and keep the original's look.
+    static func loadImage(atPath path: String, device: MTLDevice,
+                          srgb: Bool = false) throws -> MTLTexture {
         let expanded = NSString(string: path).expandingTildeInPath
         let url = URL(fileURLWithPath: expanded)
         guard FileManager.default.fileExists(atPath: url.path) else {
@@ -159,8 +173,9 @@ enum TextureLoader {
               let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
             throw LoadError.undecodable(expanded)
         }
-        return try cached("file:\(expanded)") {
-            try makeTexture(from: image, name: expanded, device: device, mipmapped: false)
+        return try cached("file:\(expanded)/\(srgb)") {
+            try makeTexture(from: image, name: expanded, device: device,
+                            mipmapped: false, srgb: srgb)
         }
     }
 

@@ -26,6 +26,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         rainView = view
         rainView.autoresizingMask = [.width, .height]
+        // Double click for full screen, the same as Cmd+F and the View menu.
+        // A single click is left to the view, which turns it into a ripple
+        // when that is switched on.
+        rainView.doubleClickAction = { [weak self] in self?.toggleFullScreen() }
 
         window = NSWindow(contentRect: frame,
                           styleMask: [.titled, .closable, .miniaturizable, .resizable],

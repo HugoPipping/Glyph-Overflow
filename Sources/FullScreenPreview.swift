@@ -79,7 +79,27 @@ final class FullScreenPreview: NSObject, NSWindowDelegate {
         monitor = NSEvent.addLocalMonitorForEvents(
             matching: [.keyDown, .leftMouseDown, .rightMouseDown]
         ) { [weak self] event in
-            self?.dismiss()
+            guard let self else { return nil }
+
+            // Any key always gets out. That stays true whatever the click
+            // settings are, so there is no way to end up stuck in here.
+            if event.type == .keyDown {
+                self.dismiss()
+                return nil
+            }
+
+            // With click ripples on, a single click belongs to the rain and a
+            // double click leaves — the same gesture that brought the app to
+            // full screen in the first place.
+            if Settings.shared.effectiveConfig.clickRipples, event.type == .leftMouseDown {
+                if event.clickCount >= 2 {
+                    self.dismiss()
+                    return nil
+                }
+                return event
+            }
+
+            self.dismiss()
             return nil
         }
 

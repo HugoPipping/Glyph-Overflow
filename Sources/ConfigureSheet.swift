@@ -38,6 +38,8 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
     private var customFontPopup: NSPopUpButton!
     private var glyphsField: NSTextField!
     private var glyphsResetButton: NSButton!
+    private var clickRippleCheck: NSButton!
+    private var clickAtPointerCheck: NSButton!
     private var effectPopup: NSPopUpButton!
     private var rotationPopup: NSPopUpButton!
     private var volumetricCheck: NSButton!
@@ -156,6 +158,7 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
     private static var handledKeys: Set<String> {
         Set(["version", "font", "effect", "volumetric", "skipIntro", "skipBlankGlyphs",
              "glyphRotation", "fontFamily", "fontFile", "glyphs",
+             "clickRipples", "clickRipplesAtPointer",
              "background", "paletteFromBackground", "url",
              "cursorRGB", "cursorColor", "cursorHSL",
              "glintRGB", "glintColor", "glintHSL",
@@ -287,6 +290,24 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
             + "leaving occasional holes in the rain; turn this off to match it."
         blankGlyphCheck.frame = NSRect(x: cx, y: y, width: 230, height: 22)
         content.addSubview(blankGlyphCheck)
+        y -= 24
+
+        clickRippleCheck = NSButton(checkboxWithTitle: "Ripple on click",
+                                    target: self, action: #selector(controlChanged(_:)))
+        clickRippleCheck.identifier = .init("clickRippleCheck")
+        clickRippleCheck.toolTip = "Clicking sends a ripple through the rain. The screensaver "
+            + "never sees a click — one dismisses it — so this is for the app and the full "
+            + "screen view, where a double click goes full screen and back."
+        clickRippleCheck.frame = NSRect(x: cx, y: y, width: 140, height: 22)
+        content.addSubview(clickRippleCheck)
+
+        clickAtPointerCheck = NSButton(checkboxWithTitle: "at the pointer",
+                                       target: self, action: #selector(controlChanged(_:)))
+        clickAtPointerCheck.identifier = .init("clickAtPointerCheck")
+        clickAtPointerCheck.toolTip = "Start the ripple where the pointer is, rather than at "
+            + "the middle of the screen."
+        clickAtPointerCheck.frame = NSRect(x: cx + 145, y: y, width: 130, height: 22)
+        content.addSubview(clickAtPointerCheck)
         y -= 28
 
         // Sliders, each with a value readout and a reset button that only
@@ -649,6 +670,9 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
         volumetricCheck.state = config.volumetric ? .on : .off
         introCheck.state = config.skipIntro ? .off : .on
         blankGlyphCheck.state = config.skipBlankGlyphs ? .on : .off
+        clickRippleCheck.state = config.clickRipples ? .on : .off
+        clickAtPointerCheck.state = config.clickRipplesAtPointer ? .on : .off
+        clickAtPointerCheck.isEnabled = config.clickRipples
 
         let source = ConfigureSheet.backgroundSources.contains(config.background)
             ? config.background : "none"
@@ -762,6 +786,11 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
             settings.set("skipIntro", introCheck.state == .on ? "false" : "true")
         } else if sender == blankGlyphCheck {
             settings.set("skipBlankGlyphs", blankGlyphCheck.state == .on ? "true" : "false")
+        } else if sender == clickRippleCheck {
+            settings.set("clickRipples", clickRippleCheck.state == .on ? "true" : nil)
+        } else if sender == clickAtPointerCheck {
+            settings.set("clickRipplesAtPointer",
+                         clickAtPointerCheck.state == .on ? nil : "false")
         } else if sender == backgroundPopup {
             let source = backgroundPopup.titleOfSelectedItem ?? "none"
             settings.set("background", source == "none" ? nil : source)

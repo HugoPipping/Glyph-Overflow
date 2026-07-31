@@ -153,6 +153,21 @@ func pictureCoverScale(pictureWidth: Int, pictureHeight: Int,
         : SIMD2(1, pictureAspect / screenAspect)   // taller: crop top and bottom
 }
 
+/// Must match `struct ClickRipples` in Rain.metal.
+struct ClickRipplesUniforms {
+    var clicks = (SIMD3<Float>(0, 0, -1e9), SIMD3<Float>(0, 0, -1e9),
+                  SIMD3<Float>(0, 0, -1e9), SIMD3<Float>(0, 0, -1e9),
+                  SIMD3<Float>(0, 0, -1e9))
+    var type: Float = -1
+    var scale: Float = 30
+    var speed: Float = 0.2
+    var thickness: Float = 0.2
+    var glyphHeightToWidth: Float = 1
+    var pad0: Float = 0
+    var pad1: Float = 0
+    var pad2: Float = 0
+}
+
 /// Must match `struct PaletteUniforms` in Rain.metal.
 struct PaletteUniforms {
     var backgroundColor = SIMD3<Float>(0, 0, 0)
@@ -239,6 +254,17 @@ final class RainRenderer {
     private let mirrorPipeline: MTLRenderPipelineState
     private let blitPipeline: MTLRenderPipelineState
     private let backgroundPipeline: MTLRenderPipelineState
+    private let pictureHalvePipeline: MTLRenderPipelineState
+    private let pictureBlurPipeline: MTLRenderPipelineState
+
+    /// The blurred copy of the picture, built once and kept. Nil until the
+    /// first frame, and while the blur is off — at zero blur the full
+    /// resolution original is the better thing to sample.
+    private var preparedPicture: MTLTexture?
+    /// What `preparedPicture` was built for. The blur is measured against the
+    /// part of the picture actually on screen, so a change of shape means it
+    /// has to be built again — a resize, not something that happens per frame.
+    private var preparedForAspect: Float = 0
 
     private var tick: Int = 0
     private var startTime = CACurrentMediaTime()
@@ -249,6 +275,10 @@ final class RainRenderer {
     private static let stateFormat: MTLPixelFormat = .rgba16Float   // "half float"
     private static let outputFormat: MTLPixelFormat = .rgba8Unorm
     private static let screenFormat: MTLPixelFormat = .bgra8Unorm
+    /// The picture is averaged in linear light, where 8 bits are not enough:
+    /// most of the code values in an sRGB image describe dark tones, and
+    /// spreading those over a linear scale bands visibly.
+    private static let pictureFormat: MTLPixelFormat = .rgba16Float
 
     // MARK: - Setup
 
@@ -335,7 +365,11 @@ final class RainRenderer {
                                                       path: config.backgroundImagePath)
         let pictureURL = BackgroundImage.resolve(backgroundSource)
         if let pictureURL {
-            pictureTexture = try? TextureLoader.loadImage(atPath: pictureURL.path, device: device)
+            // sRGB, so every read of it lands in linear light: this one gets
+            // blurred, and averaging gamma-encoded values darkens what it
+            // touches.
+            pictureTexture = try? TextureLoader.loadImage(atPath: pictureURL.path,
+                                                          device: device, srgb: true)
             if pictureTexture == nil {
                 RainRenderer.fail("could not load background picture at \(pictureURL.path)")
             }
@@ -440,7 +474,14 @@ final class RainRenderer {
               let p12 = pipeline("screenVertex", "mirrorFragment", format: Self.screenFormat),
               let p13 = pipeline("screenVertex", "blitFragment", format: Self.screenFormat),
               let p14 = pipeline("screenVertex", "backgroundPaletteFragment",
-                                 format: Self.screenFormat)
+                                 format: Self.screenFormat),
+              // The picture is prepared in linear light, so these two write
+              // half float rather than 8-bit — averaging linear values in 8
+              // bits would band badly in the darks.
+              let p15 = pipeline("screenVertex", "pictureHalveFragment",
+                                 format: Self.pictureFormat),
+              let p16 = pipeline("screenVertex", "pictureBlurFragment",
+                                 format: Self.pictureFormat)
         else {
             RainRenderer.fail("pipeline creation failed"); return nil
         }
@@ -449,6 +490,7 @@ final class RainRenderer {
         highPassPipeline = p7; blurPipeline = p8; combinePipeline = p9
         stripePipeline = p10; imagePipeline = p11; mirrorPipeline = p12; blitPipeline = p13
         backgroundPipeline = p14
+        pictureHalvePipeline = p15; pictureBlurPipeline = p16
 
         // No depth buffer, deliberately.
         //
@@ -672,6 +714,170 @@ final class RainRenderer {
         return t
     }
 
+    // MARK: - Click ripples
+
+    /// Where and when the last few clicks landed, oldest first.
+    private var clicks: [(position: SIMD2<Float>, time: Float)] = []
+    /// The most recent frame's time, so a click can be stamped with it. The
+    /// shader works in simulation time, which is the clock multiplied by
+    /// `animationSpeed`, so the stamp has to be taken the same way.
+    private var currentSimTime: Float = 0
+
+    /// Records a click, to be drawn as an expanding ring.
+    ///
+    /// `position` is in screen space with y measured from the bottom, matching
+    /// the `screenPos` the shaders use. Nothing happens when click ripples are
+    /// switched off, so the caller does not have to know the setting.
+    func addClickRipple(at position: SIMD2<Float>) {
+        guard config.clickRipples else { return }
+        let centre = config.clickRipplesAtPointer ? position : SIMD2<Float>(0.5, 0.5)
+        clicks.append((centre, currentSimTime))
+        // Five slots, matching the shader. The oldest ring is the faintest, so
+        // dropping it is the least noticeable thing to do.
+        if clicks.count > 5 { clicks.removeFirst(clicks.count - 5) }
+    }
+
+    private func clickRippleUniforms() -> ClickRipplesUniforms {
+        var u = ClickRipplesUniforms()
+        guard config.clickRipples else { return u }
+
+        // Whatever shape the version's own ripples are, so a click looks like
+        // it belongs. With ripples switched off there is no shape to borrow,
+        // and a circle is the one a click suggests.
+        switch config.rippleTypeName {
+        case "box": u.type = 0
+        case "circle": u.type = 1
+        default: u.type = 1
+        }
+        u.scale = Float(config.rippleScale)
+        u.speed = Float(config.rippleSpeed)
+        u.thickness = Float(config.rippleThickness)
+        u.glyphHeightToWidth = Float(config.glyphHeightToWidth)
+
+        var slots = [SIMD3<Float>](repeating: SIMD3(0, 0, -1e9), count: 5)
+        for (i, click) in clicks.suffix(5).enumerated() {
+            slots[i] = SIMD3(click.position.x, click.position.y, click.time)
+        }
+        u.clicks = (slots[0], slots[1], slots[2], slots[3], slots[4])
+        return u
+    }
+
+    // MARK: - Preparing the picture
+
+    /// Must match `struct PictureBlurUniforms` in Rain.metal.
+    ///
+    /// Not to be confused with `BlurUniformsSwift` above, which belongs to the
+    /// bloom pyramid — a different blur, on a different thing, every frame.
+    private struct PictureBlurUniforms {
+        var step = SIMD2<Float>(0, 0)
+        var sigma: Float = 0
+        var radius: Int32 = 0
+    }
+
+    /// Blurs the picture once and keeps the result.
+    ///
+    /// Nothing here runs per frame. The picture is still, so the only things
+    /// that can invalidate the blurred copy are the blur setting — which
+    /// rebuilds the whole renderer anyway — and the shape of the window, since
+    /// the blur is specified against what is actually on screen. A resize is
+    /// rare enough to pay for outright.
+    ///
+    /// Two steps, both in linear light:
+    ///
+    /// 1. **Halve, repeatedly**, until the blur is a handful of texels wide.
+    ///    A wide blur has no fine detail left in it, so working small costs
+    ///    nothing in quality and turns a several-hundred-tap kernel into a
+    ///    couple of dozen. It also removes the detail that sparse taps used to
+    ///    alias against, which is what made the old blur look chopped up.
+    /// 2. **Two 1-D Gaussian passes**, horizontal then vertical.
+    private func preparePicture(commandBuffer: MTLCommandBuffer, aspect: Float) {
+        guard let picture = pictureTexture else { return }
+        let blur = Float(config.backgroundBlur)
+
+        guard blur > 0.001 else {
+            preparedPicture = nil
+            preparedForAspect = aspect
+            return
+        }
+        // Already built for this shape.
+        if preparedPicture != nil, abs(preparedForAspect - aspect) < 0.001 { return }
+        preparedForAspect = aspect
+
+        let scale = pictureCoverScale(pictureWidth: picture.width,
+                                      pictureHeight: picture.height,
+                                      screenAspect: aspect)
+
+        // The blur is a fraction of the screen's height. Converting that into
+        // texels needs the part of the picture actually visible, which is what
+        // the crop describes — so the same setting looks the same whether the
+        // picture is cropped hard or not at all.
+        let visibleHeight = Float(picture.height) * scale.y
+        var sigma = blur * 0.035 * visibleHeight
+
+        // Step down until the kernel is small. Each halving doubles the blur's
+        // width in texels, so this converges quickly.
+        var width = picture.width
+        var height = picture.height
+        var source = picture
+        while sigma > 6, width > 8, height > 8 {
+            width = max(1, width / 2)
+            height = max(1, height / 2)
+            sigma /= 2
+            guard let smaller = makePictureTexture(width: width, height: height) else { return }
+            renderPicturePass(pictureHalvePipeline, into: smaller, from: source,
+                              uniforms: nil, commandBuffer: commandBuffer)
+            source = smaller
+        }
+
+        guard let horizontal = makePictureTexture(width: width, height: height),
+              let vertical = makePictureTexture(width: width, height: height) else { return }
+
+        // Three sigmas each side covers 99.7% of the curve; beyond that the
+        // weights are too small to change an 8-bit result.
+        let radius = Int32(min(48, max(1, (sigma * 3).rounded(.up))))
+
+        var horizontalUniforms = PictureBlurUniforms(
+            step: SIMD2(1 / Float(width), 0), sigma: sigma, radius: radius)
+        renderPicturePass(pictureBlurPipeline, into: horizontal, from: source,
+                          uniforms: &horizontalUniforms, commandBuffer: commandBuffer)
+
+        var verticalUniforms = PictureBlurUniforms(
+            step: SIMD2(0, 1 / Float(height)), sigma: sigma, radius: radius)
+        renderPicturePass(pictureBlurPipeline, into: vertical, from: horizontal,
+                          uniforms: &verticalUniforms, commandBuffer: commandBuffer)
+
+        preparedPicture = vertical
+    }
+
+    private func makePictureTexture(width: Int, height: Int) -> MTLTexture? {
+        let d = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: Self.pictureFormat,
+            width: max(1, width), height: max(1, height), mipmapped: false)
+        d.usage = [.shaderRead, .renderTarget]
+        d.storageMode = .private
+        return device.makeTexture(descriptor: d)
+    }
+
+    private func renderPicturePass(_ pipeline: MTLRenderPipelineState,
+                                   into target: MTLTexture,
+                                   from source: MTLTexture,
+                                   uniforms: UnsafeRawPointer?,
+                                   commandBuffer: MTLCommandBuffer) {
+        let pass = MTLRenderPassDescriptor()
+        pass.colorAttachments[0].texture = target
+        pass.colorAttachments[0].loadAction = .dontCare
+        pass.colorAttachments[0].storeAction = .store
+        guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: pass) else { return }
+        encoder.setRenderPipelineState(pipeline)
+        if let uniforms {
+            encoder.setFragmentBytes(uniforms, length: MemoryLayout<PictureBlurUniforms>.stride,
+                                     index: 0)
+        }
+        encoder.setFragmentTexture(source, index: 0)
+        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+        encoder.endEncoding()
+    }
+
     /// High-pass, blur, and sum the pyramid into a single bloom texture.
     private func encodeBloom(source: MTLTexture, commandBuffer: MTLCommandBuffer) -> MTLTexture? {
         guard bloomEnabled,
@@ -741,6 +947,7 @@ final class RainRenderer {
         uniforms.time = time
         uniforms.tick = Float(tick)
         paletteUniforms.time = time
+        currentSimTime = time * Float(config.animationSpeed)
 
         // Aspect handling, from the original's setSize.
         let aspect = Float(target.width) / Float(max(1, target.height))
@@ -759,8 +966,11 @@ final class RainRenderer {
         runComputePass(symbolPipeline, target: symbolState[front],
                        inputs: [symbolState[back], raindropState[front], glyphIndexTexture],
                        commandBuffer: commandBuffer)
+        var ripples = clickRippleUniforms()
         runComputePass(effectPipeline, target: effectState[front],
-                       inputs: [effectState[back]], commandBuffer: commandBuffer)
+                       inputs: [effectState[back]], commandBuffer: commandBuffer,
+                       extraUniforms: &ripples,
+                       extraLength: MemoryLayout<ClickRipplesUniforms>.stride)
 
         // --- glyphs ---
         let scale = max(0.05, config.resolution)
@@ -801,6 +1011,9 @@ final class RainRenderer {
             encoder.endEncoding()
         }
 
+        // --- the picture, blurred once and kept ---
+        preparePicture(commandBuffer: commandBuffer, aspect: aspect)
+
         // --- bloom ---
         let bloom = encodeBloom(source: output, commandBuffer: commandBuffer) ?? blackTexture
 
@@ -817,13 +1030,18 @@ final class RainRenderer {
 
             switch endEffect {
             case .palette where pictureTexture != nil:
-                // Same colouring as the palette pass, over a picture.
+                // Same colouring as the palette pass, over a picture. The
+                // picture arrives already blurred — see preparePicture.
+                let source = preparedPicture ?? pictureTexture!
                 encoder.setRenderPipelineState(backgroundPipeline)
                 var bg = BackgroundUniformsSwift(
-                    texelSize: SIMD2(1 / Float(max(1, pictureTexture!.width)),
-                                     1 / Float(max(1, pictureTexture!.height))),
+                    texelSize: SIMD2(1 / Float(max(1, source.width)),
+                                     1 / Float(max(1, source.height))),
                     dim: Float(config.backgroundDim),
                     blur: Float(config.backgroundBlur),
+                    // From the original's shape, not the blurred copy's: the
+                    // copy is a scaled-down version of the same picture, and
+                    // rounding its size to whole texels would drift the crop.
                     pictureScale: pictureCoverScale(pictureWidth: pictureTexture!.width,
                                                     pictureHeight: pictureTexture!.height,
                                                     screenAspect: aspect))
@@ -833,7 +1051,7 @@ final class RainRenderer {
                 encoder.setFragmentTexture(output, index: 0)
                 encoder.setFragmentTexture(bloom, index: 1)
                 encoder.setFragmentTexture(paletteTexture, index: 2)
-                encoder.setFragmentTexture(pictureTexture!, index: 3)
+                encoder.setFragmentTexture(source, index: 3)
 
             case .palette:
                 encoder.setRenderPipelineState(palettePipeline)
@@ -889,7 +1107,9 @@ final class RainRenderer {
     private func runComputePass(_ pipeline: MTLRenderPipelineState,
                                 target: MTLTexture,
                                 inputs: [MTLTexture],
-                                commandBuffer: MTLCommandBuffer) {
+                                commandBuffer: MTLCommandBuffer,
+                                extraUniforms: UnsafeRawPointer? = nil,
+                                extraLength: Int = 0) {
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = target
         pass.colorAttachments[0].loadAction = .dontCare
@@ -899,6 +1119,9 @@ final class RainRenderer {
         encoder.setRenderPipelineState(pipeline)
         var u = uniforms
         encoder.setFragmentBytes(&u, length: MemoryLayout<RainUniforms>.stride, index: 0)
+        if let extraUniforms {
+            encoder.setFragmentBytes(extraUniforms, length: extraLength, index: 1)
+        }
         for (i, texture) in inputs.enumerated() {
             encoder.setFragmentTexture(texture, index: i)
         }

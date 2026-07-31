@@ -155,6 +155,12 @@ enum ConfigParams {
             c.paletteSaturation = v
         }
 
+        // Clicking. Not in the original.
+        t["clickRipples"] = flag("clickRipples") { c, v in c.clickRipples = v }
+        t["clickRipplesAtPointer"] = flag("clickRipplesAtPointer") { c, v in
+            c.clickRipplesAtPointer = v
+        }
+
         // Glyphs from an installed font. Not in the original.
         t["fontFamily"] = text("customFontName") { c, v in c.customFontName = v }
         t["fontFile"] = text("customFontName") { c, v in c.customFontName = v }
@@ -231,6 +237,7 @@ enum ConfigParams {
         "background", "backgroundDim", "backgroundBlur",
         "paletteFromBackground", "paletteSaturation",
         "fontFamily", "fontFile", "glyphs",
+        "clickRipples", "clickRipplesAtPointer",
     ]
 
     static let webBaseURL = "https://rezmason.github.io/matrix/"

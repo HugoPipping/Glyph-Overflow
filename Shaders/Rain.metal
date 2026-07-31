@@ -331,13 +331,69 @@ static inline float getRipple(float simTime, float2 screenPos, constant RainUnif
     return 0.0;
 }
 
+/// Ripples set off by clicking.
+///
+/// Kept in their own buffer rather than added to RainUniforms, whose field
+/// order is matched byte for byte against the Swift side and is not worth
+/// disturbing for something this self-contained.
+struct ClickRipples {
+    /// x, y in screen space, and the time the click happened. A far-past time
+    /// means the slot is empty.
+    float3 clicks[5];
+    float type;         // -1 none, 0 box, 1 circle
+    float scale;
+    float speed;
+    float thickness;
+    float glyphHeightToWidth;
+    float _pad0;
+    float _pad1;
+    float _pad2;
+};
+
+/// One expanding ring per click, on the same footing as the automatic ripples.
+///
+/// The wave travels outward from where it was clicked, thins as it goes, and
+/// fades out — an automatic ripple repeats forever, so it has no need to end,
+/// but one of these has to stop being drawn or it would hang around as a
+/// stationary line at the edge of the screen.
+static inline float getClickRipples(float simTime, float2 screenPos,
+                                    constant ClickRipples &c) {
+    int type = int(c.type);
+    if (type < 0) { return 0.0; }
+
+    float total = 0.0;
+    for (int i = 0; i < 5; i++) {
+        float3 click = c.clicks[i];
+        float age = simTime - click.z;
+        if (age < 0.0 || age > 6.0) { continue; }
+
+        float2 offset = (screenPos - click.xy) * 2.0;
+        float distance = 0.0;
+        if (type == 0) {
+            float2 boxDistance = abs(offset) * float2(1.0, c.glyphHeightToWidth);
+            distance = max(boxDistance.x, boxDistance.y);
+        } else {
+            distance = length(offset);
+        }
+
+        float value = age * c.speed * c.scale - distance;
+        if (value > 0.0 && value < c.thickness) {
+            // Fading with age rather than with distance, so the ring stays
+            // even in brightness as it grows instead of thinning on one side.
+            total += 0.75 * saturate(1.0 - age / 6.0);
+        }
+    }
+    return total;
+}
+
 fragment float4 effectFragment(ComputeVaryings in [[stage_in]],
-                               constant RainUniforms &u [[buffer(0)]]) {
+                               constant RainUniforms &u [[buffer(0)]],
+                               constant ClickRipples &c [[buffer(1)]]) {
     GridCoords g = gridCoords(in.position, u);
     float simTime = u.time * u.animationSpeed;
 
     float multiplied = 1.0 + getThunder(simTime, g.screenPos, u);
-    float added = getRipple(simTime, g.screenPos, u);
+    float added = getRipple(simTime, g.screenPos, u) + getClickRipples(simTime, g.screenPos, c);
 
     return float4(multiplied, added, 0.0, 0.0);
 }
@@ -894,38 +950,88 @@ fragment float4 blitFragment(ScreenVaryings in [[stage_in]],
 // picture sits underneath, dimmed and blurred to taste, with the rain drawn
 // over it. Wallpaper with rain falling across it.
 
+// MARK: - Preparing the picture
+//
+// All of this runs **once**, when the picture is loaded, not per frame. The
+// picture never moves, so blurring it every frame was only ever paying the
+// same bill sixty times a second.
+//
+// ## Light, not ink
+//
+// sRGB values are not proportional to light: they are roughly the square root
+// of it, because human vision has more to say about dark tones than bright
+// ones. Averaging them as though they were light darkens the result — the
+// average of two square roots is less than the square root of the average —
+// which is why blurred edges muddy and colours drift towards grey.
+//
+// So every average here happens in **linear light**. The picture is loaded in
+// an sRGB pixel format, which makes the hardware convert on every read,
+// including the reads inside bilinear filtering. The result is kept in half
+// float, which has the range to hold linear values without banding in the
+// darks. Only at the very end, in the colour pass, is it encoded back.
+
+struct PictureBlurUniforms {
+    float2 step;    // one texel along the axis being blurred, in uv
+    float sigma;    // in texels
+    int radius;     // taps each side; 0 is a straight copy
+};
+
+/// Halves the picture, one bilinear tap per output texel.
+///
+/// A bilinear sample placed exactly between four texels returns their average,
+/// so this is a true 2×2 box filter for the price of one read. Repeated, it
+/// builds a clean pyramid — and stepping down before a wide blur is most of
+/// what stops the result looking chopped up, because it removes the detail
+/// that a sparse set of taps would otherwise alias.
+fragment float4 pictureHalveFragment(ScreenVaryings in [[stage_in]],
+                                     texture2d<float> source [[texture(0)]]) {
+    return float4(source.sample(linearSampler, in.uv).rgb, 1.0);
+}
+
+/// One axis of a separable Gaussian blur.
+///
+/// Separable because a 2-D Gaussian is the product of two 1-D ones: two passes
+/// of 2r+1 taps instead of one pass of (2r+1)², which is what makes a wide,
+/// genuinely smooth blur affordable at all.
+fragment float4 pictureBlurFragment(ScreenVaryings in [[stage_in]],
+                                    constant PictureBlurUniforms &u [[buffer(0)]],
+                                    texture2d<float> source [[texture(0)]]) {
+    if (u.radius <= 0 || u.sigma <= 0.0) {
+        return float4(source.sample(linearSampler, in.uv).rgb, 1.0);
+    }
+
+    float3 total = source.sample(linearSampler, in.uv).rgb;
+    float weightTotal = 1.0;
+    float twoSigmaSquared = 2.0 * u.sigma * u.sigma;
+
+    for (int i = 1; i <= u.radius; i++) {
+        float weight = exp(-float(i * i) / twoSigmaSquared);
+        float2 offset = u.step * float(i);
+        total += source.sample(linearSampler, in.uv + offset).rgb * weight;
+        total += source.sample(linearSampler, in.uv - offset).rgb * weight;
+        weightTotal += 2.0 * weight;
+    }
+    return float4(total / weightTotal, 1.0);
+}
+
+/// Linear light → sRGB, the exact inverse of what the hardware did on read.
+///
+/// The rain and its palette are in the original's own display space, and the
+/// drawable is not an sRGB format, so the picture has to be encoded before the
+/// two are put together.
+static inline float3 encodeSRGB(float3 linearColor) {
+    float3 c = clamp(linearColor, 0.0, 1.0);
+    float3 low = c * 12.92;
+    float3 high = 1.055 * pow(c, 1.0 / 2.4) - 0.055;
+    return select(high, low, c <= 0.0031308);
+}
+
 struct BackgroundUniforms {
     float2 texelSize;   // one pixel of the background, in uv
     float dim;
     float blur;
     float2 pictureScale;
 };
-
-/// A cheap separable-ish blur: 12 taps on two rings. Not a true gaussian, but
-/// a background is exactly where nobody can tell.
-static inline float3 blurredBackground(texture2d<float> tex, float2 uv,
-                                       float2 texelSize, float blur,
-                                       float2 pictureScale) {
-    float2 centre = coverUV(uv, pictureScale);
-    if (blur <= 0.001) {
-        return tex.sample(linearSampler, centre).rgb;
-    }
-    // Scaled by uv, not texels, so the blur looks the same on any display.
-    // The offsets go through the same crop as the centre tap, so the blur
-    // stays the same size on screen however much of the picture is cropped.
-    float radius = blur * 0.05;
-
-    float3 total = tex.sample(linearSampler, centre).rgb;
-    float weight = 1.0;
-    for (int i = 0; i < 8; i++) {
-        float2 outer = kDefocusTaps[i] * radius * pictureScale;
-        float2 inner = outer * 0.45;
-        total += tex.sample(linearSampler, centre + outer).rgb * 0.6;
-        total += tex.sample(linearSampler, centre + inner).rgb * 0.9;
-        weight += 1.5;
-    }
-    return total / weight;
-}
 
 fragment float4 backgroundPaletteFragment(ScreenVaryings in [[stage_in]],
                                           constant PaletteUniforms &u [[buffer(0)]],
@@ -934,8 +1040,14 @@ fragment float4 backgroundPaletteFragment(ScreenVaryings in [[stage_in]],
                                           texture2d<float> bloomTex [[texture(1)]],
                                           texture2d<float> paletteTex [[texture(2)]],
                                           texture2d<float> backgroundTex [[texture(3)]]) {
-    float3 picture = blurredBackground(backgroundTex, in.uv, b.texelSize, b.blur,
-                                       b.pictureScale);
+    // Already blurred, and in linear light — see "Preparing the picture".
+    float3 picture = encodeSRGB(
+        backgroundTex.sample(linearSampler, coverUV(in.uv, b.pictureScale)).rgb);
+
+    // Dimming stays a plain multiply on the encoded value, so the slider keeps
+    // behaving the way it looks: halfway along really is halfway to black by
+    // eye. Doing it in linear would be defensible as physics and would quietly
+    // brighten every picture anyone had already tuned.
     picture *= (1.0 - b.dim);
 
     float4 brightness = tex.sample(linearSampler, in.uv)
