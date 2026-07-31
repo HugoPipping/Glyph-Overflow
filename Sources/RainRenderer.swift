@@ -130,6 +130,27 @@ struct BackgroundUniformsSwift {
     var texelSize = SIMD2<Float>(0, 0)
     var dim: Float = 0.45
     var blur: Float = 0.25
+    var pictureScale = SIMD2<Float>(1, 1)
+}
+
+/// How much of a picture to sample so it fills the screen without being
+/// distorted — "Fill Screen", not "Stretch to Fill".
+///
+/// Under 1 on the axis that has to give: a picture wider than the screen keeps
+/// its full height and loses some width, and the other way round. Equal
+/// shapes give (1, 1) and nothing is cropped.
+func pictureCoverScale(pictureWidth: Int, pictureHeight: Int,
+                       screenAspect: Float) -> SIMD2<Float> {
+    // A picture with no size is not a shape to fit anything to; leaving it
+    // uncropped is the only answer that cannot make things worse.
+    guard pictureWidth > 0, pictureHeight > 0,
+          screenAspect > 0, screenAspect.isFinite else {
+        return SIMD2(1, 1)
+    }
+    let pictureAspect = Float(pictureWidth) / Float(pictureHeight)
+    return pictureAspect > screenAspect
+        ? SIMD2(screenAspect / pictureAspect, 1)   // wider than the screen: crop the sides
+        : SIMD2(1, pictureAspect / screenAspect)   // taller: crop top and bottom
 }
 
 /// Must match `struct PaletteUniforms` in Rain.metal.
@@ -802,7 +823,10 @@ final class RainRenderer {
                     texelSize: SIMD2(1 / Float(max(1, pictureTexture!.width)),
                                      1 / Float(max(1, pictureTexture!.height))),
                     dim: Float(config.backgroundDim),
-                    blur: Float(config.backgroundBlur))
+                    blur: Float(config.backgroundBlur),
+                    pictureScale: pictureCoverScale(pictureWidth: pictureTexture!.width,
+                                                    pictureHeight: pictureTexture!.height,
+                                                    screenAspect: aspect))
                 encoder.setFragmentBytes(&pu, length: paletteLength, index: 0)
                 encoder.setFragmentBytes(&bg, length: MemoryLayout<BackgroundUniformsSwift>.stride,
                                          index: 1)
@@ -827,6 +851,11 @@ final class RainRenderer {
 
             case .image:
                 encoder.setRenderPipelineState(imagePipeline)
+                var imageScale = pictureCoverScale(pictureWidth: backgroundTexture.width,
+                                                   pictureHeight: backgroundTexture.height,
+                                                   screenAspect: aspect)
+                encoder.setFragmentBytes(&imageScale, length: MemoryLayout<SIMD2<Float>>.stride,
+                                         index: 0)
                 encoder.setFragmentTexture(output, index: 0)
                 encoder.setFragmentTexture(bloom, index: 1)
                 encoder.setFragmentTexture(backgroundTexture, index: 2)

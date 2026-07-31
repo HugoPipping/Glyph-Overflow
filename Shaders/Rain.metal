@@ -430,6 +430,16 @@ static inline float defocusAmount(float depth, constant RainUniforms &u) {
     return clamp(beyondSharp / max(1.0 - u.focalRange, 0.001), 0.0, 1.0) * u.dofStrength;
 }
 
+/// Screen uv → picture uv, filling the screen without distorting the picture.
+///
+/// `pictureScale` is under 1 on whichever axis has to be cropped, so the
+/// sampled window is a centred sub-rectangle of the picture — the same thing
+/// "Fill Screen" does in Desktop settings. Stretching a photograph to the
+/// shape of the display instead is the one thing nobody wants.
+static inline float2 coverUV(float2 uv, float2 pictureScale) {
+    return (uv - 0.5) * pictureScale + 0.5;
+}
+
 static inline float median3(float3 i) {
     return max(min(i.r, i.g), min(max(i.r, i.g), i.b));
 }
@@ -806,10 +816,16 @@ fragment float4 stripeFragment(ScreenVaryings in [[stage_in]],
 /// Port of imagePass.frag.glsl. The original loads the image from a URL; this
 /// build is offline, so it comes from a local file instead.
 fragment float4 imageFragment(ScreenVaryings in [[stage_in]],
+                              constant float2 &pictureScale [[buffer(0)]],
                               texture2d<float> tex [[texture(0)]],
                               texture2d<float> bloomTex [[texture(1)]],
                               texture2d<float> backgroundTex [[texture(2)]]) {
-    float3 bgColor = backgroundTex.sample(linearSampler, in.uv).rgb;
+    // The original samples the picture with the screen's own uv, which
+    // stretches it to the shape of the display. Cropping to fill instead is a
+    // deliberate difference: the `mirror` pass in the original already does
+    // this, and a distorted photograph is never what was wanted.
+    float3 bgColor = backgroundTex.sample(linearSampler,
+                                          coverUV(in.uv, pictureScale)).rgb;
     float4 brightness = tex.sample(linearSampler, in.uv)
                       + bloomTex.sample(linearSampler, in.uv);
     // Blown out deliberately, to reveal more of the image.
@@ -882,25 +898,30 @@ struct BackgroundUniforms {
     float2 texelSize;   // one pixel of the background, in uv
     float dim;
     float blur;
+    float2 pictureScale;
 };
 
 /// A cheap separable-ish blur: 12 taps on two rings. Not a true gaussian, but
 /// a background is exactly where nobody can tell.
 static inline float3 blurredBackground(texture2d<float> tex, float2 uv,
-                                       float2 texelSize, float blur) {
+                                       float2 texelSize, float blur,
+                                       float2 pictureScale) {
+    float2 centre = coverUV(uv, pictureScale);
     if (blur <= 0.001) {
-        return tex.sample(linearSampler, uv).rgb;
+        return tex.sample(linearSampler, centre).rgb;
     }
     // Scaled by uv, not texels, so the blur looks the same on any display.
+    // The offsets go through the same crop as the centre tap, so the blur
+    // stays the same size on screen however much of the picture is cropped.
     float radius = blur * 0.05;
 
-    float3 total = tex.sample(linearSampler, uv).rgb;
+    float3 total = tex.sample(linearSampler, centre).rgb;
     float weight = 1.0;
     for (int i = 0; i < 8; i++) {
-        float2 outer = kDefocusTaps[i] * radius;
-        float2 inner = kDefocusTaps[i] * radius * 0.45;
-        total += tex.sample(linearSampler, uv + outer).rgb * 0.6;
-        total += tex.sample(linearSampler, uv + inner).rgb * 0.9;
+        float2 outer = kDefocusTaps[i] * radius * pictureScale;
+        float2 inner = outer * 0.45;
+        total += tex.sample(linearSampler, centre + outer).rgb * 0.6;
+        total += tex.sample(linearSampler, centre + inner).rgb * 0.9;
         weight += 1.5;
     }
     return total / weight;
@@ -913,7 +934,8 @@ fragment float4 backgroundPaletteFragment(ScreenVaryings in [[stage_in]],
                                           texture2d<float> bloomTex [[texture(1)]],
                                           texture2d<float> paletteTex [[texture(2)]],
                                           texture2d<float> backgroundTex [[texture(3)]]) {
-    float3 picture = blurredBackground(backgroundTex, in.uv, b.texelSize, b.blur);
+    float3 picture = blurredBackground(backgroundTex, in.uv, b.texelSize, b.blur,
+                                       b.pictureScale);
     picture *= (1.0 - b.dim);
 
     float4 brightness = tex.sample(linearSampler, in.uv)

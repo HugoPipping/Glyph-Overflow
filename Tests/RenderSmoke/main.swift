@@ -181,5 +181,140 @@ render("a font that is not installed", "font=custom&fontFamily=Nonesuch Font", s
 render("custom asked for with no font named", "font=custom", standard)
 
 print("")
+print("— a picture fills the screen without being stretched —")
+//
+// The arithmetic first, then the pixels. Checking the numbers alone would not
+// notice the scale never reaching the shader, and checking the pixels alone
+// would not say which way it was wrong.
+
+func checkScale(_ label: String, _ scale: SIMD2<Float>, _ expected: SIMD2<Float>) {
+    checks += 1
+    let close = abs(scale.x - expected.x) < 0.001 && abs(scale.y - expected.y) < 0.001
+    if close {
+        print("✓ \(label)")
+    } else {
+        failures += 1
+        print("✗ \(label) — got (\(scale.x), \(scale.y)), expected (\(expected.x), \(expected.y))")
+    }
+}
+
+// A picture wider than the screen keeps all of its height and loses width.
+checkScale("a wide picture is cropped at the sides",
+           pictureCoverScale(pictureWidth: 3200, pictureHeight: 1000, screenAspect: 1.6),
+           SIMD2(0.5, 1))
+checkScale("a tall picture is cropped top and bottom",
+           pictureCoverScale(pictureWidth: 1000, pictureHeight: 1250, screenAspect: 1.6),
+           SIMD2(1, 0.5))
+checkScale("a picture the shape of the screen is not cropped at all",
+           pictureCoverScale(pictureWidth: 1600, pictureHeight: 1000, screenAspect: 1.6),
+           SIMD2(1, 1))
+// Nothing sane produces these, but a zero would scale the whole picture into a
+// single texel rather than failing visibly.
+checkScale("a degenerate picture is left alone",
+           pictureCoverScale(pictureWidth: 0, pictureHeight: 0, screenAspect: 1.6),
+           SIMD2(1, 1))
+
+/// A blue disc on a red field, at a deliberately awkward shape.
+///
+/// Blue against red because the rain is green: adding green never flips which
+/// of the two is larger, and even a white cursor adds to both equally. So the
+/// disc stays findable however hard it is raining.
+func writeTestPicture(width: Int, height: Int, to url: URL) -> Bool {
+    guard let ctx = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+                              bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
+        return false
+    }
+    ctx.setFillColor(CGColor(red: 0.8, green: 0, blue: 0, alpha: 1))
+    ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
+    let radius = CGFloat(min(width, height)) * 0.25
+    ctx.setFillColor(CGColor(red: 0, green: 0, blue: 0.9, alpha: 1))
+    ctx.fillEllipse(in: CGRect(x: CGFloat(width) / 2 - radius, y: CGFloat(height) / 2 - radius,
+                               width: radius * 2, height: radius * 2))
+    guard let image = ctx.makeImage() else { return false }
+    let rep = NSBitmapImageRep(cgImage: image)
+    guard let data = rep.representation(using: .png, properties: [:]) else { return false }
+    return (try? data.write(to: url)) != nil
+}
+
+/// How wide and tall the disc comes out on screen, in pixels.
+///
+/// Measured from row and column counts rather than a bounding box, so a stray
+/// bright pixel from the rain cannot stretch the answer.
+func discSize(_ image: CGImage) -> (width: Int, height: Int)? {
+    let w = image.width, h = image.height
+    var px = [UInt8](repeating: 0, count: w * h * 4)
+    guard let ctx = CGContext(data: &px, width: w, height: h, bitsPerComponent: 8,
+                              bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(),
+                              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+                                | CGBitmapInfo.byteOrder32Big.rawValue) else { return nil }
+    ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+
+    var rowCounts = [Int](repeating: 0, count: h)
+    var columnCounts = [Int](repeating: 0, count: w)
+    for y in 0..<h {
+        for x in 0..<w {
+            let o = (y * w + x) * 4
+            if Int(px[o + 2]) > Int(px[o]) + 20 {
+                rowCounts[y] += 1
+                columnCounts[x] += 1
+            }
+        }
+    }
+    func span(_ counts: [Int]) -> Int {
+        guard let peak = counts.max(), peak > 0 else { return 0 }
+        return counts.filter { $0 > peak / 5 }.count
+    }
+    return (span(columnCounts), span(rowCounts))
+}
+
+func checkFill(_ label: String, pictureWidth: Int, pictureHeight: Int) {
+    checks += 1
+    let url = FileManager.default.temporaryDirectory
+        .appendingPathComponent("glyphoverflow-fill-\(pictureWidth)x\(pictureHeight).png")
+    defer { try? FileManager.default.removeItem(at: url) }
+
+    guard writeTestPicture(width: pictureWidth, height: pictureHeight, to: url) else {
+        failures += 1
+        print("✗ \(label): could not write the test picture")
+        return
+    }
+
+    let link = "background=file&url=\(url.path)&backgroundDim=0&backgroundBlur=0"
+    let config = ConfigParams.build(link: link).config
+    guard let renderer = RainRenderer(layer: nil, config: config),
+          let image = renderer.renderOffscreen(width: 480, height: 300, time: 4, warmupFrames: 120),
+          let disc = discSize(image) else {
+        failures += 1
+        print("✗ \(label): produced no image")
+        return
+    }
+
+    // A circle stays a circle only if both axes were scaled the same. Stretched
+    // to a 480×300 screen, a 3.2:1 picture would make it twice as wide as tall.
+    let ratio = Double(disc.width) / Double(max(1, disc.height))
+    if disc.height > 4, ratio > 0.9, ratio < 1.1 {
+        print(String(format: "✓ %-26@ disc %d×%d on screen", label as NSString,
+                     disc.width, disc.height))
+    } else {
+        failures += 1
+        print("✗ \(label): the disc came out \(disc.width)×\(disc.height) — "
+              + "the picture was distorted")
+    }
+}
+
+checkFill("a wide picture", pictureWidth: 1600, pictureHeight: 500)
+checkFill("a tall picture", pictureWidth: 500, pictureHeight: 1400)
+checkFill("a picture already the right shape", pictureWidth: 960, pictureHeight: 600)
+
+// The image effect crops its picture the same way, but is deliberately *not*
+// measured here. That effect shows the picture multiplied by the rain, so
+// wherever it has not rained the picture is black — what this measurement
+// would see is the shape of the rain, not the shape of the picture. It reads
+// a 1600×500 disc as 77×130 whether the picture is cropped or stretched, so
+// as a check it would be worse than nothing. The arithmetic above covers the
+// scale both paths use; the effect itself was confirmed by eye.
+
+print("")
 print("\(checks - failures)/\(checks) render checks passed")
 exit(failures == 0 ? 0 : 1)

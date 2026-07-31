@@ -195,6 +195,11 @@ Two adaptations for running offline as a screensaver:
 - **`url=` takes a local file path, not a web address.** The original fetches an
   image over the network; this build cannot. Without a path, a blank white
   source is used, which leaves the rain visible rather than showing black.
+- **Pictures fill the screen without being distorted.** Whichever axis has to
+  give is cropped, centred — "Fill Screen", not "Stretch to Fill". The
+  original's `image` pass samples with the screen's own coordinates and so
+  stretches the picture to the shape of the display; its `mirror` pass already
+  crops, and now everything does.
 - **`mirror` does not use the webcam.** A screensaver should not be asking for
   camera permission, so `mirror` is fed the same still image as `image`. The
   `camera=true` parameter parses but has no effect.

@@ -159,9 +159,10 @@ enum ParameterReference {
                   summary: "Where the picture comes from.",
                   values: "none · desktop (follows your current wallpaper) · file (uses url)",
                   defaultValue: "none",
-                  note: "A live screenshot is not offered: it would need Screen Recording "
-                      + "permission, which a screensaver has no business asking for. "
-                      + "Reading the wallpaper needs no permission at all."),
+                  note: "The picture is cropped to fill the screen, never stretched to "
+                      + "its shape. A live screenshot is not offered: it would need "
+                      + "Screen Recording permission, which a screensaver has no business "
+                      + "asking for. Reading the wallpaper needs no permission at all."),
 
             Entry(name: "backgroundDim",
                   summary: "How far the picture is darkened, so the rain still reads over it.",
@@ -241,7 +242,9 @@ enum ParameterReference {
                   values: "a file path on this Mac",
                   note: "The original takes a web address. This build is offline, so it "
                       + "wants a local file — and mirror uses that picture instead of a "
-                      + "webcam, which a screensaver should not be switching on."),
+                      + "webcam, which a screensaver should not be switching on. "
+                      + "Pictures are cropped to fill the screen rather than stretched "
+                      + "to its shape, wherever one is shown."),
             Entry(name: "camera",
                   summary: "Webcam input for the mirror effect.",
                   values: "true or false", defaultValue: "false",
