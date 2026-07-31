@@ -130,8 +130,13 @@ struct MatrixConfig {
 
     /// A click sets off a ripple through the rain.
     var clickRipples = false
-    /// Start it where the pointer is, rather than at the middle of the screen.
+    /// Start it where the pointer is. With this off, each click starts
+    /// somewhere new at random.
     var clickRipplesAtPointer = true
+    /// Multiplies how fast a click's ring expands. The version's own ripple
+    /// speed still sets the baseline, so 1 means "the same as this version's
+    /// automatic ripples".
+    var clickRippleSpeed: Double = 1
 
     // MARK: Glyphs from any font
     //

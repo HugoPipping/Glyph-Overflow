@@ -405,21 +405,63 @@ if let centre = rippleCentre("clickRipples=true", clickAt: SIMD2(0.25, 0.75)) {
     print("✗ clicking with ripples on changed nothing")
 }
 
+// With the pointer ignored, each click lands somewhere new — always the same
+// spot would stop being interesting on the second click. So this asks for
+// several and checks they are neither identical nor off in a corner.
 checks += 1
-if let centre = rippleCentre("clickRipples=true&clickRipplesAtPointer=false",
-                             clickAt: SIMD2(0.25, 0.75)) {
-    let close = abs(centre.x - 0.5) < 0.12 && abs(centre.y - 0.5) < 0.12
-    if close {
-        print(String(format: "✓ %-26@ centred on (%.2f, %.2f)",
-                     "or in the middle, when asked" as NSString, centre.x, centre.y))
+let scattered = (0..<4).compactMap { _ in
+    rippleCentre("clickRipples=true&clickRipplesAtPointer=false", clickAt: SIMD2(0.25, 0.75))
+}
+if scattered.count == 4 {
+    let onScreen = scattered.allSatisfy { $0.x > 0.02 && $0.x < 0.98
+                                          && $0.y > 0.02 && $0.y < 0.98 }
+    let moved = scattered.dropFirst().contains { abs($0.x - scattered[0].x) > 0.05
+                                                 || abs($0.y - scattered[0].y) > 0.05 }
+    if onScreen && moved {
+        let where4 = scattered.map { String(format: "(%.2f, %.2f)", $0.x, $0.y) }
+        print("✓ ignoring the pointer puts each ripple somewhere new: "
+              + where4.joined(separator: " "))
     } else {
         failures += 1
-        print(String(format: "✗ the middle-of-screen ripple came up at (%.2f, %.2f)",
-                     centre.x, centre.y))
+        print("✗ ripples that ignore the pointer "
+              + (moved ? "landed off screen" : "all came up in the same place"))
     }
 } else {
     failures += 1
-    print("✗ the middle-of-screen ripple changed nothing")
+    print("✗ some ripples that ignore the pointer changed nothing")
+}
+
+// A faster ring is further out at the same moment. This is the check that
+// would notice the speed setting never reaching the shader.
+checks += 1
+func ringRadius(_ speed: String) -> Double? {
+    let config = ConfigParams.build(
+        link: "clickRipples=true&clickRippleSpeed=\(speed)").config
+    guard let renderer = RainRenderer(layer: nil, config: config) else { return nil }
+    _ = renderer.renderOffscreen(width: 400, height: 400, time: 4, warmupFrames: 120)
+    renderer.addClickRipple(at: SIMD2(0.5, 0.5))
+    guard let quiet = RainRenderer(layer: nil, config: config) else { return nil }
+    _ = quiet.renderOffscreen(width: 400, height: 400, time: 4, warmupFrames: 120)
+    guard let before = quiet.renderOffscreen(width: 400, height: 400, time: 4.1),
+          let after = renderer.renderOffscreen(width: 400, height: 400, time: 4.1),
+          let centre = changeCentre(before, after) else { return nil }
+    // Centred on the middle, so the changed area's *extent* is the radius —
+    // the centroid alone says nothing, a ring being symmetric about its own
+    // centre. Area of a thin ring grows with its radius.
+    return Double(centre.pixels)
+}
+if let slow = ringRadius("0.5"), let fast = ringRadius("2") {
+    if fast > slow * 1.4 {
+        print("✓ a faster ripple has travelled further: "
+              + "\(Int(slow)) pixels changed at ×0.5, \(Int(fast)) at ×2")
+    } else {
+        failures += 1
+        print("✗ ripple speed made little difference — \(Int(slow)) pixels at ×0.5 "
+              + "against \(Int(fast)) at ×2")
+    }
+} else {
+    failures += 1
+    print("✗ could not measure ripple speed")
 }
 
 print("")

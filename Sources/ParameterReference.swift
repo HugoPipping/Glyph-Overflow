@@ -106,10 +106,17 @@ enum ParameterReference {
                       + "still leaves."),
 
             Entry(name: "clickRipplesAtPointer",
-                  summary: "Start a click's ripple where the pointer is, rather than at "
-                         + "the middle of the screen.",
+                  summary: "Start a click's ripple where the pointer is. With this off, "
+                         + "each click starts somewhere new at random.",
                   values: "true or false", defaultValue: "true",
                   note: "Not in the original."),
+
+            Entry(name: "clickRippleSpeed",
+                  summary: "How fast a click's ring expands, as a multiple of the "
+                         + "version's own ripple speed.",
+                  values: "0.05 to 10", defaultValue: "1",
+                  note: "Not in the original. A slow ring is given longer to live, so it "
+                      + "still reaches the edge of the screen before it fades."),
 
             Entry(name: "skipBlankGlyphs",
                   summary: "Two of the fonts contain a blank cell, which the rain would "

@@ -163,9 +163,9 @@ struct ClickRipplesUniforms {
     var speed: Float = 0.2
     var thickness: Float = 0.2
     var glyphHeightToWidth: Float = 1
+    var lifetime: Float = 6
     var pad0: Float = 0
     var pad1: Float = 0
-    var pad2: Float = 0
 }
 
 /// Must match `struct PaletteUniforms` in Rain.metal.
@@ -730,7 +730,12 @@ final class RainRenderer {
     /// switched off, so the caller does not have to know the setting.
     func addClickRipple(at position: SIMD2<Float>) {
         guard config.clickRipples else { return }
-        let centre = config.clickRipplesAtPointer ? position : SIMD2<Float>(0.5, 0.5)
+        // Not at the pointer means somewhere new each time. Always the middle
+        // would make every click identical, which stops being interesting on
+        // the second one. Kept off the very edge so the ring is worth seeing.
+        let centre = config.clickRipplesAtPointer
+            ? position
+            : SIMD2<Float>(.random(in: 0.15...0.85), .random(in: 0.15...0.85))
         clicks.append((centre, currentSimTime))
         // Five slots, matching the shader. The oldest ring is the faintest, so
         // dropping it is the least noticeable thing to do.
@@ -750,9 +755,15 @@ final class RainRenderer {
         default: u.type = 1
         }
         u.scale = Float(config.rippleScale)
-        u.speed = Float(config.rippleSpeed)
+        u.speed = Float(config.rippleSpeed * config.clickRippleSpeed)
         u.thickness = Float(config.rippleThickness)
         u.glyphHeightToWidth = Float(config.glyphHeightToWidth)
+
+        // Long enough for the ring to reach the far corner and fade, however
+        // slowly it is travelling. A fixed lifetime would cut a slow ripple
+        // off in the middle of the screen.
+        let rate = max(0.01, Double(u.scale) * Double(u.speed))
+        u.lifetime = Float(min(60, max(1, 1.5 * 2.9 / rate)))
 
         var slots = [SIMD3<Float>](repeating: SIMD3(0, 0, -1e9), count: 5)
         for (i, click) in clicks.suffix(5).enumerated() {

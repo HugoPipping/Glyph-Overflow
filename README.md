@@ -241,9 +241,12 @@ answer; a dim control is a matter of taste.
 ## Clicking
 
 Off by default. `clickRipples=true` makes a click send a ripple through the
-rain, and `clickRipplesAtPointer=false` starts it from the middle of the screen
-instead of the pointer. The ring takes its shape from the version's own ripples,
-or a circle if that version has none.
+rain. With `clickRipplesAtPointer=false` each click starts somewhere new at
+random instead — always the same spot stops being interesting on the second
+click. `clickRippleSpeed` multiplies how fast the ring travels; a slow ring is
+given proportionally longer to live, so it still reaches the edge of the screen
+before it fades. The ring takes its shape from the version's own ripples, or a
+circle if that version has none.
 
 The screensaver never sees a click — one dismisses it — so this is for the app
 and the full screen view. There, a **double click** goes full screen and back.

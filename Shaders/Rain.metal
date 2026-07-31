@@ -342,12 +342,12 @@ struct ClickRipples {
     float3 clicks[5];
     float type;         // -1 none, 0 box, 1 circle
     float scale;
-    float speed;
+    float speed;        // already multiplied by the click ripple's own speed
     float thickness;
     float glyphHeightToWidth;
+    float lifetime;     // seconds before a ring is dropped
     float _pad0;
     float _pad1;
-    float _pad2;
 };
 
 /// One expanding ring per click, on the same footing as the automatic ripples.
@@ -365,7 +365,7 @@ static inline float getClickRipples(float simTime, float2 screenPos,
     for (int i = 0; i < 5; i++) {
         float3 click = c.clicks[i];
         float age = simTime - click.z;
-        if (age < 0.0 || age > 6.0) { continue; }
+        if (age < 0.0 || age > c.lifetime) { continue; }
 
         float2 offset = (screenPos - click.xy) * 2.0;
         float distance = 0.0;
@@ -380,7 +380,7 @@ static inline float getClickRipples(float simTime, float2 screenPos,
         if (value > 0.0 && value < c.thickness) {
             // Fading with age rather than with distance, so the ring stays
             // even in brightness as it grows instead of thinning on one side.
-            total += 0.75 * saturate(1.0 - age / 6.0);
+            total += 0.75 * saturate(1.0 - age / c.lifetime);
         }
     }
     return total;

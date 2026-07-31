@@ -71,8 +71,8 @@ let valueFields = fields.filter { $0.identifier?.rawValue.hasPrefix("value-") ==
 
 check("seven popups", popups.count == 7,
       "found \(popups.count)")
-check("fifteen sliders", sliders.count == 15, "found \(sliders.count)")
-check("fifteen editable value fields, one per slider", valueFields.count == 15,
+check("sixteen sliders", sliders.count == 16, "found \(sliders.count)")
+check("sixteen editable value fields, one per slider", valueFields.count == 16,
       "found \(valueFields.count)")
 // The link box, the extra-parameters box, and the characters of a custom
 // glyph set.

@@ -25,7 +25,9 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
 
     // Geometry
     private static let windowWidth: CGFloat = 820
-    private static let windowHeight: CGFloat = 844
+    // Grew by one slider row when the ripple speed control arrived; the
+    // layout test catches the overlap if this stops being enough.
+    private static let windowHeight: CGFloat = 876
     private static let leftMargin: CGFloat = 20
     private static let labelWidth: CGFloat = 150
     private static let controlX: CGFloat = 180
@@ -110,6 +112,9 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
         SliderSpec(key: "focalRange", title: "Focus depth (3D)", min: 0.01, max: 1, decimals: 2,
                    read: { $0.focalRange }),
 
+        SliderSpec(key: "clickRippleSpeed", title: "Ripple speed", min: 0.1, max: 5, decimals: 2,
+                   read: { $0.clickRippleSpeed }),
+
         SliderSpec(key: "backgroundDim", title: "Dim", min: 0, max: 1, decimals: 2,
                    read: { $0.backgroundDim }, column: .right),
         SliderSpec(key: "backgroundBlur", title: "Blur", min: 0, max: 1, decimals: 2,
@@ -158,7 +163,7 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
     private static var handledKeys: Set<String> {
         Set(["version", "font", "effect", "volumetric", "skipIntro", "skipBlankGlyphs",
              "glyphRotation", "fontFamily", "fontFile", "glyphs",
-             "clickRipples", "clickRipplesAtPointer",
+             "clickRipples", "clickRipplesAtPointer", "clickRippleSpeed",
              "background", "paletteFromBackground", "url",
              "cursorRGB", "cursorColor", "cursorHSL",
              "glintRGB", "glintColor", "glintHSL",
@@ -304,8 +309,8 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
         clickAtPointerCheck = NSButton(checkboxWithTitle: "at the pointer",
                                        target: self, action: #selector(controlChanged(_:)))
         clickAtPointerCheck.identifier = .init("clickAtPointerCheck")
-        clickAtPointerCheck.toolTip = "Start the ripple where the pointer is, rather than at "
-            + "the middle of the screen."
+        clickAtPointerCheck.toolTip = "Start the ripple where the pointer is. With this off, "
+            + "each click starts somewhere new at random."
         clickAtPointerCheck.frame = NSRect(x: cx + 145, y: y, width: 130, height: 22)
         content.addSubview(clickAtPointerCheck)
         y -= 28
