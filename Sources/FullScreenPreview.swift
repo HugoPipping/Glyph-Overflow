@@ -43,6 +43,10 @@ final class FullScreenPreview: NSObject, NSWindowDelegate {
                                   backing: .buffered,
                                   defer: false,
                                   screen: screen)
+            // These are held in `windows` and dropped in dismiss(); without
+            // this, closing one would release it a second time. See the note
+            // in EditableSheetWindow.
+            window.isReleasedWhenClosed = false
             // Above normal windows but below the real screensaver, so this
             // never competes with the thing it is previewing.
             window.level = .init(Int(CGWindowLevelForKey(.maximumWindow)) - 1)

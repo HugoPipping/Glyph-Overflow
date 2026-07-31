@@ -12,6 +12,20 @@ import AppKit
 /// the responder chain, which lands them on whichever field editor is active.
 final class EditableSheetWindow: NSWindow {
 
+    override init(contentRect: NSRect, styleMask style: NSWindow.StyleMask,
+                  backing backingStoreType: NSWindow.BackingStoreType, defer flag: Bool) {
+        super.init(contentRect: contentRect, styleMask: style,
+                   backing: backingStoreType, defer: flag)
+
+        // A window built in code — rather than loaded from a nib — releases
+        // itself when it closes. Swift already holds a strong reference to it,
+        // so that default is one release too many: closing the window frees it
+        // while AppKit is still animating it away, and the process segfaults a
+        // moment later inside the animation's teardown, nowhere near the code
+        // that caused it. Closing the Link Fu window crashed exactly this way.
+        isReleasedWhenClosed = false
+    }
+
     override var canBecomeKey: Bool { true }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {

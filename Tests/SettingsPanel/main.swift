@@ -412,6 +412,37 @@ check("with default settings the link is just the base address",
 
 Settings.shared.queryString = settingsBeforeLinkChecks
 
+// MARK: - Window lifetime
+//
+// A window built in code releases itself when it closes. Swift holds a strong
+// reference of its own, so that default is one release too many: the window is
+// freed while AppKit is still animating it away, and the process segfaults a
+// moment later inside the animation's teardown — a stack with none of our code
+// in it. Closing the Link Fu window crashed the app exactly this way.
+//
+// The two flag checks are what actually catch it: reintroducing the bug fails
+// them. The open/close cycle below does *not* crash in here — this process runs
+// as an accessory and never animates a window away — so it is a smoke exercise
+// of the close path and the bookkeeping around it, not the crash test. The
+// crash itself was reproduced separately, in a regular app.
+
+check("the settings window is not released when it closes",
+      !sheet.window.isReleasedWhenClosed)
+
+let reference = LinkFuWindow.show()
+check("the Link Fu window is not released when it closes",
+      !reference.window.isReleasedWhenClosed)
+RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+reference.window.performClose(nil)
+RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+
+// Closing has to clear the shared reference, or the window can never come back.
+let reopened = LinkFuWindow.show()
+RunLoop.current.run(until: Date().addingTimeInterval(0.4))
+check("closing the Link Fu window lets a fresh one open", reopened !== reference)
+reopened.window.performClose(nil)
+RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+
 // MARK: - Persistence and reset
 
 let saved = Settings.shared.queryString

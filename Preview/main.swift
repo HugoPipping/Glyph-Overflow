@@ -161,6 +161,8 @@ final class PreviewDelegate: NSObject, NSApplicationDelegate {
             defer: false
         )
         window.title = "Glyph Overflow — Preview"
+        // This delegate keeps its own reference; see EditableSheetWindow.
+        window.isReleasedWhenClosed = false
         window.contentView = saverView
         window.center()
         window.makeKeyAndOrderFront(nil)
