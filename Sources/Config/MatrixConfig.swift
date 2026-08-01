@@ -170,6 +170,12 @@ struct MatrixConfig {
     var wordPlacement = "random"
     /// "horizontal" · "vertical" — down a column, as the film's code falls.
     var wordOrientation = "horizontal"
+    /// How a word arrives and leaves, in letters style.
+    ///
+    /// "cursor" writes it a character at a time behind a falling cursor and
+    /// erases it the same way, which is how the film does it. "fade" brings
+    /// the whole thing up at once, which is easier to read.
+    var wordReveal = "cursor"
     /// Seconds between words.
     var wordEvery: Double = 12
     /// How long each stays.

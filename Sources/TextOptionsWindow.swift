@@ -28,6 +28,7 @@ final class TextOptionsWindow: NSObject, NSWindowDelegate {
     private var wordOrientationPopup: NSPopUpButton!
     private var wordPlacementPopup: NSPopUpButton!
     private var wordSizeSlider: NSSlider!
+    private var wordRevealPopup: NSPopUpButton!
     private var wordEveryField: NSTextField!
     private var wordHoldField: NSTextField!
 
@@ -41,6 +42,7 @@ final class TextOptionsWindow: NSObject, NSWindowDelegate {
     private static let positions = ["centre", "top", "bottom", "random"]
     private static let placements = ["random", "centre"]
     private static let orientations = ["horizontal", "vertical"]
+    private static let reveals = ["cursor", "fade"]
     private static let colours = ["palette", "cursor"]
 
     /// Below this many columns there are not enough cells to make a letter out
@@ -63,7 +65,10 @@ final class TextOptionsWindow: NSObject, NSWindowDelegate {
 
     override init() {
         window = EditableSheetWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 560, height: 690),
+            // Tall enough for every row with room to spare underneath — the
+            // panel test measures that, because the first version ran forty
+            // points off the bottom edge.
+            contentRect: NSRect(x: 0, y: 0, width: 560, height: 800),
             styleMask: [.titled, .closable],
             backing: .buffered,
             defer: false)
@@ -82,10 +87,10 @@ final class TextOptionsWindow: NSObject, NSWindowDelegate {
     // MARK: - Layout
 
     private func build() {
-        let content = NSView(frame: NSRect(x: 0, y: 0, width: 560, height: 690))
+        let content = NSView(frame: NSRect(x: 0, y: 0, width: 560, height: 800))
         window.contentView = content
 
-        var y: CGFloat = 690 - 40
+        var y: CGFloat = 800 - 40
         let labelX: CGFloat = 20
         let labelWidth: CGFloat = 150
         let controlX: CGFloat = 180
@@ -203,6 +208,11 @@ final class TextOptionsWindow: NSObject, NSWindowDelegate {
                                      "wordOrientationPopup")
         wordPlacementPopup = popup("Placement", TextOptionsWindow.placements,
                                    "wordPlacementPopup")
+        wordRevealPopup = popup("Arrives by", TextOptionsWindow.reveals, "wordRevealPopup")
+        wordRevealPopup.toolTip = "cursor writes the word a character at a time behind a "
+            + "falling cursor and erases it the same way, which is how the film does it. "
+            + "fade brings the whole word up at once, which is easier to read. Letters "
+            + "style only."
         wordSizeSlider = slider("Size", "wordSizeSlider", min: 0.05, max: 0.8)
         wordEveryField = numberField("One every (s)", "wordEveryField")
         wordHoldField = numberField("Stay for (s)", "wordHoldField")
@@ -226,7 +236,7 @@ final class TextOptionsWindow: NSObject, NSWindowDelegate {
         warningLabel = NSTextField(labelWithString: "")
         warningLabel.font = .systemFont(ofSize: 11)
         warningLabel.textColor = NSColor.systemOrange
-        warningLabel.frame = NSRect(x: labelX, y: 18, width: 520, height: 32)
+        warningLabel.frame = NSRect(x: labelX, y: 20, width: 520, height: 32)
         warningLabel.maximumNumberOfLines = 2
         content.addSubview(warningLabel)
     }
@@ -258,7 +268,10 @@ final class TextOptionsWindow: NSObject, NSWindowDelegate {
         wordPlacementPopup.selectItem(withTitle:
             TextOptionsWindow.placements.contains(config.wordPlacement)
                 ? config.wordPlacement : "random")
-        wordSizeSlider.doubleValue = config.wordSize
+        wordRevealPopup.selectItem(withTitle:
+        TextOptionsWindow.reveals.contains(config.wordReveal) ? config.wordReveal : "cursor")
+    wordRevealPopup.isEnabled = config.wordStyle == "letters"
+    wordSizeSlider.doubleValue = config.wordSize
         wordEveryField.stringValue = format(config.wordEvery)
         wordHoldField.stringValue = format(config.wordHold)
 
@@ -316,6 +329,8 @@ final class TextOptionsWindow: NSObject, NSWindowDelegate {
             settings.set("wordStyle", value(wordStylePopup, default: "letters"))
         case wordOrientationPopup:
             settings.set("wordOrientation", value(wordOrientationPopup, default: "horizontal"))
+        case wordRevealPopup:
+            settings.set("wordReveal", value(wordRevealPopup, default: "cursor"))
         case wordPlacementPopup:
             settings.set("wordPlacement", value(wordPlacementPopup, default: "random"))
         case wordSizeSlider:

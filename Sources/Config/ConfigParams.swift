@@ -180,6 +180,7 @@ enum ConfigParams {
         t["wordSize"] = number("wordSize", lo: 0.05, hi: 1) { c, v in c.wordSize = v }
         t["wordPlacement"] = text("wordPlacement") { c, v in c.wordPlacement = v }
         t["wordOrientation"] = text("wordOrientation") { c, v in c.wordOrientation = v }
+        t["wordReveal"] = text("wordReveal") { c, v in c.wordReveal = v }
         t["wordEvery"] = number("wordEvery", lo: 0, hi: 3600) { c, v in c.wordEvery = v }
         t["wordHold"] = number("wordHold", lo: 0.5, hi: 3600) { c, v in c.wordHold = v }
 
@@ -269,7 +270,7 @@ enum ConfigParams {
         "clickRipples", "clickRipplesAtPointer", "clickRippleSpeed",
         "clock", "clockStyle", "clock24", "clockSeconds", "clockDate", "clockSize",
         "clockPosition", "clockEvery", "clockHold",
-        "words", "wordStyle", "wordSize", "wordPlacement", "wordOrientation",
+        "words", "wordStyle", "wordSize", "wordPlacement", "wordOrientation", "wordReveal",
         "wordEvery", "wordHold",
         "textLegibility", "textFade", "textFont", "textColor",
     ]

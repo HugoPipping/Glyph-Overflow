@@ -28,9 +28,17 @@ enum GridText {
         /// How much of this cell is inside a letterform, 0…1. Drives
         /// brightness; in letters mode it is the fade of the character.
         var emphasis: Float = 0
-        /// Index into the message atlas, or -1 for "draw the rain's own
-        /// glyph". Only set in letters mode.
+        /// Index into the message atlas, `blank` for "draw nothing at all", or
+        /// -1 for "draw the rain's own glyph". Only set in letters mode.
         var letter: Int = -1
+        /// The leading edge of a word being written or erased. Drawn in the
+        /// cursor's colour, whatever the text is otherwise set to.
+        var isCursor = false
+
+        /// A cell inside a word but showing no character — the spaces between
+        /// its words. Held blank rather than left to the rain, so a phrase
+        /// does not have code falling through the middle of it.
+        static let blank = 254
     }
 
     struct Grid {
@@ -229,9 +237,27 @@ enum GridText {
                         vertical: Bool,
                         fade: Double,
                         indexOfCharacter: (Character) -> Int?) {
+        letters(text, in: &grid, placement: placement, vertical: vertical,
+                fades: [Double](repeating: fade,
+                                count: text.trimmingCharacters(in: .whitespacesAndNewlines).count),
+                cursorAt: nil, indexOfCharacter: indexOfCharacter)
+    }
+
+    /// The same, with a fade per character and an optional cursor.
+    ///
+    /// This is what makes a word write itself: give the characters ahead of
+    /// the cursor a fade of zero and the ones behind it their full value, move
+    /// the cursor along, and the word appears a letter at a time.
+    static func letters(_ text: String,
+                        in grid: inout Grid,
+                        placement: Placement,
+                        vertical: Bool,
+                        fades: [Double],
+                        cursorAt: Int?,
+                        indexOfCharacter: (Character) -> Int?) {
 
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, fade > 0 else { return }
+        guard !trimmed.isEmpty else { return }
 
         let characters = Array(trimmed)
         let count = characters.count
@@ -239,14 +265,24 @@ enum GridText {
         let startRow = placement.centreRow - (vertical ? Double(count - 1) / 2 : 0)
 
         for (offset, character) in characters.enumerated() {
+            let fade = offset < fades.count ? fades[offset] : 0
+            let isCursor = cursorAt == offset
+            guard fade > 0 || isCursor else { continue }
+
             let column = Int((startColumn + (vertical ? 0 : Double(offset))).rounded())
             let row = Int((startRow + (vertical ? Double(offset) : 0)).rounded())
             guard column >= 0, column < grid.columns, row >= 0, row < grid.rows else { continue }
-            // A space carries no glyph but still belongs to the word, so it
-            // reserves its cell and shows nothing.
-            guard !character.isWhitespace else { continue }
-            guard let index = indexOfCharacter(character) else { continue }
-            grid[column, row] = Cell(emphasis: Float(min(1, fade)), letter: index)
+
+            // A space belongs to the word and holds its cell blank. Leaving it
+            // to the rain instead — which is what this used to do — puts code
+            // falling through the gaps between words.
+            if character.isWhitespace {
+                grid[column, row] = Cell(emphasis: Float(min(1, fade)), letter: Cell.blank)
+                continue
+            }
+            guard let index = indexOfCharacter(character), index < Cell.blank else { continue }
+            grid[column, row] = Cell(emphasis: isCursor ? 1 : Float(min(1, fade)),
+                                     letter: index, isCursor: isCursor)
         }
     }
 

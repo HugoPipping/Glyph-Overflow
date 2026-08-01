@@ -264,6 +264,18 @@ Latin glyphs, so it draws from a second atlas built the same way as a custom
 glyph set. The rain keeps the film's glyphs while the message is in a typeface
 anyone can read.
 
+### How a word arrives
+
+In letters style, `wordReveal=cursor` — the default — writes a word one
+character at a time behind a falling cursor and erases it the same way, with
+the leading character in the cursor's colour. That is how the film does it, and
+it means the timings become guidelines: a long phrase is given longer to write
+itself rather than being typed at a sprint. `wordReveal=fade` brings the whole
+word up at once, which is easier to read.
+
+Spaces inside a phrase hold their cells blank rather than leaving them to the
+rain, so code does not fall through the gaps between words.
+
 ### Legibility
 
 One slider, and the most interesting control here. It moves between two

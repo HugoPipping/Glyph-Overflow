@@ -478,6 +478,53 @@ if let fontPopup = control("fontPopup", as: NSPopUpButton.self),
 Settings.shared.queryString = settingsBeforeGlyphChecks
 sheet.reloadFromSettings()
 
+// MARK: - The Words & Clock window
+//
+// Laid out by hand like the panel, so it gets the same checks: nothing
+// overlapping, nothing off the edge, and — the one that was wrong — enough
+// room left under the last control that the window does not look cut off.
+
+let textOptions = TextOptionsWindow()
+if let optionsContent = textOptions.window.contentView {
+    let optionControls = allControls(optionsContent)
+    check("the words and clock window has its controls",
+          optionControls.count > 15, "found \(optionControls.count)")
+
+    func optionRect(_ view: NSView) -> NSRect { view.convert(view.bounds, to: optionsContent) }
+
+    let optionBoxes = allControls(optionsContent).filter {
+        !($0 is NSTextField) || ($0 as? NSTextField)?.isEditable == true
+    }
+    var optionOverlaps: [String] = []
+    for i in 0..<optionBoxes.count {
+        for j in (i + 1)..<optionBoxes.count where optionRect(optionBoxes[i])
+            .intersects(optionRect(optionBoxes[j])) {
+            optionOverlaps.append("\(type(of: optionBoxes[i]))"
+                                  + "\(NSStringFromRect(optionRect(optionBoxes[i])))")
+        }
+    }
+    check("nothing in it overlaps", optionOverlaps.isEmpty,
+          optionOverlaps.prefix(2).joined(separator: "; "))
+
+    let strayed = optionControls.filter { !optionsContent.bounds.contains(optionRect($0)) }
+    check("everything in it fits inside the window", strayed.isEmpty,
+          strayed.prefix(3).map { "\(type(of: $0))\(NSStringFromRect(optionRect($0)))" }
+            .joined(separator: "; "))
+
+    // The bug: the last control sat hard against the bottom edge.
+    let lowest = optionControls.map { optionRect($0).minY }.min() ?? 0
+    check("it leaves room below the last control", lowest >= 16,
+          "the lowest control starts \(Int(lowest)) points from the bottom")
+
+    // And nothing crammed against the top either.
+    let highest = optionControls.map { optionRect($0).maxY }.max() ?? 0
+    check("and room above the first",
+          highest <= optionsContent.bounds.height - 8,
+          "the highest control reaches \(Int(highest)) of "
+          + "\(Int(optionsContent.bounds.height))")
+}
+textOptions.window.close()
+
 // MARK: - Window lifetime
 //
 // A window built in code releases itself when it closes. Swift holds a strong

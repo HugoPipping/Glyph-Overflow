@@ -23,8 +23,15 @@ enum BackgroundImage {
             case "desktop": self = .desktop
             case "file", "image":
                 if let path, !path.isEmpty { self = .file(path) } else { self = .none }
+            case "none", "off", "":
+                // Explicitly nothing. This has to come before the fallback
+                // below, or turning the background off would keep showing
+                // whichever picture `url` still pointed at — which is exactly
+                // what it used to do.
+                self = .none
             default:
-                // A bare path in `url` also works, so pasted configs behave.
+                // A bare path in `url` and no `background` at all still works,
+                // so pasted configs behave.
                 if let path, !path.isEmpty { self = .file(path) } else { self = .none }
             }
         }

@@ -112,13 +112,24 @@ final class GridTextDirector {
             updateWord(words: words, columns: columns, rows: rows, time: time)
             if let active = activeWord {
                 let age = time - active.startedAt
-                let fade = fadeCurve(age: age, hold: config.wordHold, fade: config.textFade)
-                if fade > 0 {
-                    draw(active.text, style: config.wordStyle, size: config.wordSize,
-                         placement: active.placement,
-                         vertical: config.wordOrientation == "vertical",
-                         fade: fade, into: &grid, screenAspect: screenAspect,
-                         indexOfCharacter: indexOfCharacter)
+                let vertical = config.wordOrientation == "vertical"
+
+                if config.wordStyle == "letters", config.wordReveal == "cursor" {
+                    let written = cursorReveal(active.text, age: age)
+                    if written.cursor != nil || written.fades.contains(where: { $0 > 0 }) {
+                        GridText.letters(active.text, in: &grid, placement: active.placement,
+                                         vertical: vertical, fades: written.fades,
+                                         cursorAt: written.cursor,
+                                         indexOfCharacter: indexOfCharacter)
+                    }
+                } else {
+                    let fade = fadeCurve(age: age, hold: config.wordHold, fade: config.textFade)
+                    if fade > 0 {
+                        draw(active.text, style: config.wordStyle, size: config.wordSize,
+                             placement: active.placement, vertical: vertical,
+                             fade: fade, into: &grid, screenAspect: screenAspect,
+                             indexOfCharacter: indexOfCharacter)
+                    }
                 }
             }
         }
@@ -140,9 +151,21 @@ final class GridTextDirector {
             if fade > 0 { parts.append("c:\(clockText()):\(fade)") }
         }
         if let active = activeWord {
-            let fade = (fadeCurve(age: time - active.startedAt,
-                                  hold: config.wordHold, fade: config.textFade) * 32).rounded()
-            if fade > 0 { parts.append("w:\(active.text):\(active.startedAt):\(fade)") }
+            let age = time - active.startedAt
+            if config.wordStyle == "letters", config.wordReveal == "cursor" {
+                // The cursor's position is what changes here, so that is what
+                // the signature has to carry.
+                let written = cursorReveal(active.text, age: age)
+                let shown = written.fades.filter { $0 > 0 }.count
+                if shown > 0 || written.cursor != nil {
+                    parts.append("w:\(active.text):\(active.startedAt):"
+                                 + "\(shown):\(written.cursor ?? -1)")
+                }
+            } else {
+                let fade = (fadeCurve(age: age, hold: config.wordHold,
+                                      fade: config.textFade) * 32).rounded()
+                if fade > 0 { parts.append("w:\(active.text):\(active.startedAt):\(fade)") }
+            }
         } else if !GridTextDirector.wordList(config.words).isEmpty, time >= nextWordAt {
             // A word is due but has not started, because starting one happens
             // in grid(). Saying so here is what gets grid() called at all —
@@ -167,6 +190,64 @@ final class GridTextDirector {
         }
         characters += GridTextDirector.wordList(config.words).joined()
         return characters
+    }
+
+    // MARK: - Writing with a cursor
+
+    /// How long a cursor takes to travel the length of a word.
+    ///
+    /// Tied to the number of characters rather than to the fade setting, so a
+    /// long phrase does not have to be written at a sprint. The fade setting
+    /// still scales it, which is what makes it adjustable at all.
+    private func cursorDuration(_ text: String) -> Double {
+        let characters = Double(max(1, text.trimmingCharacters(in: .whitespaces).count))
+        return max(0.2, config.textFade) * max(1, characters / 6)
+    }
+
+    /// How long a cursor-written word is up altogether: written, held, erased.
+    func cursorTotal(_ text: String) -> Double {
+        cursorDuration(text) * 2 + config.wordHold
+    }
+
+    /// A fade per character, and where the cursor is.
+    ///
+    /// The cinematic version: a cursor falls down the column leaving letters
+    /// behind it, the phrase holds, then the cursor falls again and takes them
+    /// away. Timings become approximate once the length of the text is part of
+    /// them, which is the right trade — a phrase written at a readable pace
+    /// matters more than one written in exactly the time it was told to.
+    func cursorReveal(_ text: String, age: Double) -> (fades: [Double], cursor: Int?) {
+        let characters = Array(text.trimmingCharacters(in: .whitespacesAndNewlines))
+        let count = characters.count
+        guard count > 0 else { return ([], nil) }
+
+        let travel = cursorDuration(text)
+        var fades = [Double](repeating: 0, count: count)
+
+        if age < 0 { return (fades, nil) }
+
+        if age < travel {
+            // Writing. Everything the cursor has passed is up.
+            let reached = age / travel * Double(count)
+            let cursor = min(count - 1, Int(reached))
+            for i in 0..<count where Double(i) < reached { fades[i] = 1 }
+            return (fades, cursor)
+        }
+
+        if age < travel + config.wordHold {
+            return ([Double](repeating: 1, count: count), nil)
+        }
+
+        let erasing = age - travel - config.wordHold
+        if erasing < travel {
+            // Erasing, the same way: gone behind the cursor, still there ahead.
+            let reached = erasing / travel * Double(count)
+            let cursor = min(count - 1, Int(reached))
+            for i in 0..<count where Double(i) >= reached { fades[i] = 1 }
+            return (fades, cursor)
+        }
+
+        return (fades, nil)
     }
 
     // MARK: - Scheduling
@@ -217,8 +298,15 @@ final class GridTextDirector {
         }
     }
 
+    private func wordTotal(_ text: String) -> Double {
+        config.wordStyle == "letters" && config.wordReveal == "cursor"
+            ? cursorTotal(text)
+            : config.wordHold + config.textFade * 2
+    }
+
     private func updateWord(words: [String], columns: Int, rows: Int, time: Double) {
-        let total = config.wordHold + config.textFade * 2
+        let total = activeWord.map { wordTotal($0.text) }
+            ?? (config.wordHold + config.textFade * 2)
         let cycle = total + max(0, config.wordEvery)
 
         if let active = activeWord {
@@ -249,38 +337,48 @@ final class GridTextDirector {
             return GridText.Placement(centreColumn: Double(columns) / 2,
                                       centreRow: Double(rows) / 2)
         default:
-            // Keep the whole word on screen: in letters mode it is as wide as
-            // it is long in cells, in shape mode as wide as it is tall.
+            // Half the word's extent, as a share of the grid, so the centre
+            // can be placed anywhere that keeps all of it on screen.
             let vertical = config.wordOrientation == "vertical"
             let cells = Double(text.count)
-            let horizontalMargin = config.wordStyle == "letters"
-                ? (vertical ? 1 : cells / 2) / Double(columns)
-                : config.wordSize * cells * 0.4
-            let verticalMargin = config.wordStyle == "letters"
-                ? (vertical ? cells / 2 : 1) / Double(rows)
-                : config.wordSize / 2
+            let horizontalMargin: Double
+            let verticalMargin: Double
+            if config.wordStyle == "letters" {
+                horizontalMargin = (vertical ? 1 : cells / 2) / Double(columns)
+                verticalMargin = (vertical ? cells / 2 : 1) / Double(rows)
+            } else {
+                // Shape style is drawn to fit the width, so its own size is
+                // the only thing that can push it off the top or bottom.
+                horizontalMargin = 0.5
+                verticalMargin = config.wordSize / 2
+            }
             return randomPlacement(columns: columns, rows: rows,
-                                   marginX: min(0.45, horizontalMargin),
-                                   marginY: min(0.45, verticalMargin))
+                                   marginX: horizontalMargin, marginY: verticalMargin)
         }
     }
 
     private func randomPlacement(columns: Int, rows: Int,
                                  margin: Double) -> GridText.Placement {
-        randomPlacement(columns: columns, rows: rows,
-                        marginX: min(0.45, margin), marginY: min(0.45, margin))
+        randomPlacement(columns: columns, rows: rows, marginX: margin, marginY: margin)
     }
 
+    /// A centre far enough from the edges that the whole thing fits.
+    ///
+    /// The margins are half the text's extent, so the centre has to land
+    /// between them. An earlier version drew from the wrong range entirely and
+    /// pushed long phrases off the top of the screen, where the cells simply
+    /// did not exist — which looked like a word failing to appear.
     private func randomPlacement(columns: Int, rows: Int,
                                  marginX: Double, marginY: Double) -> GridText.Placement {
-        let x = Double.random(in: (0.5 + marginX)...(max(0.51 + marginX, 1 - marginX)))
-        let y = Double.random(in: (0.5 + marginY)...(max(0.51 + marginY, 1 - marginY)))
-        // Drawn in 0…1 above the midpoint, then reflected at random, so a
-        // margin never squeezes the choice into one corner.
-        let mirroredX = Bool.random() ? x : 1 - x
-        let mirroredY = Bool.random() ? y : 1 - y
-        return GridText.Placement(centreColumn: mirroredX * Double(columns),
-                                  centreRow: mirroredY * Double(rows))
+        func centre(_ margin: Double) -> Double {
+            let low = min(margin, 0.5)
+            let high = max(1 - margin, 0.5)
+            // Text taller or wider than the screen has nowhere to go but the
+            // middle, where at least it loses the same amount at both ends.
+            return low < high ? Double.random(in: low...high) : 0.5
+        }
+        return GridText.Placement(centreColumn: centre(marginX) * Double(columns),
+                                  centreRow: centre(marginY) * Double(rows))
     }
 
     // MARK: - Drawing

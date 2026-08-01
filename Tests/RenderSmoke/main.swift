@@ -182,6 +182,15 @@ render("custom asked for with no font named", "font=custom", standard)
 
 print("")
 print("— a picture fills the screen without being stretched —")
+
+/// A picture the rain cannot be confused with: the palette, cursor, glint and
+/// dither are all turned off, so the frame is the picture and nothing else.
+///
+/// Declared here because this file is top-level code, where a global is only
+/// initialised when execution reaches it — a check further up that used this
+/// read uninitialised memory and took the whole process down.
+let pictureOnly = "&palette=0,0,0,0,0,0,0,1&cursorColor=0,0,0&glintColor=0,0,0"
+    + "&ditherMagnitude=0&backgroundDim=0"
 //
 // The arithmetic first, then the pixels. Checking the numbers alone would not
 // notice the scale never reaching the shader, and checking the pixels alone
@@ -302,6 +311,31 @@ func checkFill(_ label: String, pictureWidth: Int, pictureHeight: Int) {
               + "the picture was distorted")
     }
 }
+
+// Turning the background off has to actually turn it off. It used not to:
+// "none" fell through to "use whatever url still points at", so the picture
+// stayed on screen after being switched off.
+checks += 1
+let leftoverURL = FileManager.default.temporaryDirectory
+    .appendingPathComponent("glyphoverflow-leftover.png")
+if writeTestPicture(width: 800, height: 600, to: leftoverURL),
+   let off = renderPicture("background=none&url=\(leftoverURL.path)" + pictureOnly),
+   let row = middleRow(off) {
+    // The test picture is a bright disc on red; with the background off the
+    // frame is the rain alone, which at this palette is nothing at all.
+    let brightest = row.max() ?? 0
+    if brightest < 12 {
+        print("✓ turning the background off leaves no picture behind")
+    } else {
+        failures += 1
+        print(String(format: "✗ the background was off but something was still drawn "
+                     + "(brightest %.0f of 255)", brightest))
+    }
+} else {
+    failures += 1
+    print("✗ background off: produced no image")
+}
+try? FileManager.default.removeItem(at: leftoverURL)
 
 checkFill("a wide picture", pictureWidth: 1600, pictureHeight: 500)
 checkFill("a tall picture", pictureWidth: 500, pictureHeight: 1400)
@@ -613,11 +647,6 @@ print("— the picture is blurred in linear light —")
 // Blur a black-and-white striped picture until it is flat grey and the two
 // answers are far apart and unmistakable: mid grey in *light* encodes to about
 // 188, while averaging the encoded values gives 128.
-
-/// A picture the rain cannot be confused with: the palette, cursor, glint and
-/// dither are all turned off, so the frame is the picture and nothing else.
-let pictureOnly = "&palette=0,0,0,0,0,0,0,1&cursorColor=0,0,0&glintColor=0,0,0"
-    + "&ditherMagnitude=0&backgroundDim=0"
 
 func writeStripes(width: Int, height: Int, to url: URL) -> Bool {
     guard let ctx = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,

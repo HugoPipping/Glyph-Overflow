@@ -253,6 +253,15 @@ enum ParameterReference {
             Entry(name: "wordOrientation",
                   summary: "Across, or downward as the film's code falls.",
                   values: "horizontal · vertical", defaultValue: "horizontal"),
+            Entry(name: "wordReveal",
+                  summary: "How a word arrives and leaves, in letters style. cursor writes "
+                         + "it a character at a time behind a falling cursor and erases it "
+                         + "the same way, which is how the film does it — the leading "
+                         + "character takes the cursor's colour. fade brings the whole word "
+                         + "up at once, which is easier to read.",
+                  values: "cursor · fade", defaultValue: "cursor",
+                  note: "With cursor, how long a word is up depends on how long it is: the "
+                      + "timings become guidelines."),
             Entry(name: "wordEvery", summary: "Seconds between words.",
                   values: "0 to 3600", defaultValue: "12"),
             Entry(name: "wordHold", summary: "How long each word stays.",

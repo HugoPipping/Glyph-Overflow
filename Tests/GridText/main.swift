@@ -156,14 +156,45 @@ check("a vertical word runs down one column",
 var spaced = GridText.Grid(columns: 40, rows: 40)
 GridText.letters("A B", in: &spaced, placement: .init(centreColumn: 20, centreRow: 20),
                  vertical: false, fade: 1, indexOfCharacter: index)
-check("a space keeps its place but draws nothing",
-      spaced.cells.filter { $0.letter >= 0 }.count == 2)
+// A space belongs to the word and holds its cell blank. Leaving it to the
+// rain — which is what this used to do — puts code falling through the gaps
+// between words.
+check("a space holds its cell blank rather than leaving it to the rain",
+      spaced.cells.filter { $0.letter == GridText.Cell.blank }.count == 1
+        && spaced.cells.filter { $0.letter >= 0 && $0.letter != GridText.Cell.blank }.count == 2,
+      "\(spaced.cells.filter { $0.letter >= 0 }.count) cells claimed")
 
 var unknown = GridText.Grid(columns: 40, rows: 40)
 GridText.letters("A€B", in: &unknown, placement: .init(centreColumn: 20, centreRow: 20),
                  vertical: false, fade: 1, indexOfCharacter: index)
 check("a character with no glyph is left out, not drawn wrong",
       unknown.cells.filter { $0.letter >= 0 }.count == 2)
+
+// A long phrase used to be placed with its centre so near the edge that half
+// of it fell outside the grid, where the cells do not exist — which looked
+// like a word failing to appear at all.
+let longPhrase = "FOLLOW THE WHITE RABBIT AND SEE HOW DEEP IT GOES"
+var config0 = MatrixConfig()
+config0.words = longPhrase
+config0.wordStyle = "letters"
+config0.wordOrientation = "vertical"
+config0.wordReveal = "fade"
+config0.wordPlacement = "random"
+config0.wordEvery = 0
+config0.wordHold = 30
+
+var everyPlacementFits = true
+for attempt in 0..<40 {
+    let d = GridTextDirector(config: config0, now: { Date() })
+    let g = d.grid(columns: 60, rows: 60, time: Double(attempt) * 0.1 + 1,
+                   screenAspect: 1.6, indexOfCharacter: index)
+    let shown = g.cells.filter { $0.letter >= 0 }.count
+    // One cell per character, spaces included, in a grid 60 tall: every one
+    // of them has to land somewhere that exists.
+    if shown != longPhrase.count { everyPlacementFits = false }
+}
+check("a long vertical phrase is never placed off the edge", everyPlacementFits,
+      "some placements lost characters off the grid")
 
 // MARK: - The clock
 
@@ -231,6 +262,10 @@ wordConfig.wordStyle = "letters"
 wordConfig.wordEvery = 30
 wordConfig.wordHold = 4
 wordConfig.textFade = 0.5
+// Fixed timings for the schedule checks. Cursor writing takes as long as the
+// word is long, which is right for the effect and useless for arithmetic —
+// it has its own section below.
+wordConfig.wordReveal = "fade"
 
 let wordDirector = GridTextDirector(config: wordConfig, now: { moment(12, 0) })
 check("both words are offered",
@@ -280,6 +315,52 @@ let atRest = lit(fadingDirector.grid(columns: 60, rows: 60, time: 15, screenAspe
 check("a periodic clock fades in, holds, and goes away",
       atStart < atFull && atRest == 0,
       "half-faded \(atStart), full \(atFull), gone \(atRest)")
+
+// MARK: - Writing with a cursor
+
+print("")
+print("— written by a falling cursor —")
+
+var cursorConfig = MatrixConfig()
+cursorConfig.words = "WAKE UP"
+cursorConfig.wordStyle = "letters"
+cursorConfig.wordOrientation = "vertical"
+cursorConfig.wordReveal = "cursor"
+cursorConfig.wordHold = 4
+cursorConfig.textFade = 0.5
+let cursorDirector = GridTextDirector(config: cursorConfig, now: { moment(12, 0) })
+
+let early = cursorDirector.cursorReveal("WAKE UP", age: 0.05)
+let midway = cursorDirector.cursorReveal("WAKE UP", age: 0.5)
+let written = cursorDirector.cursorReveal("WAKE UP", age: 1.5)
+
+check("it starts with almost nothing written",
+      early.fades.filter { $0 > 0 }.count < 3, "\(early.fades.filter { $0 > 0 }.count) up")
+check("more of it is written as the cursor falls",
+      midway.fades.filter { $0 > 0 }.count > early.fades.filter { $0 > 0 }.count)
+check("all of it is up once the cursor has passed",
+      written.fades.allSatisfy { $0 > 0 })
+check("the cursor leads the writing",
+      early.cursor != nil && midway.cursor != nil
+        && (midway.cursor ?? 0) > (early.cursor ?? 0),
+      "cursor at \(early.cursor ?? -1) then \(midway.cursor ?? -1)")
+check("and is gone once the word is whole", written.cursor == nil)
+
+// Erasing runs the same way: the cursor falls again, taking letters with it.
+let total = cursorDirector.cursorTotal("WAKE UP")
+let erasing = cursorDirector.cursorReveal("WAKE UP", age: total - 0.3)
+check("it is erased from the top down",
+      erasing.fades.first == 0 && erasing.fades.last ?? 0 > 0
+        && erasing.cursor != nil,
+      "fades \(erasing.fades)")
+check("and gone at the end",
+      cursorDirector.cursorReveal("WAKE UP", age: total + 0.1).fades.allSatisfy { $0 == 0 })
+
+// A longer phrase is given longer to write itself, or it would be typed at a
+// sprint and be unreadable.
+check("a longer phrase takes longer to write",
+      cursorDirector.cursorTotal("FOLLOW THE WHITE RABBIT")
+        > cursorDirector.cursorTotal("WAKE UP"))
 
 print("")
 print("\(checks - failures)/\(checks) checks passed")

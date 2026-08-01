@@ -812,6 +812,7 @@ final class RainRenderer {
             // has no way to hold -1.
             bytes[index * 4 + 1] = cell.letter >= 0 && cell.letter < 255
                 ? UInt8(cell.letter + 1) : 0
+            bytes[index * 4 + 2] = cell.isCursor ? 255 : 0
             bytes[index * 4 + 3] = 255
         }
         bytes.withUnsafeBytes { raw in
