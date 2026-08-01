@@ -138,6 +138,46 @@ struct MatrixConfig {
     /// automatic ripples".
     var clickRippleSpeed: Double = 1
 
+    // MARK: Faux 3D
+    //
+    // Not in the original. Extra sheets of 2D rain behind (and optionally in
+    // front of) the main one, each at its own scale, brightness and speed.
+    // Cheaper than the volumetric mode and a different look: flat planes at
+    // different distances rather than a corridor of glyphs coming at you.
+    //
+    // Every layer's size is a *multiple* of the main column count rather than
+    // an absolute number, so changing the main grid keeps the whole stack in
+    // proportion instead of quietly breaking it.
+
+    /// Sheets behind the main rain: 0, 1 or 2.
+    var layers: Int = 0
+    /// A sheet in front, usually large and out of focus.
+    var frontLayer = false
+
+    var layer1Scale: Double = 1.7
+    var layer1Brightness: Double = 0.55
+    var layer1FallSpeed: Double = 0.6
+    var layer1Drops: Double = 1.3
+    var layer1CycleSpeed: Double = 0.7
+    var layer1Blur: Double = 0
+
+    var layer2Scale: Double = 2.8
+    var layer2Brightness: Double = 0.32
+    var layer2FallSpeed: Double = 0.38
+    var layer2Drops: Double = 1.6
+    var layer2CycleSpeed: Double = 0.5
+    var layer2Blur: Double = 0.15
+
+    var frontScale: Double = 0.45
+    var frontBrightness: Double = 0.5
+    var frontFallSpeed: Double = 1.5
+    var frontDrops: Double = 2.2
+    var frontCycleSpeed: Double = 1.2
+    var frontBlur: Double = 0.6
+
+    /// True when anything beyond the main sheet is being drawn.
+    var hasExtraLayers: Bool { layers > 0 || frontLayer }
+
     // MARK: Text in the rain
     //
     // Not in the original. Words and a clock, written into the rain's own grid

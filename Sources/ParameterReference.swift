@@ -284,6 +284,44 @@ enum ParameterReference {
                   values: "palette · cursor", defaultValue: "palette"),
         ]),
 
+        Section(title: "Faux 3D", blurb:
+            "Flat sheets of rain behind and in front of the main one, each at its own "
+            + "scale, brightness and speed. Not in the original, and a different thing "
+            + "from volumetric: sheets at distances rather than a corridor of glyphs "
+            + "coming at you. Asking for sheets switches volumetric off. Every size is a "
+            + "multiple of the main column count, so the stack stays in proportion when "
+            + "you change it — over 1 means more columns and so smaller glyphs.", entries: [
+
+            Entry(name: "layers", summary: "How many sheets behind the main rain.",
+                  values: "0, 1 or 2", defaultValue: "0"),
+            Entry(name: "frontLayer",
+                  summary: "A sheet in front, usually large and out of focus.",
+                  values: "true or false", defaultValue: "false"),
+
+            Entry(name: "layer1Scale", aliases: ["layer2Scale", "frontScale"],
+                  summary: "That sheet's size, as a multiple of the main column count. "
+                         + "Over 1 is smaller glyphs, under 1 is bigger.",
+                  values: "0.2 to 5",
+                  defaultValue: "1.7 · 2.8 · 0.45"),
+            Entry(name: "layer1Brightness", aliases: ["layer2Brightness", "frontBrightness"],
+                  summary: "How bright that sheet is, against the main one.",
+                  values: "0.02 to 1.5", defaultValue: "0.55 · 0.32 · 0.5"),
+            Entry(name: "layer1FallSpeed", aliases: ["layer2FallSpeed", "frontFallSpeed"],
+                  summary: "How fast it falls, as a multiple of the main fall speed. "
+                         + "Slower reads as further away.",
+                  values: "0.05 to 3", defaultValue: "0.6 · 0.38 · 1.5"),
+            Entry(name: "layer1Drops", aliases: ["layer2Drops", "frontDrops"],
+                  summary: "Spacing between raindrops. Higher is sparser, which keeps a "
+                         + "distant sheet from reading as a second wall of noise.",
+                  values: "0.2 to 5", defaultValue: "1.3 · 1.6 · 2.2"),
+            Entry(name: "layer1CycleSpeed", aliases: ["layer2CycleSpeed", "frontCycleSpeed"],
+                  summary: "How often its glyphs change symbol.",
+                  values: "0.05 to 3", defaultValue: "0.7 · 0.5 · 1.2"),
+            Entry(name: "layer1Blur", aliases: ["layer2Blur", "frontBlur"],
+                  summary: "How far out of focus that whole sheet is.",
+                  values: "0 to 1", defaultValue: "0 · 0.15 · 0.6"),
+        ]),
+
         Section(title: "Light", blurb: "Glow, contrast and grain.", entries: [
             Entry(name: "bloomStrength", summary: "How strongly bright glyphs bleed into their surroundings.",
                   values: "0 to 1", defaultValue: "0.7"),

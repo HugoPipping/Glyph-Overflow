@@ -488,6 +488,48 @@ if let without = renderFrame(wordRain, width: 960, height: 600),
 render("no text asked for", plainRain, standard)
 
 print("")
+print("— faux 3D sheets —")
+//
+// Each sheet is a whole simulation of its own, so the checks are that they
+// reach the screen, that they are drawn at different scales, and that a sheet
+// nobody asked for costs nothing.
+
+render("one sheet behind", "layers=1&numColumns=50", standard)
+render("two sheets behind", "layers=2&numColumns=50", standard)
+render("a sheet in front", "frontLayer=true&numColumns=50", standard)
+render("all of them", "layers=2&frontLayer=true&numColumns=50", standard)
+
+// More sheets means more rain on screen. Not a strong claim, but it is the one
+// that fails if a layer's textures never get drawn.
+checks += 1
+if let bare = renderFrame("numColumns=50&skipIntro=true"),
+   let stacked = renderFrame("numColumns=50&skipIntro=true&layers=2&frontLayer=true"),
+   let bareLit = brightPixels(bare, x: 0.0...1.0, y: 0.0...1.0, above: 0.12),
+   let stackedLit = brightPixels(stacked, x: 0.0...1.0, y: 0.0...1.0, above: 0.12) {
+    if stackedLit > bareLit + 2000 {
+        print("✓ sheets add rain to the screen: \(stackedLit) lit pixels against \(bareLit)")
+    } else {
+        failures += 1
+        print("✗ the extra sheets barely changed the frame: "
+              + "\(stackedLit) lit pixels against \(bareLit)")
+    }
+} else {
+    failures += 1
+    print("✗ faux 3D: produced no image")
+}
+
+// Asking for sheets and volumetric at once has to settle on the sheets, not
+// try to do both.
+checks += 1
+let bothConfig = ConfigParams.build(link: "volumetric=true&layers=2&frontLayer=true").config
+if !bothConfig.volumetric && bothConfig.layers == 2 {
+    print("✓ sheets and volumetric do not both happen")
+} else {
+    failures += 1
+    print("✗ volumetric survived alongside the faux 3D sheets")
+}
+
+print("")
 print("— ripples from a click —")
 //
 // The ring has to appear where it was clicked, so the test looks at *where*

@@ -9,7 +9,7 @@ import simd
 /// **The field order here must match `struct RainUniforms` in Rain.metal
 /// exactly.** Scalars come first in an even count so the `SIMD2` block starts
 /// 8-byte aligned, then vectors, then the matrix, then flags as `UInt32`.
-/// Expected stride is 256 bytes; the renderer asserts it at startup, because
+/// Expected stride is 272 bytes; the renderer asserts it at startup, because
 /// a silent mismatch here shows up as inexplicably corrupted rendering.
 struct RainUniforms {
     var numColumns: Float = 0
@@ -51,6 +51,11 @@ struct RainUniforms {
     var focalDepth: Float = 0.65
     var focalRange: Float = 0.2
     var textLegibility: Float = 0.5
+
+    var layerBrightness: Float = 1
+    var layerBlur: Float = 0
+    var pad2: Float = 0
+    var pad3: Float = 0
 
     var slantVec = SIMD2<Float>(1, 0)
     var quadSize = SIMD2<Float>(1, 1)
@@ -208,11 +213,58 @@ final class RainRenderer {
     private let numQuadRows: Int
     private let numQuadColumns: Int
 
-    // Ping-ponged state, indexed by tick parity.
-    private var introState: [MTLTexture] = []
-    private var raindropState: [MTLTexture] = []
-    private var symbolState: [MTLTexture] = []
-    private var effectState: [MTLTexture] = []
+    /// One sheet of rain: its own grid, its own simulation, its own look.
+    ///
+    /// The main rain is the first of these and the only one text is written
+    /// into. The rest are the faux-3D layers — flat sheets at other scales,
+    /// drawn into the same buffer, which is what makes them cheap: additive
+    /// blending with no depth buffer means a layer is one more pass over the
+    /// same pixels, not a second scene.
+    private final class RainLayer {
+        let columns: Int
+        let rows: Int
+        /// How this sheet differs from the main one.
+        let brightness: Float
+        let fallSpeedScale: Float
+        let cycleSpeedScale: Float
+        let dropLengthScale: Float
+        let blur: Float
+        /// Only the main sheet carries the clock and any words: a message
+        /// repeated at three scales at once is noise, not a message.
+        let isMain: Bool
+
+        // Ping-ponged state, indexed by tick parity.
+        var intro: [MTLTexture] = []
+        var raindrop: [MTLTexture] = []
+        var symbol: [MTLTexture] = []
+        var effect: [MTLTexture] = []
+
+        init(columns: Int, rows: Int, brightness: Float = 1,
+             fallSpeedScale: Float = 1, cycleSpeedScale: Float = 1,
+             dropLengthScale: Float = 1, blur: Float = 0, isMain: Bool = false) {
+            self.columns = max(1, columns)
+            self.rows = max(1, rows)
+            self.brightness = brightness
+            self.fallSpeedScale = fallSpeedScale
+            self.cycleSpeedScale = cycleSpeedScale
+            self.dropLengthScale = dropLengthScale
+            self.blur = blur
+            self.isMain = isMain
+        }
+    }
+
+    /// Furthest first, so the main sheet and anything in front are drawn over
+    /// the top. Additive blending makes the order irrelevant to the result;
+    /// it is kept meaningful anyway because it is how the code reads.
+    private var layers: [RainLayer] = []
+    private var mainLayer: RainLayer { layers.first { $0.isMain } ?? layers[0] }
+
+    // The main sheet's state, kept as properties because everything else
+    // already refers to them by name.
+    private var introState: [MTLTexture] { mainLayer.intro }
+    private var raindropState: [MTLTexture] { mainLayer.raindrop }
+    private var symbolState: [MTLTexture] { mainLayer.symbol }
+    private var effectState: [MTLTexture] { mainLayer.effect }
 
     private var rainOutput: MTLTexture?
     private var outputWidth = 0
@@ -303,8 +355,8 @@ final class RainRenderer {
     init?(layer: CAMetalLayer?, config: MatrixConfig) {
         // Catch struct-layout drift before it becomes a rendering mystery.
         let stride = MemoryLayout<RainUniforms>.stride
-        guard stride == 256 else {
-            RainRenderer.fail("RainUniforms stride is \(stride), expected 256 — "
+        guard stride == 272 else {
+            RainRenderer.fail("RainUniforms stride is \(stride), expected 272 — "
                               + "Swift and Metal struct layouts have diverged")
             return nil
         }
@@ -578,7 +630,56 @@ final class RainRenderer {
         }
     }
 
+    /// Builds the stack of sheets: the faux-3D layers behind, the main rain,
+    /// and anything in front.
+    private func makeLayers() {
+        func scaled(_ scale: Double) -> (Int, Int) {
+            // Rows follow columns, because the grid is square in cells; the
+            // screen's shape is handled separately.
+            let columns = max(4, Int((Double(numColumns) * max(0.05, scale)).rounded()))
+            let rows = max(4, Int((Double(numRows) * max(0.05, scale)).rounded()))
+            return (columns, rows)
+        }
+
+        var built: [RainLayer] = []
+
+        // Furthest away first.
+        if config.layers >= 2 {
+            let (columns, rows) = scaled(config.layer2Scale)
+            built.append(RainLayer(columns: columns, rows: rows,
+                                   brightness: Float(config.layer2Brightness),
+                                   fallSpeedScale: Float(config.layer2FallSpeed),
+                                   cycleSpeedScale: Float(config.layer2CycleSpeed),
+                                   dropLengthScale: Float(config.layer2Drops),
+                                   blur: Float(config.layer2Blur)))
+        }
+        if config.layers >= 1 {
+            let (columns, rows) = scaled(config.layer1Scale)
+            built.append(RainLayer(columns: columns, rows: rows,
+                                   brightness: Float(config.layer1Brightness),
+                                   fallSpeedScale: Float(config.layer1FallSpeed),
+                                   cycleSpeedScale: Float(config.layer1CycleSpeed),
+                                   dropLengthScale: Float(config.layer1Drops),
+                                   blur: Float(config.layer1Blur)))
+        }
+
+        built.append(RainLayer(columns: numColumns, rows: numRows, isMain: true))
+
+        if config.frontLayer {
+            let (columns, rows) = scaled(config.frontScale)
+            built.append(RainLayer(columns: columns, rows: rows,
+                                   brightness: Float(config.frontBrightness),
+                                   fallSpeedScale: Float(config.frontFallSpeed),
+                                   cycleSpeedScale: Float(config.frontCycleSpeed),
+                                   dropLengthScale: Float(config.frontDrops),
+                                   blur: Float(config.frontBlur)))
+        }
+
+        layers = built
+    }
+
     private func makeStateTextures() -> Bool {
+        makeLayers()
         func pair(width: Int, height: Int) -> [MTLTexture]? {
             var out: [MTLTexture] = []
             for _ in 0..<2 {
@@ -591,14 +692,16 @@ final class RainRenderer {
             }
             return out
         }
-        guard let i = pair(width: numColumns, height: 1),
-              let r = pair(width: numColumns, height: numRows),
-              let s = pair(width: numColumns, height: numRows),
-              let e = pair(width: numColumns, height: numRows) else {
-            RainRenderer.fail("could not allocate state textures")
-            return false
+        for layer in layers {
+            guard let i = pair(width: layer.columns, height: 1),
+                  let r = pair(width: layer.columns, height: layer.rows),
+                  let s = pair(width: layer.columns, height: layer.rows),
+                  let e = pair(width: layer.columns, height: layer.rows) else {
+                RainRenderer.fail("could not allocate state textures")
+                return false
+            }
+            layer.intro = i; layer.raindrop = r; layer.symbol = s; layer.effect = e
         }
-        introState = i; raindropState = r; symbolState = s; effectState = e
 
         // Zero them before first use.
         //
@@ -614,7 +717,7 @@ final class RainRenderer {
         // Only visible with skipIntro=false, which is why it survived until
         // the intro sweep was actually looked at.
         guard let commandBuffer = queue.makeCommandBuffer() else { return false }
-        for texture in introState + raindropState + symbolState + effectState {
+        for texture in layers.flatMap({ $0.intro + $0.raindrop + $0.symbol + $0.effect }) {
             let pass = MTLRenderPassDescriptor()
             pass.colorAttachments[0].texture = texture
             pass.colorAttachments[0].loadAction = .clear
@@ -1059,6 +1162,32 @@ final class RainRenderer {
         return output
     }
 
+    /// The shared uniforms, adjusted to describe one sheet of rain.
+    ///
+    /// Everything a layer changes is a multiplier on something the main sheet
+    /// already has, so this is where a distant layer becomes small, dim, slow
+    /// and sparse all at once.
+    private func layerUniforms(_ layer: RainLayer) -> RainUniforms {
+        var u = uniformsForFrame
+        u.numColumns = Float(layer.columns)
+        u.numRows = Float(layer.rows)
+        u.fallSpeed = Float(config.fallSpeed) * layer.fallSpeedScale
+        u.cycleSpeed = Float(config.cycleSpeed) * layer.cycleSpeedScale
+        u.raindropLength = Float(config.raindropLength) * layer.dropLengthScale
+        u.layerBrightness = layer.brightness
+        u.layerBlur = layer.blur
+        if !layer.isMain {
+            // Faux 3D is flat sheets; the volumetric machinery belongs to the
+            // main one, and asking for layers switches it off anyway.
+            u.volumetric = 0
+            u.quadSize = SIMD2(1, 1)
+        }
+        return u
+    }
+
+    /// The uniforms as set up for this frame, before any layer adjusts them.
+    private var uniformsForFrame = RainUniforms()
+
     /// Renders one frame into `target`.
     private func encode(into target: MTLTexture,
                         commandBuffer: MTLCommandBuffer,
@@ -1072,26 +1201,34 @@ final class RainRenderer {
         let aspect = Float(target.width) / Float(max(1, target.height))
         uniforms.screenSize = aspect > 1 ? SIMD2(1, aspect) : SIMD2(1 / aspect, 1)
         configureCamera(aspect: aspect)
+        uniformsForFrame = uniforms
 
         let front = tick % 2
         let back = (tick + 1) % 2
 
-        // --- the four state passes ---
-        runComputePass(introPipeline, target: introState[front],
-                       inputs: [introState[back]], commandBuffer: commandBuffer)
-        runComputePass(raindropPipeline, target: raindropState[front],
-                       inputs: [raindropState[back], introState[front]],
-                       commandBuffer: commandBuffer)
+        // --- the four state passes, once per sheet of rain ---
         updateWrittenText(time: time, aspect: aspect)
-        runComputePass(symbolPipeline, target: symbolState[front],
-                       inputs: [symbolState[back], raindropState[front], glyphIndexTexture,
-                                writtenTextTexture ?? blackTexture],
-                       commandBuffer: commandBuffer)
         var ripples = clickRippleUniforms()
-        runComputePass(effectPipeline, target: effectState[front],
-                       inputs: [effectState[back]], commandBuffer: commandBuffer,
-                       extraUniforms: &ripples,
-                       extraLength: MemoryLayout<ClickRipplesUniforms>.stride)
+
+        for layer in layers {
+            uniforms = layerUniforms(layer)
+            runComputePass(introPipeline, target: layer.intro[front],
+                           inputs: [layer.intro[back]], commandBuffer: commandBuffer)
+            runComputePass(raindropPipeline, target: layer.raindrop[front],
+                           inputs: [layer.raindrop[back], layer.intro[front]],
+                           commandBuffer: commandBuffer)
+            // Only the main sheet is written into; the others get a blank
+            // grid, so a word does not appear three times at three sizes.
+            runComputePass(symbolPipeline, target: layer.symbol[front],
+                           inputs: [layer.symbol[back], layer.raindrop[front], glyphIndexTexture,
+                                    layer.isMain ? (writtenTextTexture ?? blackTexture)
+                                                 : blackTexture],
+                           commandBuffer: commandBuffer)
+            runComputePass(effectPipeline, target: layer.effect[front],
+                           inputs: [layer.effect[back]], commandBuffer: commandBuffer,
+                           extraUniforms: &ripples,
+                           extraLength: MemoryLayout<ClickRipplesUniforms>.stride)
+        }
 
         // --- glyphs ---
         let scale = max(0.05, config.resolution)
@@ -1107,31 +1244,43 @@ final class RainRenderer {
 
         if let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: rainPass) {
             encoder.setRenderPipelineState(rainPipeline)
-            var u = uniforms
-            var quadGrid = SIMD2<UInt32>(UInt32(numQuadColumns), UInt32(numQuadRows))
-            var cam = cameraUniforms
-            encoder.setVertexBytes(&u, length: MemoryLayout<RainUniforms>.stride, index: 0)
-            encoder.setVertexBytes(&quadGrid, length: MemoryLayout<SIMD2<UInt32>>.stride, index: 1)
-            encoder.setVertexBytes(&cam, length: MemoryLayout<CameraUniforms>.stride, index: 2)
-            encoder.setFragmentBytes(&u, length: MemoryLayout<RainUniforms>.stride, index: 0)
 
-            encoder.setVertexTexture(raindropState[front], index: 0)
-            encoder.setVertexTexture(symbolState[front], index: 1)
-            encoder.setVertexTexture(effectState[front], index: 2)
+            // Every sheet into the same buffer, furthest first. One encoder
+            // rather than one pass each: the blending is additive, so there
+            // is nothing to resolve between them.
+            for layer in layers {
+                var u = layerUniforms(layer)
+                var quadGrid = SIMD2<UInt32>(UInt32(layer.isMain ? numQuadColumns : 1),
+                                             UInt32(layer.isMain ? numQuadRows : 1))
+                var cam = cameraUniforms
+                encoder.setVertexBytes(&u, length: MemoryLayout<RainUniforms>.stride, index: 0)
+                encoder.setVertexBytes(&quadGrid, length: MemoryLayout<SIMD2<UInt32>>.stride,
+                                       index: 1)
+                encoder.setVertexBytes(&cam, length: MemoryLayout<CameraUniforms>.stride, index: 2)
+                encoder.setFragmentBytes(&u, length: MemoryLayout<RainUniforms>.stride, index: 0)
 
-            encoder.setFragmentTexture(raindropState[front], index: 0)
-            encoder.setFragmentTexture(symbolState[front], index: 1)
-            encoder.setFragmentTexture(effectState[front], index: 2)
-            encoder.setFragmentTexture(glyphMSDF, index: 3)
-            encoder.setFragmentTexture(glintMSDF, index: 4)
-            encoder.setFragmentTexture(baseTexture, index: 5)
-            encoder.setFragmentTexture(glintTexture, index: 6)
-            encoder.setFragmentTexture(messageMSDF, index: 7)
+                encoder.setVertexTexture(layer.raindrop[front], index: 0)
+                encoder.setVertexTexture(layer.symbol[front], index: 1)
+                encoder.setVertexTexture(layer.effect[front], index: 2)
 
-            encoder.drawPrimitives(type: .triangle, vertexStart: 0,
-                                   vertexCount: numQuadRows * numQuadColumns * 6)
+                encoder.setFragmentTexture(layer.raindrop[front], index: 0)
+                encoder.setFragmentTexture(layer.symbol[front], index: 1)
+                encoder.setFragmentTexture(layer.effect[front], index: 2)
+                encoder.setFragmentTexture(glyphMSDF, index: 3)
+                encoder.setFragmentTexture(glintMSDF, index: 4)
+                encoder.setFragmentTexture(baseTexture, index: 5)
+                encoder.setFragmentTexture(glintTexture, index: 6)
+                encoder.setFragmentTexture(messageMSDF, index: 7)
+
+                let quads = layer.isMain ? numQuadRows * numQuadColumns : 1
+                encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: quads * 6)
+            }
             encoder.endEncoding()
         }
+
+        // Leave the shared uniforms describing the main sheet, since
+        // everything after this point is about the finished image.
+        uniforms = layerUniforms(mainLayer)
 
         // --- the picture, blurred once and kept ---
         preparePicture(commandBuffer: commandBuffer, aspect: aspect)

@@ -510,11 +510,19 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
         // that belong together, and no room left here for them.
         let textOptions = NSButton(title: "Words & Clock…", target: self,
                                    action: #selector(showTextOptions(_:)))
-        textOptions.frame = NSRect(x: px + 150, y: y + 12, width: pw - 150, height: 26)
+        textOptions.frame = NSRect(x: px + 150, y: y + 24, width: pw - 150, height: 26)
         textOptions.bezelStyle = .rounded
         textOptions.identifier = .init("textOptionsButton")
         textOptions.toolTip = "What the rain says: a clock, and words woven into it"
         content.addSubview(textOptions)
+
+        let layersButton = NSButton(title: "Faux 3D…", target: self,
+                                    action: #selector(showLayers(_:)))
+        layersButton.frame = NSRect(x: px + 150, y: y - 6, width: pw - 150, height: 26)
+        layersButton.bezelStyle = .rounded
+        layersButton.identifier = .init("layersButton")
+        layersButton.toolTip = "Sheets of rain behind and in front of the main one"
+        content.addSubview(layersButton)
 
         y -= 44
 
@@ -601,6 +609,10 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
 
     @objc private func showTextOptions(_ sender: Any) {
         TextOptionsWindow.show()
+    }
+
+    @objc private func showLayers(_ sender: Any) {
+        LayersWindow.show()
     }
 
     @objc private func chooseBackgroundImage(_ sender: Any) {
@@ -801,6 +813,12 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
             settings.set("glyphRotation", value == "0" ? nil : value)
         } else if sender == volumetricCheck {
             settings.set("volumetric", volumetricCheck.state == .on ? "true" : "false")
+            // The faux 3D sheets are the other kind of depth; switching this
+            // on puts them away rather than drawing both.
+            if volumetricCheck.state == .on {
+                settings.set("layers", nil)
+                settings.set("frontLayer", nil)
+            }
         } else if sender == introCheck {
             settings.set("skipIntro", introCheck.state == .on ? "false" : "true")
         } else if sender == blankGlyphCheck {

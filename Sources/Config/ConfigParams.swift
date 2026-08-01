@@ -164,6 +164,35 @@ enum ConfigParams {
             c.clickRippleSpeed = v
         }
 
+        // Faux 3D layers. Not in the original.
+        t["layers"] = ParamSpec(key: "layers") { s in
+            guard let v = jsParseInt(s) else { return nil }
+            return { c in c.layers = max(0, min(2, v)) }
+        }
+        t["frontLayer"] = flag("frontLayer") { c, v in c.frontLayer = v }
+        for (name, apply) in [
+            ("layer1Scale", { (c: inout MatrixConfig, v: Double) in c.layer1Scale = v }),
+            ("layer1Brightness", { c, v in c.layer1Brightness = v }),
+            ("layer1FallSpeed", { c, v in c.layer1FallSpeed = v }),
+            ("layer1Drops", { c, v in c.layer1Drops = v }),
+            ("layer1CycleSpeed", { c, v in c.layer1CycleSpeed = v }),
+            ("layer1Blur", { c, v in c.layer1Blur = v }),
+            ("layer2Scale", { c, v in c.layer2Scale = v }),
+            ("layer2Brightness", { c, v in c.layer2Brightness = v }),
+            ("layer2FallSpeed", { c, v in c.layer2FallSpeed = v }),
+            ("layer2Drops", { c, v in c.layer2Drops = v }),
+            ("layer2CycleSpeed", { c, v in c.layer2CycleSpeed = v }),
+            ("layer2Blur", { c, v in c.layer2Blur = v }),
+            ("frontScale", { c, v in c.frontScale = v }),
+            ("frontBrightness", { c, v in c.frontBrightness = v }),
+            ("frontFallSpeed", { c, v in c.frontFallSpeed = v }),
+            ("frontDrops", { c, v in c.frontDrops = v }),
+            ("frontCycleSpeed", { c, v in c.frontCycleSpeed = v }),
+            ("frontBlur", { c, v in c.frontBlur = v }),
+        ] as [(String, (inout MatrixConfig, Double) -> Void)] {
+            t[name] = number(name, lo: 0.02, hi: 8, apply)
+        }
+
         // Words and a clock in the rain. Not in the original.
         t["clock"] = flag("clock") { c, v in c.clock = v }
         t["clockStyle"] = text("clockStyle") { c, v in c.clockStyle = v }
@@ -273,6 +302,13 @@ enum ConfigParams {
         "words", "wordStyle", "wordSize", "wordPlacement", "wordOrientation", "wordReveal",
         "wordEvery", "wordHold",
         "textLegibility", "textFade", "textFont", "textColor",
+        "layers", "frontLayer",
+        "layer1Scale", "layer1Brightness", "layer1FallSpeed", "layer1Drops",
+        "layer1CycleSpeed", "layer1Blur",
+        "layer2Scale", "layer2Brightness", "layer2FallSpeed", "layer2Drops",
+        "layer2CycleSpeed", "layer2Blur",
+        "frontScale", "frontBrightness", "frontFallSpeed", "frontDrops",
+        "frontCycleSpeed", "frontBlur",
     ]
 
     static let webBaseURL = "https://rezmason.github.io/matrix/"
@@ -376,6 +412,12 @@ enum ConfigParams {
 
         // 4. Parameters last, so they beat both defaults and the version.
         for apply in appliers { apply(&c) }
+
+        // 4b. Faux 3D and the volumetric mode are alternatives, not a stack:
+        //     one is flat sheets at different distances, the other a corridor
+        //     of glyphs coming at you, and running both would be expensive and
+        //     incoherent. Asking for layers switches volumetric off.
+        if c.hasExtraLayers { c.volumetric = false }
 
         // 5. Choosing an effect resets the colours it would otherwise
         //    inherit from the version, unless they were given explicitly.

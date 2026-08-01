@@ -525,6 +525,51 @@ if let optionsContent = textOptions.window.contentView {
 }
 textOptions.window.close()
 
+// MARK: - The Faux 3D window
+
+let layersWindow = LayersWindow()
+if let layersContent = layersWindow.window.contentView {
+    let layerControls = allControls(layersContent)
+    check("the faux 3D window has a row of controls per sheet",
+          layerControls.filter { $0 is NSSlider }.count == 18,
+          "\(layerControls.filter { $0 is NSSlider }.count) sliders")
+
+    func layerRect(_ view: NSView) -> NSRect { view.convert(view.bounds, to: layersContent) }
+    let boxes = layerControls.filter {
+        !($0 is NSTextField) || ($0 as? NSTextField)?.isEditable == true
+    }
+    var clashes = 0
+    for i in 0..<boxes.count {
+        for j in (i + 1)..<boxes.count where layerRect(boxes[i]).intersects(layerRect(boxes[j])) {
+            clashes += 1
+        }
+    }
+    check("nothing in it overlaps", clashes == 0, "\(clashes) overlapping pairs")
+    check("everything in it fits, with room below",
+          layerControls.allSatisfy { layersContent.bounds.contains(layerRect($0)) }
+            && (layerControls.map { layerRect($0).minY }.min() ?? 0) >= 14,
+          "lowest control at \(Int(layerControls.map { layerRect($0).minY }.min() ?? 0))")
+}
+layersWindow.window.close()
+
+// Faux 3D and volumetric are alternatives: switching one on puts the other
+// away, rather than drawing two kinds of depth at once.
+let settingsBeforeLayerChecks = Settings.shared.queryString
+Settings.shared.restoreDefaults()
+Settings.shared.set("layers", "2")
+Settings.shared.set("frontLayer", "true")
+if let volumetric = control("volumetricCheck", as: NSButton.self) {
+    volumetric.state = .on
+    fire(volumetric)
+    check("turning on volumetric puts the faux 3D sheets away",
+          Settings.shared.value("layers") == nil
+            && Settings.shared.value("frontLayer") == nil)
+}
+check("and asking for sheets in a link turns volumetric off",
+      !ConfigParams.build(link: "volumetric=true&layers=2").config.volumetric)
+Settings.shared.queryString = settingsBeforeLayerChecks
+sheet.reloadFromSettings()
+
 // MARK: - Window lifetime
 //
 // A window built in code releases itself when it closes. Swift holds a strong

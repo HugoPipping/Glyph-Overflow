@@ -75,6 +75,11 @@ struct RainUniforms {
     float focalRange;
     float textLegibility;  // how hard written text insists on being read
 
+    float layerBrightness;  // this sheet of rain, relative to the main one
+    float layerBlur;        // and how far out of focus it is
+    float _pad2;
+    float _pad3;
+
     float2 slantVec;
     float2 quadSize;
     float2 screenSize;
@@ -734,7 +739,7 @@ static inline float3 getBrightness(float4 raindrop, float4 effect,
     // gate: text asked to be shown, and the intro sweep is no reason to
     // withhold it.
     float visible = max(raindrop.b, emphasis > 0.0 ? 1.0 : 0.0);
-    return float3(pair, glint) * visible;
+    return float3(pair, glint) * visible * u.layerBrightness;
 }
 
 fragment float4 rainFragment(RainVaryings in [[stage_in]],
@@ -754,7 +759,9 @@ fragment float4 rainFragment(RainVaryings in [[stage_in]],
     float4 symbolData   = vol ? in.symbol   : symbolState.sample(stateSampler, uv);
     float4 effectData   = vol ? in.effect   : effectState.sample(stateSampler, uv);
 
-    float defocus = defocusAmount(in.depth, u);
+    // A faux-3D sheet can be out of focus as a whole, on top of any
+    // depth-of-field the volumetric mode is applying to individual glyphs.
+    float defocus = max(defocusAmount(in.depth, u), u.layerBlur);
 
     float emphasis = symbolData.a;
     bool writtenCursor = symbolData.b > 0.5 && symbolData.b < 1.5 && symbolData.g > 0.5;

@@ -239,6 +239,31 @@ Dimming is deliberately *not* linear — it stays a plain multiply on the encode
 value, so the slider behaves the way it looks. Blending is what has a right
 answer; a dim control is a matter of taste.
 
+## Faux 3D
+
+Flat sheets of rain behind and in front of the main one — **Faux 3D…** in the
+settings panel, or `layers=1|2` and `frontLayer=true` in a link. A different
+kind of depth from the volumetric mode: sheets at distances rather than a
+corridor of glyphs coming at you. Asking for sheets switches volumetric off,
+since running both is neither.
+
+Each sheet is a whole simulation of its own, with six controls: **size**
+(smaller glyphs read as further away), **brightness**, **fall speed** (slower
+reads as further away — the strongest cue of the lot), **drop spacing**
+(sparser keeps a distant sheet from becoming a second wall of noise), **glyph
+cycling**, and **blur**.
+
+Sizes are multiples of the main column count, not absolute numbers — set 80
+columns, tune the sheets, then raise it to 200 and the stack stays in
+proportion instead of quietly coming apart. Each row shows what the multiple
+works out to.
+
+It is cheaper than it sounds. The rain draws with additive blending and no
+depth buffer, so a sheet is one more pass over the same pixels rather than a
+second scene; its state textures are one texel per cell. Words and the clock
+are written into the main sheet only, since a message repeated at three scales
+is not a message.
+
 ## Words and a clock
 
 The rain can be made to say things. **Words & Clock…** in the settings panel,
