@@ -78,7 +78,7 @@ Every `make release` is archived to `releases/`, which `make clean` never touche
 previous versions stay available to compare against.
 
 ```bash
-make test          # config parity, settings panel, atlas audit, glyph sets, render smoke
+make test          # config parity, panel, atlas audit, glyph sets, words and clock, render
 make test-install  # loads the installed .saver the way macOS does
 ```
 
@@ -87,6 +87,7 @@ make test-install  # loads the installed .saver the way macOS does
 ```
 Sources/          Swift: the ScreenSaverView, renderer, settings, resource lookup
 Sources/GlyphSet/ Builds distance-field atlases from any installed font
+Sources/GridText/ Writes words and a clock into the rain's grid of cells
 App/              Standalone app entry point and menus
 Shaders/          Metal shaders, compiled ahead of time by the Makefile
 Resources/        Info.plist and bundled assets
@@ -237,6 +238,53 @@ light that is **188**, averaged as sRGB it is 128.
 Dimming is deliberately *not* linear — it stays a plain multiply on the encoded
 value, so the slider behaves the way it looks. Blending is what has a right
 answer; a dim control is a matter of taste.
+
+## Words and a clock
+
+The rain can be made to say things. **Words & Clock…** in the settings panel,
+or `clock=true` and `words=…` in a link.
+
+Both come from one mechanism. The rain is a grid of cells — everything the
+simulation does is per cell, one texel per cell in its state textures — so text
+in the rain is a matter of deciding, for each cell, whether it belongs to a
+letter. That grid is rasterised on the CPU with CoreText and uploaded as a
+small texture, which the symbol pass reads alongside everything else. It is
+tiny, and it is only rebuilt when what it says changes: once a second for a
+clock, not once a frame.
+
+### Two styles
+
+**Shape** draws the text large and picks its letterforms out of the falling
+code — the time emerges as a silhouette made of rain. It works with any glyph
+set, including the film's, because it only ever says which cells are
+emphasised, never what they draw.
+
+**Letters** writes one character per cell, at the rain's own scale. That needs
+Latin glyphs, so it draws from a second atlas built the same way as a custom
+glyph set. The rain keeps the film's glyphs while the message is in a typeface
+anyone can read.
+
+### Legibility
+
+One slider, and the most interesting control here. It moves between two
+behaviours that are both in the shader at once:
+
+- at **0**, text is only brighter where rain is already falling through it — a
+  message that surfaces and disappears as the rain sweeps over it
+- at **1**, its cells are lit whether or not any rain is there, and the text
+  holds steady
+
+The held part has to be a floor rather than something added: by that point an
+empty cell sits at `baseBrightness`, around -0.5, and adding to that just gives
+a less negative number that still clamps away to nothing.
+
+### Sizing
+
+Shape style needs cells to make a letter out of — around **40 columns** before
+a digit is readable, and more if you add seconds or the date. The panel says so
+when the grid is too coarse for what has been asked for. Text wider than the
+grid is shrunk to fit rather than clipped, and the date is a second, smaller
+line so that adding it does not shrink the time.
 
 ## Clicking
 

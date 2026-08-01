@@ -164,6 +164,32 @@ enum ConfigParams {
             c.clickRippleSpeed = v
         }
 
+        // Words and a clock in the rain. Not in the original.
+        t["clock"] = flag("clock") { c, v in c.clock = v }
+        t["clockStyle"] = text("clockStyle") { c, v in c.clockStyle = v }
+        t["clock24"] = flag("clock24") { c, v in c.clock24 = v }
+        t["clockSeconds"] = flag("clockSeconds") { c, v in c.clockSeconds = v }
+        t["clockDate"] = flag("clockDate") { c, v in c.clockDate = v }
+        t["clockSize"] = number("clockSize", lo: 0.05, hi: 1) { c, v in c.clockSize = v }
+        t["clockPosition"] = text("clockPosition") { c, v in c.clockPosition = v }
+        t["clockEvery"] = number("clockEvery", lo: 0, hi: 3600) { c, v in c.clockEvery = v }
+        t["clockHold"] = number("clockHold", lo: 0.5, hi: 3600) { c, v in c.clockHold = v }
+
+        t["words"] = text("words") { c, v in c.words = v }
+        t["wordStyle"] = text("wordStyle") { c, v in c.wordStyle = v }
+        t["wordSize"] = number("wordSize", lo: 0.05, hi: 1) { c, v in c.wordSize = v }
+        t["wordPlacement"] = text("wordPlacement") { c, v in c.wordPlacement = v }
+        t["wordOrientation"] = text("wordOrientation") { c, v in c.wordOrientation = v }
+        t["wordEvery"] = number("wordEvery", lo: 0, hi: 3600) { c, v in c.wordEvery = v }
+        t["wordHold"] = number("wordHold", lo: 0.5, hi: 3600) { c, v in c.wordHold = v }
+
+        t["textLegibility"] = number("textLegibility", lo: 0, hi: 1) { c, v in
+            c.textLegibility = v
+        }
+        t["textFade"] = number("textFade", lo: 0.05, hi: 10) { c, v in c.textFade = v }
+        t["textFont"] = text("textFont") { c, v in c.textFont = v }
+        t["textColor"] = text("textColorSource") { c, v in c.textColorSource = v }
+
         // Glyphs from an installed font. Not in the original.
         t["fontFamily"] = text("customFontName") { c, v in c.customFontName = v }
         t["fontFile"] = text("customFontName") { c, v in c.customFontName = v }
@@ -241,6 +267,11 @@ enum ConfigParams {
         "paletteFromBackground", "paletteSaturation",
         "fontFamily", "fontFile", "glyphs",
         "clickRipples", "clickRipplesAtPointer", "clickRippleSpeed",
+        "clock", "clockStyle", "clock24", "clockSeconds", "clockDate", "clockSize",
+        "clockPosition", "clockEvery", "clockHold",
+        "words", "wordStyle", "wordSize", "wordPlacement", "wordOrientation",
+        "wordEvery", "wordHold",
+        "textLegibility", "textFade", "textFont", "textColor",
     ]
 
     static let webBaseURL = "https://rezmason.github.io/matrix/"

@@ -316,6 +316,144 @@ checkFill("a picture already the right shape", pictureWidth: 960, pictureHeight:
 // scale both paths use; the effect itself was confirmed by eye.
 
 print("")
+print("— words and a clock —")
+//
+// The grid tests check that the right cells are marked; these check that the
+// marking reaches the screen, and that legibility does what it says. A clock
+// rendered at full legibility should light up its own part of the frame and
+// leave the rest alone, so the test compares brightness inside the middle
+// against the same frame without a clock.
+
+/// Mean brightness of a box, given as fractions of the frame.
+func meanBrightness(_ image: CGImage, x: ClosedRange<Double>,
+                    y: ClosedRange<Double>) -> Double? {
+    let w = image.width, h = image.height
+    var px = [UInt8](repeating: 0, count: w * h * 4)
+    guard let ctx = CGContext(data: &px, width: w, height: h, bitsPerComponent: 8,
+                              bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(),
+                              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+                                | CGBitmapInfo.byteOrder32Big.rawValue) else { return nil }
+    ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+
+    var total = 0.0
+    var counted = 0
+    for row in Int(y.lowerBound * Double(h))..<Int(y.upperBound * Double(h)) {
+        for column in Int(x.lowerBound * Double(w))..<Int(x.upperBound * Double(w)) {
+            let o = (row * w + column) * 4
+            total += (0.299 * Double(px[o]) + 0.587 * Double(px[o + 1])
+                      + 0.114 * Double(px[o + 2])) / 255
+            counted += 1
+        }
+    }
+    return counted == 0 ? nil : total / Double(counted)
+}
+
+func renderFrame(_ link: String, width: Int = 480, height: Int = 300) -> CGImage? {
+    let config = ConfigParams.build(link: link).config
+    guard let renderer = RainRenderer(layer: nil, config: config) else { return nil }
+    return renderer.renderOffscreen(width: width, height: height, time: 6, warmupFrames: 200)
+}
+
+let plainRain = "numColumns=60&skipIntro=true"
+let middle = 0.3...0.7
+
+checks += 1
+if let without = renderFrame(plainRain),
+   let with = renderFrame(plainRain + "&clock=true&textLegibility=1&clockSize=0.4"),
+   let quietMiddle = meanBrightness(without, x: middle, y: middle),
+   let clockMiddle = meanBrightness(with, x: middle, y: middle),
+   let quietEdge = meanBrightness(without, x: 0.0...0.12, y: middle),
+   let clockEdge = meanBrightness(with, x: 0.0...0.12, y: middle) {
+
+    // Brighter where the clock is, and left alone where it is not.
+    let litUp = clockMiddle > quietMiddle * 1.25
+    let edgeUntouched = abs(clockEdge - quietEdge) < max(0.02, quietEdge * 0.35)
+    if litUp && edgeUntouched {
+        print(String(format: "✓ %-26@ middle %.3f against %.3f, edges unchanged",
+                     "a clock lights its own area" as NSString, clockMiddle, quietMiddle))
+    } else {
+        failures += 1
+        print(String(format: "✗ the clock %@ (middle %.3f vs %.3f, edge %.3f vs %.3f)",
+                     litUp ? "spilled outside its own area" : "did not brighten the middle",
+                     clockMiddle, quietMiddle, clockEdge, quietEdge))
+    }
+} else {
+    failures += 1
+    print("✗ a clock: produced no image")
+}
+
+// Legibility is the dial between "only where rain falls" and "held up
+// regardless", so more of it must mean more light in the clock's area.
+checks += 1
+if let shy = renderFrame(plainRain + "&clock=true&textLegibility=0&clockSize=0.4"),
+   let loud = renderFrame(plainRain + "&clock=true&textLegibility=1&clockSize=0.4"),
+   let shyMiddle = meanBrightness(shy, x: middle, y: middle),
+   let loudMiddle = meanBrightness(loud, x: middle, y: middle) {
+    if loudMiddle > shyMiddle * 1.2 {
+        print(String(format: "✓ %-26@ %.3f at zero, %.3f at full",
+                     "legibility does something" as NSString, shyMiddle, loudMiddle))
+    } else {
+        failures += 1
+        print(String(format: "✗ legibility barely changed anything: %.3f against %.3f",
+                     shyMiddle, loudMiddle))
+    }
+} else {
+    failures += 1
+    print("✗ legibility: produced no image")
+}
+
+// Words in letters style draw from a second atlas, one character per cell.
+// A mean is the wrong measure for that — a single row of cells barely moves
+// the average of a band — so this counts lit pixels along the row the word
+// sits on instead.
+func brightPixels(_ image: CGImage, x: ClosedRange<Double>,
+                  y: ClosedRange<Double>, above: Double = 0.45) -> Int? {
+    let w = image.width, h = image.height
+    var px = [UInt8](repeating: 0, count: w * h * 4)
+    guard let ctx = CGContext(data: &px, width: w, height: h, bitsPerComponent: 8,
+                              bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(),
+                              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+                                | CGBitmapInfo.byteOrder32Big.rawValue) else { return nil }
+    ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+
+    var counted = 0
+    for row in Int(y.lowerBound * Double(h))..<Int(y.upperBound * Double(h)) {
+        for column in Int(x.lowerBound * Double(w))..<Int(x.upperBound * Double(w)) {
+            let o = (row * w + column) * 4
+            let luminance = (0.299 * Double(px[o]) + 0.587 * Double(px[o + 1])
+                             + 0.114 * Double(px[o + 2])) / 255
+            if luminance > above { counted += 1 }
+        }
+    }
+    return counted
+}
+
+// Rendered larger than the other checks: one character per cell at 480 pixels
+// wide is five pixels tall, which is too little to measure anything against.
+let wordRain = "numColumns=40&skipIntro=true"
+checks += 1
+if let without = renderFrame(wordRain, width: 960, height: 600),
+   let with = renderFrame(wordRain + "&words=WAKE UP&wordStyle=letters"
+                          + "&wordPlacement=centre&wordEvery=0&wordHold=30"
+                          + "&textLegibility=1", width: 960, height: 600),
+   let quiet = brightPixels(without, x: middle, y: 0.48...0.53),
+   let worded = brightPixels(with, x: middle, y: 0.48...0.53) {
+    if worded > quiet + 200 {
+        print("✓ \("a word reaches the screen".padding(toLength: 26, withPad: " ", startingAt: 0))"
+              + "\(worded) lit pixels against \(quiet)")
+    } else {
+        failures += 1
+        print("✗ a word barely changed the frame: \(worded) lit pixels against \(quiet)")
+    }
+} else {
+    failures += 1
+    print("✗ a word: produced no image")
+}
+
+// Nothing configured must cost nothing and change nothing.
+render("no text asked for", plainRain, standard)
+
+print("")
 print("— ripples from a click —")
 //
 // The ring has to appear where it was clicked, so the test looks at *where*

@@ -73,7 +73,7 @@ struct RainUniforms {
     float dofStrength;
     float focalDepth;
     float focalRange;
-    float _pad0;           // keeps the float2 block below 8-byte aligned
+    float textLegibility;  // how hard written text insists on being read
 
     float2 slantVec;
     float2 quadSize;
@@ -81,6 +81,8 @@ struct RainUniforms {
     float2 glyphTextureGridSize;
     float2 glyphMSDFSize;
     float2 glintMSDFSize;
+    float2 messageGridSize;   // the message atlas, in glyph cells
+    float2 messageMSDFSize;
 
     float2x2 glyphTransform;
 
@@ -94,6 +96,8 @@ struct RainUniforms {
     uint hasThunder;
     uint hasBaseTexture;
     uint hasGlintTexture;
+    uint textUsesCursorColor;
+    uint _pad1;
 };
 
 constexpr sampler stateSampler(coord::normalized,
@@ -246,11 +250,14 @@ static inline float pickGlyph(float r, texture2d<float> table) {
     return round(table.read(uint2(i, 0)).r * 255.0);
 }
 
+// R: which glyph   G: age   B: 1 when the glyph comes from the message atlas
+// A: how strongly this cell has been written into
 fragment float4 symbolFragment(ComputeVaryings in [[stage_in]],
                                constant RainUniforms &u [[buffer(0)]],
                                texture2d<float> previousState [[texture(0)]],
                                texture2d<float> raindropState [[texture(1)]],
-                               texture2d<float> glyphIndices [[texture(2)]]) {
+                               texture2d<float> glyphIndices [[texture(2)]],
+                               texture2d<float> writtenText [[texture(3)]]) {
     GridCoords g = gridCoords(in.position, u);
     float simTime = u.time * u.animationSpeed;
     bool isFirstFrame = u.tick <= 1.0;
@@ -282,7 +289,20 @@ fragment float4 symbolFragment(ComputeVaryings in [[stage_in]],
         }
     }
 
-    return float4(symbol, age, 0.0, 0.0);
+    // Text written into the grid. R is how strongly this cell is inside a
+    // letterform; G carries the character to draw, or 0 for "none" — offset by
+    // one so that zero can mean nothing, since a texture cannot hold -1.
+    float4 written = writtenText.sample(stateSampler, g.texUV);
+    float emphasis = written.r;
+    float letter = round(written.g * 255.0) - 1.0;
+
+    if (letter >= 0.0) {
+        // A cell showing a letter stops cycling: a word that keeps changing
+        // its own characters is not a word.
+        return float4(letter, 0.0, 1.0, emphasis);
+    }
+
+    return float4(symbol, age, 0.0, emphasis);
 }
 
 // MARK: - Effect pass
@@ -531,9 +551,9 @@ static inline float2 getUV(float2 uv, constant RainUniforms &u) {
 // Convention note 3: the original flips the atlas row here
 // (`symbolY = gridSize.y - symbolY - 1`) because its atlases are uploaded
 // with flipY. Ours are not, so glyph 0 is already the top-left cell.
-static inline float2 getSymbolUV(float index, constant RainUniforms &u) {
-    float symbolX = modI(index, u.glyphTextureGridSize.x);
-    float symbolY = (index - symbolX) / u.glyphTextureGridSize.x;
+static inline float2 getSymbolUV(float index, float2 gridSize) {
+    float symbolX = modI(index, gridSize.x);
+    float symbolY = (index - symbolX) / gridSize.x;
     return float2(symbolX, symbolY);
 }
 
@@ -607,6 +627,8 @@ static inline float2 getSymbol(float2 uv, float index,
                                constant RainUniforms &u,
                                texture2d<float> glyphMSDF,
                                texture2d<float> glintMSDF,
+                               texture2d<float> messageMSDF,
+                               bool fromMessage,
                                float defocus) {
     uv = fract(uv * float2(u.numColumns, u.numRows));
     uv -= 0.5;
@@ -614,7 +636,16 @@ static inline float2 getSymbol(float2 uv, float index,
     uv *= clamp(1.0 - u.glyphEdgeCrop, 0.0, 1.0);
     uv += 0.5;
 
-    float2 cell = getSymbolUV(index, u);
+    // A written letter comes from its own atlas, so the rain can keep the
+    // film's glyphs while the message is in a typeface anyone can read.
+    if (fromMessage) {
+        float2 cell = getSymbolUV(index, u.messageGridSize);
+        float coverage = blurredCoverage(messageMSDF, uv, cell, u.messageGridSize,
+                                         u.messageMSDFSize, u.msdfPxRange, defocus);
+        return float2(coverage, 0.0);
+    }
+
+    float2 cell = getSymbolUV(index, u.glyphTextureGridSize);
 
     float2 symbol = float2(0.0);
     symbol.r = blurredCoverage(glyphMSDF, uv, cell, u.glyphTextureGridSize,
@@ -626,6 +657,7 @@ static inline float2 getSymbol(float2 uv, float index,
     return symbol;
 }
 static inline float3 getBrightness(float4 raindrop, float4 effect,
+                                   float emphasis,
                                    float quadDepth, float2 uv,
                                    constant RainUniforms &u,
                                    texture2d<float> baseTexture,
@@ -655,13 +687,37 @@ static inline float3 getBrightness(float4 raindrop, float4 effect,
     base = base * multipliedEffects + addedEffects;
     glint = glint * multipliedEffects + addedEffects;
 
+    // Written text, in two parts, which is what the legibility setting moves
+    // between.
+    //
+    // *Revealed* brightens rain that is already falling through a letter. At
+    // zero legibility that is all there is, so the words only surface where
+    // the rain happens to be.
+    //
+    // *Held* lights the cell whether or not any rain is there. This has to be
+    // a floor rather than something added, because by this point an empty cell
+    // sits at baseBrightness — around -0.5 — and adding to that just produces
+    // a less negative number that still clamps away to nothing. Taking the
+    // larger of the two is what makes the text hold its own against the dark.
+    if (emphasis > 0.0) {
+        float revealed = base * (1.0 + emphasis);
+        float held = emphasis * u.textLegibility * 1.25;
+        base = max(revealed, held);
+        glint = max(glint * (1.0 + emphasis), held);
+    }
+
     if (u.volumetric != 0 && u.showDebugView == 0) {
         base = base * min(1.0, quadDepth);
         glint = glint * min(1.0, quadDepth);
     }
 
-    float2 pair = (isCursor ? float2(0.0, 1.0) : float2(1.0, 0.0)) * base;
-    return float3(pair, glint) * raindrop.b;
+    bool asCursor = isCursor || (emphasis > 0.5 && u.textUsesCursorColor != 0);
+    float2 pair = (asCursor ? float2(0.0, 1.0) : float2(1.0, 0.0)) * base;
+    // Written cells are exempt from the "has this column been activated yet"
+    // gate: text asked to be shown, and the intro sweep is no reason to
+    // withhold it.
+    float visible = max(raindrop.b, emphasis > 0.0 ? 1.0 : 0.0);
+    return float3(pair, glint) * visible;
 }
 
 fragment float4 rainFragment(RainVaryings in [[stage_in]],
@@ -672,7 +728,8 @@ fragment float4 rainFragment(RainVaryings in [[stage_in]],
                              texture2d<float> glyphMSDF [[texture(3)]],
                              texture2d<float> glintMSDF [[texture(4)]],
                              texture2d<float> baseTexture [[texture(5)]],
-                             texture2d<float> glintTexture [[texture(6)]]) {
+                             texture2d<float> glintTexture [[texture(6)]],
+                             texture2d<float> messageMSDF [[texture(7)]]) {
     float2 uv = getUV(in.uv, u);
 
     bool vol = u.volumetric != 0;
@@ -682,7 +739,8 @@ fragment float4 rainFragment(RainVaryings in [[stage_in]],
 
     float defocus = defocusAmount(in.depth, u);
 
-    float3 brightness = getBrightness(raindropData, effectData, in.depth, uv,
+    float emphasis = symbolData.a;
+    float3 brightness = getBrightness(raindropData, effectData, emphasis, in.depth, uv,
                                       u, baseTexture, glintTexture);
 
     // A defocused glyph spreads the same light over a wider area, so it also
@@ -690,7 +748,8 @@ fragment float4 rainFragment(RainVaryings in [[stage_in]],
     // rather than as out-of-focus ones.
     brightness *= 1.0 - defocus * 0.55;
 
-    float2 symbol = getSymbol(uv, symbolData.r, u, glyphMSDF, glintMSDF, defocus);
+    float2 symbol = getSymbol(uv, symbolData.r, u, glyphMSDF, glintMSDF, messageMSDF,
+                              symbolData.b > 0.5, defocus);
 
     if (u.showDebugView != 0) {
         float3 debug = float3(

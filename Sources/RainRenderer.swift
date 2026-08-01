@@ -9,7 +9,7 @@ import simd
 /// **The field order here must match `struct RainUniforms` in Rain.metal
 /// exactly.** Scalars come first in an even count so the `SIMD2` block starts
 /// 8-byte aligned, then vectors, then the matrix, then flags as `UInt32`.
-/// Expected stride is 232 bytes; the renderer asserts it at startup, because
+/// Expected stride is 256 bytes; the renderer asserts it at startup, because
 /// a silent mismatch here shows up as inexplicably corrupted rendering.
 struct RainUniforms {
     var numColumns: Float = 0
@@ -50,7 +50,7 @@ struct RainUniforms {
     var dofStrength: Float = 0
     var focalDepth: Float = 0.65
     var focalRange: Float = 0.2
-    var pad0: Float = 0
+    var textLegibility: Float = 0.5
 
     var slantVec = SIMD2<Float>(1, 0)
     var quadSize = SIMD2<Float>(1, 1)
@@ -58,6 +58,8 @@ struct RainUniforms {
     var glyphTextureGridSize = SIMD2<Float>(8, 8)
     var glyphMSDFSize = SIMD2<Float>(512, 512)
     var glintMSDFSize = SIMD2<Float>(512, 512)
+    var messageGridSize = SIMD2<Float>(8, 8)
+    var messageMSDFSize = SIMD2<Float>(512, 512)
 
     var glyphTransform = matrix_identity_float2x2
 
@@ -71,6 +73,8 @@ struct RainUniforms {
     var hasThunder: UInt32 = 0
     var hasBaseTexture: UInt32 = 0
     var hasGlintTexture: UInt32 = 0
+    var textUsesCursorColor: UInt32 = 0
+    var pad1: UInt32 = 0
 }
 
 /// Must match `struct HighPassUniforms` in Rain.metal.
@@ -257,6 +261,20 @@ final class RainRenderer {
     private let pictureHalvePipeline: MTLRenderPipelineState
     private let pictureBlurPipeline: MTLRenderPipelineState
 
+    // Words and a clock written into the grid. The director decides what the
+    // rain is saying; the texture is how the shaders hear about it.
+    private let textDirector: GridTextDirector
+    private let messageMSDF: MTLTexture
+    /// Character → cell in the message atlas.
+    private let messageIndex: [Character: Int]
+    private var writtenTextTexture: MTLTexture?
+    private var writtenGrid: GridText.Grid?
+    /// Rebuilt only when what it says changes — once a second for a clock,
+    /// rather than sixty times.
+    private var writtenAt: Double = -1
+    private var writtenSignature = ""
+    private var messageGrid = SIMD2<Float>(8, 8)
+
     /// The blurred copy of the picture, built once and kept. Nil until the
     /// first frame, and while the blur is off — at zero blur the full
     /// resolution original is the better thing to sample.
@@ -285,8 +303,8 @@ final class RainRenderer {
     init?(layer: CAMetalLayer?, config: MatrixConfig) {
         // Catch struct-layout drift before it becomes a rendering mystery.
         let stride = MemoryLayout<RainUniforms>.stride
-        guard stride == 232 else {
-            RainRenderer.fail("RainUniforms stride is \(stride), expected 232 — "
+        guard stride == 256 else {
+            RainRenderer.fail("RainUniforms stride is \(stride), expected 256 — "
                               + "Swift and Metal struct layouts have diverged")
             return nil
         }
@@ -399,6 +417,30 @@ final class RainRenderer {
             RainRenderer.fail("could not build the glyph index table"); return nil
         }
         glyphIndexTexture = indexTable
+
+        // The message atlas: one cell per character anything might write.
+        // Built from the same generator as a custom glyph set, so it is cached
+        // on disk and costs nothing after the first time.
+        textDirector = GridTextDirector(config: config)
+        var builtIndex: [Character: Int] = [:]
+        var builtAtlas: MTLTexture?
+        if !textDirector.isIdle {
+            let wanted = textDirector.requiredCharacters()
+            if let set = try? CustomGlyphSet.resolve(
+                fontNamed: config.textFont.isEmpty ? "Menlo" : config.textFont,
+                characters: wanted),
+               let texture = try? TextureLoader.loadImage(atPath: set.atlasURL.path,
+                                                          device: device) {
+                builtAtlas = texture
+                messageGrid = SIMD2(Float(set.definition.glyphTextureGridSize.0),
+                                    Float(set.definition.glyphTextureGridSize.1))
+                for (i, character) in set.characters.enumerated() { builtIndex[character] = i }
+            } else {
+                RainRenderer.fail("could not build a message glyph set")
+            }
+        }
+        messageIndex = builtIndex
+        messageMSDF = builtAtlas ?? placeholder
 
         endEffect = EndEffect(configEffect: config.effect)
         stripeTexture = TextureLoader.make1DTexture(
@@ -624,6 +666,11 @@ final class RainRenderer {
         uniforms.rippleSpeed = Float(c.rippleSpeed)
         uniforms.rippleThickness = Float(c.rippleThickness)
 
+        uniforms.textLegibility = Float(c.textLegibility)
+        uniforms.textUsesCursorColor = c.textColorSource == "cursor" ? 1 : 0
+        uniforms.messageGridSize = messageGrid
+        uniforms.messageMSDFSize = SIMD2(Float(messageMSDF.width), Float(messageMSDF.height))
+
         uniforms.dofStrength = Float(c.dofStrength)
         uniforms.focalDepth = Float(c.focalDepth)
         uniforms.focalRange = Float(c.focalRange)
@@ -712,6 +759,66 @@ final class RainRenderer {
             bloomOutput = makeRenderTarget(width: width, height: height, format: Self.outputFormat)
         }
         return t
+    }
+
+    // MARK: - Words and a clock
+
+    /// Rasterises whatever the rain is saying into a grid-sized texture.
+    ///
+    /// Not every frame: the grid only changes when the text does, which for a
+    /// clock is once a second, and it is compared before being uploaded so a
+    /// second that reads the same as the last costs nothing at all.
+    private func updateWrittenText(time: Float, aspect: Float) {
+        guard !textDirector.isIdle else { return }
+
+        // Ten times a second is finer than anything here moves — a fade takes
+        // the best part of a second — and it keeps the rasteriser off the
+        // frame-rate treadmill.
+        let now = Double(time)
+        guard writtenAt < 0 || now - writtenAt >= 0.1 || now < writtenAt else { return }
+        writtenAt = now
+
+        // Cheap first: if the rain is saying the same thing it was, there is
+        // nothing to rasterise. A clock changes once a second, so this skips
+        // nine tenths of the work even at the rate above.
+        let signature = textDirector.signature(time: now)
+        if signature == writtenSignature, writtenTextTexture != nil { return }
+        writtenSignature = signature
+
+        let grid = textDirector.grid(columns: numColumns, rows: numRows,
+                                     time: now, screenAspect: aspect) { character in
+            messageIndex[character]
+        }
+        guard grid.cells != writtenGrid?.cells else { return }
+        writtenGrid = grid
+
+        if writtenTextTexture == nil
+            || writtenTextTexture?.width != numColumns
+            || writtenTextTexture?.height != numRows {
+            let d = MTLTextureDescriptor.texture2DDescriptor(
+                pixelFormat: .rgba8Unorm, width: numColumns, height: numRows,
+                mipmapped: false)
+            d.usage = [.shaderRead]
+            d.storageMode = .shared
+            writtenTextTexture = device.makeTexture(descriptor: d)
+        }
+        guard let texture = writtenTextTexture else { return }
+
+        var bytes = [UInt8](repeating: 0, count: numColumns * numRows * 4)
+        for index in grid.cells.indices {
+            let cell = grid.cells[index]
+            bytes[index * 4] = UInt8(max(0, min(255, (cell.emphasis * 255).rounded())))
+            // Offset by one so that zero can mean "no letter here": a texture
+            // has no way to hold -1.
+            bytes[index * 4 + 1] = cell.letter >= 0 && cell.letter < 255
+                ? UInt8(cell.letter + 1) : 0
+            bytes[index * 4 + 3] = 255
+        }
+        bytes.withUnsafeBytes { raw in
+            texture.replace(region: MTLRegionMake2D(0, 0, numColumns, numRows),
+                            mipmapLevel: 0, withBytes: raw.baseAddress!,
+                            bytesPerRow: numColumns * 4)
+        }
     }
 
     // MARK: - Click ripples
@@ -974,8 +1081,10 @@ final class RainRenderer {
         runComputePass(raindropPipeline, target: raindropState[front],
                        inputs: [raindropState[back], introState[front]],
                        commandBuffer: commandBuffer)
+        updateWrittenText(time: time, aspect: aspect)
         runComputePass(symbolPipeline, target: symbolState[front],
-                       inputs: [symbolState[back], raindropState[front], glyphIndexTexture],
+                       inputs: [symbolState[back], raindropState[front], glyphIndexTexture,
+                                writtenTextTexture ?? blackTexture],
                        commandBuffer: commandBuffer)
         var ripples = clickRippleUniforms()
         runComputePass(effectPipeline, target: effectState[front],
@@ -1016,6 +1125,7 @@ final class RainRenderer {
             encoder.setFragmentTexture(glintMSDF, index: 4)
             encoder.setFragmentTexture(baseTexture, index: 5)
             encoder.setFragmentTexture(glintTexture, index: 6)
+            encoder.setFragmentTexture(messageMSDF, index: 7)
 
             encoder.drawPrimitives(type: .triangle, vertexStart: 0,
                                    vertexCount: numQuadRows * numQuadColumns * 6)

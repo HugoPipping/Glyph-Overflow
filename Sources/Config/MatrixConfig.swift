@@ -138,6 +138,55 @@ struct MatrixConfig {
     /// automatic ripples".
     var clickRippleSpeed: Double = 1
 
+    // MARK: Text in the rain
+    //
+    // Not in the original. Words and a clock, written into the rain's own grid
+    // of cells — see Sources/GridText.
+
+    /// Show the time.
+    var clock = false
+    /// "shape" draws it large, picked out of the rain; "letters" writes it at
+    /// the rain's own scale, one character per cell.
+    var clockStyle = "shape"
+    var clock24 = true
+    var clockSeconds = false
+    var clockDate = false
+    /// Cap height as a share of the grid's height, in shape style.
+    var clockSize: Double = 0.3
+    /// "centre" · "top" · "bottom" · "random"
+    var clockPosition = "centre"
+    /// Seconds between appearances. 0 keeps it on screen, which is what a
+    /// clock is usually for.
+    var clockEvery: Double = 0
+    /// How long it stays, when it is not always on.
+    var clockHold: Double = 10
+
+    /// Words woven into the rain, separated by newlines or vertical bars.
+    var words = ""
+    var wordStyle = "letters"
+    /// Cap height as a share of the grid's height, in shape style.
+    var wordSize: Double = 0.25
+    /// "random" · "centre"
+    var wordPlacement = "random"
+    /// "horizontal" · "vertical" — down a column, as the film's code falls.
+    var wordOrientation = "horizontal"
+    /// Seconds between words.
+    var wordEvery: Double = 12
+    /// How long each stays.
+    var wordHold: Double = 5
+
+    /// How hard the text insists on being read: at 0 it only shows where rain
+    /// happens to be falling, at 1 it is lit whether or not anything is there.
+    var textLegibility: Double = 0.5
+    /// Seconds of fade at each end of an appearance.
+    var textFade: Double = 0.8
+    /// Typeface for the text. Empty means a monospaced system face, which
+    /// keeps a clock from jittering as its digits change width.
+    var textFont = ""
+    /// "palette" takes the rain's own colours; "cursor" uses the cursor colour,
+    /// which is usually white and makes the text stand out.
+    var textColorSource = "palette"
+
     // MARK: Glyphs from any font
     //
     // Not in the original, which only has the ten atlases it ships. With

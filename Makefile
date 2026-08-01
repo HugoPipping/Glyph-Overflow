@@ -26,7 +26,7 @@ AIR        := $(patsubst Shaders/%.metal,$(BUILD)/air/%.air,$(METAL_SRC))
 FRAMEWORKS := -framework ScreenSaver -framework AppKit -framework Metal -framework QuartzCore
 SWIFTFLAGS := -swift-version 5 -module-name $(NAME) -O $(FRAMEWORKS)
 
-.PHONY: all install preview preview-capture settings fullscreen app run-app release test test-config test-settings test-atlas test-glyphs test-render test-install clean uninstall
+.PHONY: all install preview preview-capture settings fullscreen app run-app release test test-config test-settings test-atlas test-glyphs test-gridtext test-render test-install clean uninstall
 
 all: $(BUNDLE)
 
@@ -115,7 +115,7 @@ $(BUILD)/test-config: $(CONFIG_SRC) Tests/ConfigParity/main.swift
 test-config: $(BUILD)/test-config
 	@$(BUILD)/test-config
 
-test: test-config test-settings test-atlas test-glyphs test-render
+test: test-config test-settings test-atlas test-glyphs test-gridtext test-render
 
 # Glyph sets generated from an installed font. Checks the distance fields
 # against CoreText's own rasterisation of the same outlines, supersampled, so
@@ -135,6 +135,21 @@ $(BUILD)/test-glyphs: $(GLYPHSET_SRC) $(CONFIG_SRC) Sources/Settings.swift \
 test-glyphs: $(BUILD)/test-glyphs
 	@GLYPH_ATLAS_OUT="$(PWD)/$(BUILD)/sample-atlas.png" \
 	 GLYPH_SETTINGS_STORE="$(PWD)/$(BUILD)/test-glyphs-store.plist" $(BUILD)/test-glyphs
+
+# Words and a clock written into the rain's grid. The clock is driven from a
+# fixed date rather than the system's, so what it says can be checked.
+GRIDTEXT_SRC := $(shell find Sources/GridText -name '*.swift')
+
+$(BUILD)/test-gridtext: $(GRIDTEXT_SRC) $(GLYPHSET_SRC) $(CONFIG_SRC) Sources/Settings.swift \
+                        Tests/GridText/main.swift
+	@mkdir -p $(BUILD)
+	swiftc -swift-version 5 -O -framework AppKit \
+		-target arm64-apple-macos$(DEPLOY) \
+		$(GRIDTEXT_SRC) $(GLYPHSET_SRC) $(CONFIG_SRC) Sources/Settings.swift \
+		Tests/GridText/main.swift -o $@
+
+test-gridtext: $(BUILD)/test-gridtext
+	@GLYPH_SETTINGS_STORE="$(PWD)/$(BUILD)/test-gridtext-store.plist" $(BUILD)/test-gridtext
 
 # Settings panel: driven through NSControl target/action, the same path a real
 # click takes. Rendering the panel to an image does not work headlessly, so
@@ -232,7 +247,7 @@ run-app: $(APP)
 # ---- release -----------------------------------------------------------
 # Both bundles plus install notes, zipped for handing to someone.
 
-VERSION := 0.12.1
+VERSION := 0.13.0
 RELEASE := $(BUILD)/GlyphOverflow-$(VERSION)
 
 # Never cleaned. Every release build is copied here so previous versions stay

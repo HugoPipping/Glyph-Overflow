@@ -209,6 +209,72 @@ enum ParameterReference {
                   note: "Not in the original."),
         ]),
 
+        Section(title: "Words and a clock", blurb:
+            "Text written into the rain's own grid of cells. None of this is in the "
+            + "original. Two styles throughout: shape draws the text large and picks its "
+            + "letterforms out of the falling code, which works with any glyph set; "
+            + "letters writes one character per cell at the rain's own scale, in a "
+            + "typeface of its own. Shape style needs a reasonably fine grid — around 40 "
+            + "columns — before a letter has enough cells to be made of.", entries: [
+
+            Entry(name: "clock", summary: "Show the time.",
+                  values: "true or false", defaultValue: "false"),
+            Entry(name: "clockStyle", summary: "How the time is drawn.",
+                  values: "shape · letters", defaultValue: "shape"),
+            Entry(name: "clock24", summary: "24-hour rather than am/pm.",
+                  values: "true or false", defaultValue: "true"),
+            Entry(name: "clockSeconds", summary: "Include seconds.",
+                  values: "true or false", defaultValue: "false"),
+            Entry(name: "clockDate", summary: "A second, smaller line with the date.",
+                  values: "true or false", defaultValue: "false"),
+            Entry(name: "clockSize",
+                  summary: "How tall the time is, as a share of the screen.",
+                  values: "0.05 to 1", defaultValue: "0.3"),
+            Entry(name: "clockPosition", summary: "Where it sits.",
+                  values: "centre · top · bottom · random", defaultValue: "centre"),
+            Entry(name: "clockEvery",
+                  summary: "Seconds between appearances. 0 leaves the clock on screen, "
+                         + "which is usually what a clock is for.",
+                  values: "0 to 3600", defaultValue: "0"),
+            Entry(name: "clockHold", summary: "How long it stays, when it comes and goes.",
+                  values: "seconds", defaultValue: "10"),
+
+            Entry(name: "words",
+                  summary: "Words woven into the rain, taking turns. Separate them with "
+                         + "vertical bars in a link, or with newlines in the panel.",
+                  values: "any text", defaultValue: "none"),
+            Entry(name: "wordStyle", summary: "How each word is drawn.",
+                  values: "letters · shape", defaultValue: "letters"),
+            Entry(name: "wordSize",
+                  summary: "How tall a word is in shape style, as a share of the screen.",
+                  values: "0.05 to 1", defaultValue: "0.25"),
+            Entry(name: "wordPlacement", summary: "Where a word appears.",
+                  values: "random · centre", defaultValue: "random"),
+            Entry(name: "wordOrientation",
+                  summary: "Across, or downward as the film's code falls.",
+                  values: "horizontal · vertical", defaultValue: "horizontal"),
+            Entry(name: "wordEvery", summary: "Seconds between words.",
+                  values: "0 to 3600", defaultValue: "12"),
+            Entry(name: "wordHold", summary: "How long each word stays.",
+                  values: "seconds", defaultValue: "5"),
+
+            Entry(name: "textLegibility",
+                  summary: "How hard the text insists on being read. At 0 it only shows "
+                         + "where rain happens to be falling through it — the hidden "
+                         + "message look. At 1 it is lit whether or not any rain is there.",
+                  values: "0 to 1", defaultValue: "0.5"),
+            Entry(name: "textFade", summary: "Seconds of fade at each end of an appearance.",
+                  values: "0.05 to 10", defaultValue: "0.8"),
+            Entry(name: "textFont",
+                  summary: "Typeface for the text. Empty means a monospaced system face, "
+                         + "which keeps a clock from jittering as its digits change width.",
+                  values: "any installed family", defaultValue: "monospaced system"),
+            Entry(name: "textColor",
+                  summary: "palette takes the rain's own colours; cursor uses the cursor "
+                         + "colour, usually white, which makes the text stand out.",
+                  values: "palette · cursor", defaultValue: "palette"),
+        ]),
+
         Section(title: "Light", blurb: "Glow, contrast and grain.", entries: [
             Entry(name: "bloomStrength", summary: "How strongly bright glyphs bleed into their surroundings.",
                   values: "0 to 1", defaultValue: "0.7"),

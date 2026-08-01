@@ -506,6 +506,16 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
         linkFuBlurb.textColor = .tertiaryLabelColor
         content.addSubview(linkFuBlurb)
 
+        // Words and the clock live in their own window: nearly twenty controls
+        // that belong together, and no room left here for them.
+        let textOptions = NSButton(title: "Words & Clock…", target: self,
+                                   action: #selector(showTextOptions(_:)))
+        textOptions.frame = NSRect(x: px + 150, y: y + 12, width: pw - 150, height: 26)
+        textOptions.bezelStyle = .rounded
+        textOptions.identifier = .init("textOptionsButton")
+        textOptions.toolTip = "What the rain says: a clock, and words woven into it"
+        content.addSubview(textOptions)
+
         y -= 44
 
         let backgroundHeading = NSTextField(labelWithString: "Background picture")
@@ -587,6 +597,10 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
 
     @objc private func showLinkFu(_ sender: Any) {
         LinkFuWindow.show()
+    }
+
+    @objc private func showTextOptions(_ sender: Any) {
+        TextOptionsWindow.show()
     }
 
     @objc private func chooseBackgroundImage(_ sender: Any) {

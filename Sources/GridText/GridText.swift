@@ -1,0 +1,265 @@
+import CoreGraphics
+import CoreText
+import Foundation
+
+/// Text written into the rain's own grid of cells.
+///
+/// Everything the simulation does is per cell — one texel per cell in the
+/// state textures, not per pixel — so putting text into the rain means
+/// deciding, for each cell, whether it belongs to a letter. That is all this
+/// does. The result is a small grid the shaders read alongside the rain state.
+///
+/// Two ways to write, from the same grid:
+///
+/// * **Shape.** The text is drawn *large* and the cells inside its letterforms
+///   are marked. The word or the time emerges as a silhouette picked out of
+///   falling code. Works with any glyph set, including the film's, because it
+///   only says which cells are emphasised — never what they draw.
+/// * **Letters.** One character per cell, so the text reads at the rain's own
+///   scale. This one does need Latin glyphs to draw, which is what the message
+///   atlas is for.
+///
+/// The grid is tiny (80×80 by default), so rasterising into it costs a
+/// fraction of a millisecond and happens only when what it says changes.
+enum GridText {
+
+    /// What one cell has been told to do.
+    struct Cell: Equatable {
+        /// How much of this cell is inside a letterform, 0…1. Drives
+        /// brightness; in letters mode it is the fade of the character.
+        var emphasis: Float = 0
+        /// Index into the message atlas, or -1 for "draw the rain's own
+        /// glyph". Only set in letters mode.
+        var letter: Int = -1
+    }
+
+    struct Grid {
+        let columns: Int
+        let rows: Int
+        var cells: [Cell]
+
+        init(columns: Int, rows: Int) {
+            self.columns = max(1, columns)
+            self.rows = max(1, rows)
+            cells = Array(repeating: Cell(), count: self.columns * self.rows)
+        }
+
+        subscript(column: Int, row: Int) -> Cell {
+            get { cells[row * columns + column] }
+            set { cells[row * columns + column] = newValue }
+        }
+
+        var isEmpty: Bool { !cells.contains { $0.emphasis > 0 || $0.letter >= 0 } }
+
+        /// Combines two grids by taking whichever cell says more. Used to lay
+        /// a word over a clock without either needing to know about the other.
+        mutating func merge(_ other: Grid) {
+            guard other.columns == columns, other.rows == rows else { return }
+            for i in cells.indices where other.cells[i].emphasis > cells[i].emphasis {
+                cells[i] = other.cells[i]
+            }
+        }
+    }
+
+    /// Where in the grid a piece of text sits, in cells from the top-left.
+    struct Placement {
+        var centreColumn: Double
+        var centreRow: Double
+    }
+
+    // MARK: - Shape
+
+    /// Draws text large and marks the cells its letterforms cover.
+    ///
+    /// `heightFraction` is the cap height as a share of the grid's height, and
+    /// `screenAspect` squeezes the drawing horizontally: the rain's grid is
+    /// square in *cells* but is stretched across the whole screen, so text
+    /// drawn without that correction comes out wide.
+    static func shape(_ text: String,
+                      in grid: inout Grid,
+                      fontNamed fontName: String?,
+                      heightFraction: Double,
+                      placement: Placement,
+                      screenAspect: Float,
+                      fade: Double) {
+        shape(lines: [(text, 1.0)], in: &grid, fontNamed: fontName,
+              heightFraction: heightFraction, placement: placement,
+              screenAspect: screenAspect, fade: fade)
+    }
+
+    /// Several lines, each at its own share of the size.
+    ///
+    /// A clock with the date under it is the reason this exists: putting both
+    /// on one line means shrinking the time until neither can be read, which
+    /// is the wrong trade for something you glance at.
+    static func shape(lines: [(text: String, scale: Double)],
+                      in grid: inout Grid,
+                      fontNamed fontName: String?,
+                      heightFraction: Double,
+                      placement: Placement,
+                      screenAspect: Float,
+                      fade: Double) {
+
+        let drawable = lines.filter {
+            !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+        guard !drawable.isEmpty, fade > 0 else { return }
+
+        // Rasterise at a few times the grid resolution and average down, so a
+        // cell that a stroke only clips reads as partly covered rather than
+        // being an all-or-nothing decision. That is what keeps the edges of
+        // big letters from looking like a staircase.
+        let supersample = 4
+        let width = grid.columns * supersample
+        let height = grid.rows * supersample
+
+        var pixels = [UInt8](repeating: 0, count: width * height)
+        let context = pixels.withUnsafeMutableBytes { raw in
+            CGContext(data: raw.baseAddress, width: width, height: height,
+                      bitsPerComponent: 8, bytesPerRow: width,
+                      space: CGColorSpaceCreateDeviceGray(),
+                      bitmapInfo: CGImageAlphaInfo.none.rawValue)
+        }
+        guard let context else { return }
+
+        // Grid space is square in cells; the screen is not. Squeezing by the
+        // aspect here is what makes a circle drawn in the grid come out round
+        // on screen.
+        let squeeze = CGFloat(1 / max(0.01, screenAspect))
+
+        struct Measured {
+            var line: CTLine
+            var width: CGFloat
+            var ascent: CGFloat
+            var descent: CGFloat
+        }
+
+        // CoreText's own attribute keys, not AppKit's: the colour one asks it
+        // to draw in whatever the context is set to, which is the only way to
+        // be sure the text is not drawn black on black.
+        func measure(_ text: String, _ size: Double) -> Measured {
+            let font = resolveFont(fontName, size: max(4, size))
+            let line = CTLineCreateWithAttributedString(NSAttributedString(
+                string: text,
+                attributes: [
+                    kCTFontAttributeName as NSAttributedString.Key: font,
+                    kCTForegroundColorFromContextAttributeName as NSAttributedString.Key: true,
+                ]))
+            var ascent: CGFloat = 0, descent: CGFloat = 0, leading: CGFloat = 0
+            let width = CGFloat(CTLineGetTypographicBounds(line, &ascent, &descent, &leading))
+            return Measured(line: line, width: width, ascent: ascent, descent: descent)
+        }
+
+        let texts = drawable.map { $0.text.trimmingCharacters(in: .whitespacesAndNewlines) }
+        let basePointSize = heightFraction * Double(height)
+        var measured = zip(texts, drawable).map { measure($0, basePointSize * $1.scale) }
+        guard measured.allSatisfy({ $0.width > 0 }) else { return }
+
+        // Text too wide for the grid would run off both sides and be
+        // unreadable, so everything shrinks together to fit. A clock with
+        // seconds is half again as wide as one without, and nobody wants to
+        // discover that by having the hours disappear off the edge.
+        let usable = CGFloat(width) * 0.94
+        let widest = measured.map { $0.width * squeeze }.max() ?? 0
+        if widest > usable {
+            let shrink = Double(usable / widest)
+            measured = zip(texts, drawable).map {
+                measure($0, basePointSize * $1.scale * shrink)
+            }
+            guard measured.allSatisfy({ $0.width > 0 }) else { return }
+        }
+
+        let gap = CGFloat(basePointSize) * 0.18
+        let totalHeight = measured.reduce(CGFloat(0)) { $0 + $1.ascent + $1.descent }
+            + gap * CGFloat(max(0, measured.count - 1))
+
+        let centreX = CGFloat(placement.centreColumn / Double(grid.columns)) * CGFloat(width)
+        // CoreGraphics draws with y up; the grid is indexed from the top.
+        let centreY = CGFloat(1 - placement.centreRow / Double(grid.rows)) * CGFloat(height)
+
+        context.saveGState()
+        context.setFillColor(gray: 1, alpha: 1)
+        context.translateBy(x: centreX, y: centreY)
+        context.scaleBy(x: squeeze, y: 1)
+
+        var cursor = totalHeight / 2
+        for item in measured {
+            cursor -= item.ascent
+            context.saveGState()
+            // Centre on the text's own ink, not its typographic box, so a
+            // string of digits sits where it looks like it should.
+            context.translateBy(x: -item.width / 2, y: cursor)
+            context.textPosition = .zero
+            CTLineDraw(item.line, context)
+            context.restoreGState()
+            cursor -= item.descent + gap
+        }
+        context.restoreGState()
+
+        // Average each block of supersamples down into its cell.
+        let inverse = 1.0 / Float(supersample * supersample * 255)
+        for row in 0..<grid.rows {
+            for column in 0..<grid.columns {
+                var total = 0
+                for y in 0..<supersample {
+                    let line = (row * supersample + y) * width + column * supersample
+                    for x in 0..<supersample {
+                        total += Int(pixels[line + x])
+                    }
+                }
+                guard total > 0 else { continue }
+                let coverage = Float(total) * inverse * Float(fade)
+                if coverage > grid[column, row].emphasis {
+                    grid[column, row].emphasis = min(1, coverage)
+                }
+            }
+        }
+    }
+
+    // MARK: - Letters
+
+    /// Places one character per cell.
+    ///
+    /// `indexOfCharacter` maps a character to its cell in the message atlas;
+    /// anything it cannot place is skipped, so a missing glyph leaves a gap
+    /// rather than drawing the wrong letter.
+    static func letters(_ text: String,
+                        in grid: inout Grid,
+                        placement: Placement,
+                        vertical: Bool,
+                        fade: Double,
+                        indexOfCharacter: (Character) -> Int?) {
+
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, fade > 0 else { return }
+
+        let characters = Array(trimmed)
+        let count = characters.count
+        let startColumn = placement.centreColumn - (vertical ? 0 : Double(count - 1) / 2)
+        let startRow = placement.centreRow - (vertical ? Double(count - 1) / 2 : 0)
+
+        for (offset, character) in characters.enumerated() {
+            let column = Int((startColumn + (vertical ? 0 : Double(offset))).rounded())
+            let row = Int((startRow + (vertical ? Double(offset) : 0)).rounded())
+            guard column >= 0, column < grid.columns, row >= 0, row < grid.rows else { continue }
+            // A space carries no glyph but still belongs to the word, so it
+            // reserves its cell and shows nothing.
+            guard !character.isWhitespace else { continue }
+            guard let index = indexOfCharacter(character) else { continue }
+            grid[column, row] = Cell(emphasis: Float(min(1, fade)), letter: index)
+        }
+    }
+
+    // MARK: - Fonts
+
+    /// The requested family, or a monospaced system face — which is the right
+    /// default for a clock, where digits that change width make the whole
+    /// thing jitter.
+    static func resolveFont(_ name: String?, size: Double) -> CTFont {
+        if let name, !name.trimmingCharacters(in: .whitespaces).isEmpty,
+           let font = try? FontOutlines.font(named: name, size: CGFloat(size)) {
+            return font
+        }
+        return CTFontCreateWithName("Menlo-Bold" as CFString, CGFloat(size), nil)
+    }
+}
