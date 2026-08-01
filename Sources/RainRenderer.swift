@@ -479,7 +479,7 @@ final class RainRenderer {
         if !textDirector.isIdle {
             let wanted = textDirector.requiredCharacters()
             if let set = try? CustomGlyphSet.resolve(
-                fontNamed: config.textFont.isEmpty ? "Menlo" : config.textFont,
+                fontNamed: config.resolvedTextFont,
                 characters: wanted),
                let texture = try? TextureLoader.loadImage(atPath: set.atlasURL.path,
                                                           device: device) {

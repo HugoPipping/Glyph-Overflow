@@ -243,6 +243,10 @@ enum ParameterReference {
                   summary: "Words woven into the rain, taking turns. Separate them with "
                          + "vertical bars in a link, or with newlines in the panel.",
                   values: "any text", defaultValue: "none"),
+            Entry(name: "showWords",
+                  summary: "Whether the phrases are shown. Separate from the list itself, "
+                         + "so switching them off keeps what you wrote.",
+                  values: "true · false", defaultValue: "true"),
             Entry(name: "wordStyle", summary: "How each word is drawn.",
                   values: "letters · shape", defaultValue: "letters"),
             Entry(name: "wordSize",
@@ -275,9 +279,16 @@ enum ParameterReference {
             Entry(name: "textFade", summary: "Seconds of fade at each end of an appearance.",
                   values: "0.05 to 10", defaultValue: "0.8"),
             Entry(name: "textFont",
-                  summary: "Typeface for the text. Empty means a monospaced system face, "
-                         + "which keeps a clock from jittering as its digits change width.",
-                  values: "any installed family", defaultValue: "monospaced system"),
+                  summary: "Typeface for the text. Empty uses the default, which is a "
+                         + "moderate sans — the whole alphabet shares one baseline and "
+                         + "one scale, so extremes of height or weight cost legibility.",
+                  values: "any installed family",
+                  defaultValue: MatrixConfig.defaultTextFont),
+            Entry(name: "textBold",
+                  summary: "Draws the text in the family's own bold face. A family "
+                         + "without one is left as it is. Very heavy faces can close up "
+                         + "the holes in a, e and g at the atlas's cell size.",
+                  values: "true · false", defaultValue: "false"),
             Entry(name: "textColor",
                   summary: "palette takes the rain's own colours; cursor uses the cursor "
                          + "colour, usually white, which makes the text stand out.",

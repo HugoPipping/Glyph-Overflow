@@ -37,7 +37,16 @@ final class GridTextDirector {
     /// True when nothing is configured to say anything, so the renderer can
     /// skip the whole path.
     var isIdle: Bool {
-        !config.clock && GridTextDirector.wordList(config.words).isEmpty
+        !config.clock && phrases.isEmpty
+    }
+
+    /// The phrases to show right now: the list, unless it is switched off.
+    ///
+    /// Everything asks this rather than `wordList(config.words)` directly, so
+    /// that the toggle cannot be honoured in one place and forgotten in
+    /// another — the schedule, the atlas and the drawing all have to agree.
+    var phrases: [String] {
+        config.showWords ? GridTextDirector.wordList(config.words) : []
     }
 
     /// The words, split on newlines or vertical bars — a text box wants
@@ -100,14 +109,14 @@ final class GridTextDirector {
                         row += 2
                     }
                 } else {
-                    GridText.shape(lines: clockLines(), in: &grid, fontNamed: config.textFont,
+                    GridText.shape(lines: clockLines(), in: &grid, fontNamed: config.resolvedTextFont,
                                    heightFraction: config.clockSize, placement: placement,
                                    screenAspect: screenAspect, fade: fade)
                 }
             }
         }
 
-        let words = GridTextDirector.wordList(config.words)
+        let words = phrases
         if !words.isEmpty {
             updateWord(words: words, columns: columns, rows: rows, time: time)
             if let active = activeWord {
@@ -166,7 +175,7 @@ final class GridTextDirector {
                                       fade: config.textFade) * 32).rounded()
                 if fade > 0 { parts.append("w:\(active.text):\(active.startedAt):\(fade)") }
             }
-        } else if !GridTextDirector.wordList(config.words).isEmpty, time >= nextWordAt {
+        } else if !phrases.isEmpty, time >= nextWordAt {
             // A word is due but has not started, because starting one happens
             // in grid(). Saying so here is what gets grid() called at all —
             // without it the schedule would stall the moment the signature
@@ -188,7 +197,7 @@ final class GridTextDirector {
                 characters += "0123456789 "
             }
         }
-        characters += GridTextDirector.wordList(config.words).joined()
+        characters += phrases.joined()
         return characters
     }
 
@@ -391,7 +400,7 @@ final class GridTextDirector {
             GridText.letters(text, in: &grid, placement: placement, vertical: vertical,
                              fade: fade, indexOfCharacter: indexOfCharacter)
         } else {
-            GridText.shape(text, in: &grid, fontNamed: config.textFont,
+            GridText.shape(text, in: &grid, fontNamed: config.resolvedTextFont,
                            heightFraction: size, placement: placement,
                            screenAspect: screenAspect, fade: fade)
         }

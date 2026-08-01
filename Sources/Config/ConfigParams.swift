@@ -205,6 +205,7 @@ enum ConfigParams {
         t["clockHold"] = number("clockHold", lo: 0.5, hi: 3600) { c, v in c.clockHold = v }
 
         t["words"] = text("words") { c, v in c.words = v }
+        t["showWords"] = flag("showWords") { c, v in c.showWords = v }
         t["wordStyle"] = text("wordStyle") { c, v in c.wordStyle = v }
         t["wordSize"] = number("wordSize", lo: 0.05, hi: 1) { c, v in c.wordSize = v }
         t["wordPlacement"] = text("wordPlacement") { c, v in c.wordPlacement = v }
@@ -218,6 +219,7 @@ enum ConfigParams {
         }
         t["textFade"] = number("textFade", lo: 0.05, hi: 10) { c, v in c.textFade = v }
         t["textFont"] = text("textFont") { c, v in c.textFont = v }
+        t["textBold"] = flag("textBold") { c, v in c.textBold = v }
         t["textColor"] = text("textColorSource") { c, v in c.textColorSource = v }
 
         // Glyphs from an installed font. Not in the original.
@@ -299,9 +301,9 @@ enum ConfigParams {
         "clickRipples", "clickRipplesAtPointer", "clickRippleSpeed",
         "clock", "clockStyle", "clock24", "clockSeconds", "clockDate", "clockSize",
         "clockPosition", "clockEvery", "clockHold",
-        "words", "wordStyle", "wordSize", "wordPlacement", "wordOrientation", "wordReveal",
-        "wordEvery", "wordHold",
-        "textLegibility", "textFade", "textFont", "textColor",
+        "words", "showWords", "wordStyle", "wordSize", "wordPlacement",
+        "wordOrientation", "wordReveal", "wordEvery", "wordHold",
+        "textLegibility", "textFade", "textFont", "textBold", "textColor",
         "layers", "frontLayer",
         "layer1Scale", "layer1Brightness", "layer1FallSpeed", "layer1Drops",
         "layer1CycleSpeed", "layer1Blur",

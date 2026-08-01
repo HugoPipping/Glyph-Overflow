@@ -24,6 +24,7 @@ final class TextOptionsWindow: NSObject, NSWindowDelegate {
     private var clockHoldField: NSTextField!
 
     private var wordsView: NSTextView!
+    private var showWordsCheck: NSButton!
     private var wordStylePopup: NSPopUpButton!
     private var wordOrientationPopup: NSPopUpButton!
     private var wordPlacementPopup: NSPopUpButton!
@@ -35,8 +36,12 @@ final class TextOptionsWindow: NSObject, NSWindowDelegate {
     private var legibilitySlider: NSSlider!
     private var fadeField: NSTextField!
     private var fontPopup: NSPopUpButton!
+    private var boldCheck: NSButton!
     private var colorPopup: NSPopUpButton!
     private var warningLabel: NSTextField!
+
+    /// The menu entry standing in for "whatever the default is".
+    static let defaultFontItem = "(default — \(MatrixConfig.defaultTextFont))"
 
     private static let styles = ["shape", "letters"]
     private static let positions = ["centre", "top", "bottom", "random"]
@@ -68,7 +73,7 @@ final class TextOptionsWindow: NSObject, NSWindowDelegate {
             // Tall enough for every row with room to spare underneath — the
             // panel test measures that, because the first version ran forty
             // points off the bottom edge.
-            contentRect: NSRect(x: 0, y: 0, width: 560, height: 800),
+            contentRect: NSRect(x: 0, y: 0, width: 560, height: 866),
             styleMask: [.titled, .closable],
             backing: .buffered,
             defer: false)
@@ -87,10 +92,10 @@ final class TextOptionsWindow: NSObject, NSWindowDelegate {
     // MARK: - Layout
 
     private func build() {
-        let content = NSView(frame: NSRect(x: 0, y: 0, width: 560, height: 800))
+        let content = NSView(frame: NSRect(x: 0, y: 0, width: 560, height: 866))
         window.contentView = content
 
-        var y: CGFloat = 800 - 40
+        var y: CGFloat = 866 - 40
         let labelX: CGFloat = 20
         let labelWidth: CGFloat = 150
         let controlX: CGFloat = 180
@@ -184,6 +189,8 @@ final class TextOptionsWindow: NSObject, NSWindowDelegate {
 
         heading("Words in the rain")
 
+        showWordsCheck = check("Show the phrases", "showWordsCheck")
+
         label("Words")
         let scroll = NSScrollView(frame: NSRect(x: controlX, y: y - 66, width: controlWidth,
                                                 height: 86))
@@ -227,8 +234,13 @@ final class TextOptionsWindow: NSObject, NSWindowDelegate {
         legibilitySlider.toolTip = "At the left, text only shows where rain happens to be "
             + "falling through it. At the right it is lit whether or not anything is there."
         fadeField = numberField("Fade (s)", "fadeField")
-        fontPopup = popup("Typeface", ["(monospaced system)"] + FontOutlines.installedFamilies(),
+        fontPopup = popup("Typeface", [TextOptionsWindow.defaultFontItem]
+                            + FontOutlines.installedFamilies(),
                           "textFontPopup")
+        boldCheck = check("Bold", "textBoldCheck")
+        boldCheck.toolTip = "Uses the family's own bold face. A family without one is left "
+            + "as it is. Very heavy faces can close up the holes in a, e and g at the "
+            + "atlas's cell size."
         colorPopup = popup("Colour", TextOptionsWindow.colours, "textColorPopup")
         colorPopup.toolTip = "palette takes the rain's own colours; cursor uses the cursor "
             + "colour, usually white, which makes the text stand out."
@@ -259,6 +271,7 @@ final class TextOptionsWindow: NSObject, NSWindowDelegate {
         clockEveryField.stringValue = format(config.clockEvery)
         clockHoldField.stringValue = format(config.clockHold)
 
+        showWordsCheck.state = config.showWords ? .on : .off
         if wordsView.string != config.words { wordsView.string = config.words }
         wordStylePopup.selectItem(withTitle:
             TextOptionsWindow.styles.contains(config.wordStyle) ? config.wordStyle : "letters")
@@ -270,7 +283,11 @@ final class TextOptionsWindow: NSObject, NSWindowDelegate {
                 ? config.wordPlacement : "random")
         wordRevealPopup.selectItem(withTitle:
         TextOptionsWindow.reveals.contains(config.wordReveal) ? config.wordReveal : "cursor")
-    wordRevealPopup.isEnabled = config.wordStyle == "letters"
+        wordRevealPopup.isEnabled = config.showWords && config.wordStyle == "letters"
+        let phraseControls: [NSControl] = [wordStylePopup, wordOrientationPopup,
+                                           wordPlacementPopup, wordSizeSlider,
+                                           wordEveryField, wordHoldField]
+        for control in phraseControls { control.isEnabled = config.showWords }
     wordSizeSlider.doubleValue = config.wordSize
         wordEveryField.stringValue = format(config.wordEvery)
         wordHoldField.stringValue = format(config.wordHold)
@@ -278,8 +295,9 @@ final class TextOptionsWindow: NSObject, NSWindowDelegate {
         legibilitySlider.doubleValue = config.textLegibility
         fadeField.stringValue = format(config.textFade)
         fontPopup.selectItem(withTitle: config.textFont.isEmpty
-                             ? "(monospaced system)" : config.textFont)
+                             ? TextOptionsWindow.defaultFontItem : config.textFont)
         if fontPopup.selectedItem == nil { fontPopup.selectItem(at: 0) }
+        boldCheck.state = config.textBold ? .on : .off
         colorPopup.selectItem(withTitle:
             TextOptionsWindow.colours.contains(config.textColorSource)
                 ? config.textColorSource : "palette")
@@ -288,7 +306,8 @@ final class TextOptionsWindow: NSObject, NSWindowDelegate {
         // to make a letter out of, and there is no way to tell from the
         // control itself that the grid is too coarse.
         let usingShape = (config.clock && config.clockStyle == "shape")
-            || (!GridTextDirector.wordList(config.words).isEmpty && config.wordStyle == "shape")
+            || (config.showWords && !GridTextDirector.wordList(config.words).isEmpty
+                && config.wordStyle == "shape")
         if usingShape && config.numColumns < TextOptionsWindow.columnsNeededForShape {
             warningLabel.stringValue = "Only \(config.numColumns) columns: shape style needs "
                 + "about \(TextOptionsWindow.columnsNeededForShape) to make a readable letter. "
@@ -325,6 +344,8 @@ final class TextOptionsWindow: NSObject, NSWindowDelegate {
         case clockHoldField:
             settings.set("clockHold", number(clockHoldField, default: 10))
 
+        case showWordsCheck:
+            settings.set("showWords", showWordsCheck.state == .on ? nil : "false")
         case wordStylePopup:
             settings.set("wordStyle", value(wordStylePopup, default: "letters"))
         case wordOrientationPopup:
@@ -348,6 +369,8 @@ final class TextOptionsWindow: NSObject, NSWindowDelegate {
         case fontPopup:
             let title = fontPopup.titleOfSelectedItem ?? ""
             settings.set("textFont", fontPopup.indexOfSelectedItem == 0 ? nil : title)
+        case boldCheck:
+            settings.set("textBold", boldCheck.state == .on ? "true" : nil)
         case colorPopup:
             settings.set("textColor", value(colorPopup, default: "palette"))
         default:

@@ -585,18 +585,30 @@ constant float2 kDefocusTaps[8] = {
 /// Taps that fall outside the cell return nothing rather than sampling, which
 /// keeps a blurred glyph from bleeding into whatever sits in the neighbouring
 /// atlas cell — those are unrelated characters, not more of this one.
+///
+/// `atlasStep` is how far one screen pixel moves across the atlas, and it must
+/// be measured by the caller from the **continuous** grid coordinate. Taking
+/// `fwidth(atlasUV)` here instead looks equivalent and is not: the local
+/// coordinate is a `fract()`, so its derivative explodes on every cell seam.
+/// The whole 2x2 quad straddling a seam then loses its sharpening term, falls
+/// back to the raw distance field, and draws a faint rectangle around the cell.
+/// Against the rain that is invisible — the film's glyphs sit well inside their
+/// cells — but a message glyph reaches its cell edge, so every written letter
+/// wore a box. Diagnosed by rendering with the rain switched off and the boxes
+/// staying put.
 static inline float sampleGlyphCoverage(texture2d<float> atlas,
                                         float2 localUV,
                                         float2 cell,
                                         float2 gridSize,
                                         float2 atlasSize,
-                                        float pxRange) {
+                                        float pxRange,
+                                        float2 atlasStep) {
     if (localUV.x < 0.0 || localUV.x > 1.0 || localUV.y < 0.0 || localUV.y > 1.0) {
         return 0.0;
     }
     float2 atlasUV = (localUV + cell) / gridSize;
     float2 unitRange = float2(pxRange) / atlasSize;
-    float2 screenTexSize = float2(1.0) / fwidth(atlasUV);
+    float2 screenTexSize = float2(1.0) / max(atlasStep, float2(1e-8));
     float screenPxRange = max(0.5 * dot(unitRange, screenTexSize), 1.0);
 
     float signedDistance = median3(atlas.sample(linearSampler, atlasUV).rgb);
@@ -617,22 +629,25 @@ static inline float blurredCoverage(texture2d<float> atlas,
                                     float2 gridSize,
                                     float2 atlasSize,
                                     float pxRange,
-                                    float defocus) {
+                                    float defocus,
+                                    float2 atlasStep) {
     if (defocus <= 0.02) {
-        return sampleGlyphCoverage(atlas, localUV, cell, gridSize, atlasSize, pxRange);
+        return sampleGlyphCoverage(atlas, localUV, cell, gridSize, atlasSize,
+                                   pxRange, atlasStep);
     }
 
     // Radius in cell units. A whole cell wide at full defocus would smear a
     // glyph across its neighbours' space, so this stays well under that.
     float radius = defocus * 0.30;
 
-    float total = sampleGlyphCoverage(atlas, localUV, cell, gridSize, atlasSize, pxRange);
+    float total = sampleGlyphCoverage(atlas, localUV, cell, gridSize, atlasSize,
+                                      pxRange, atlasStep);
     for (int i = 0; i < 8; i++) {
         total += sampleGlyphCoverage(atlas, localUV + kDefocusTaps[i] * radius,
-                                     cell, gridSize, atlasSize, pxRange);
+                                     cell, gridSize, atlasSize, pxRange, atlasStep);
         // A second, tighter ring keeps the middle from hollowing out.
         total += sampleGlyphCoverage(atlas, localUV + kDefocusTaps[i] * radius * 0.5,
-                                     cell, gridSize, atlasSize, pxRange);
+                                     cell, gridSize, atlasSize, pxRange, atlasStep);
     }
     return total / 17.0;
 }
@@ -645,10 +660,17 @@ static inline float2 getSymbol(float2 uv, float index,
                                bool fromMessage,
                                bool blankCell,
                                float defocus) {
-    uv = fract(uv * float2(u.numColumns, u.numRows));
+    float2 gridUV = uv * float2(u.numColumns, u.numRows);
+
+    // How far one screen pixel travels across a cell, measured *before* the
+    // wrap. See `sampleGlyphCoverage` for why this cannot be taken afterwards.
+    float crop = clamp(1.0 - u.glyphEdgeCrop, 0.0, 1.0);
+    float2 cellStep = fwidth(gridUV) * crop;
+
+    uv = fract(gridUV);
     uv -= 0.5;
     uv = u.glyphTransform * uv;
-    uv *= clamp(1.0 - u.glyphEdgeCrop, 0.0, 1.0);
+    uv *= crop;
     uv += 0.5;
 
     // A blank cell inside a phrase draws nothing at all.
@@ -659,18 +681,20 @@ static inline float2 getSymbol(float2 uv, float index,
     if (fromMessage) {
         float2 cell = getSymbolUV(index, u.messageGridSize);
         float coverage = blurredCoverage(messageMSDF, uv, cell, u.messageGridSize,
-                                         u.messageMSDFSize, u.msdfPxRange, defocus);
+                                         u.messageMSDFSize, u.msdfPxRange, defocus,
+                                         cellStep / u.messageGridSize);
         return float2(coverage, 0.0);
     }
 
     float2 cell = getSymbolUV(index, u.glyphTextureGridSize);
+    float2 atlasStep = cellStep / u.glyphTextureGridSize;
 
     float2 symbol = float2(0.0);
     symbol.r = blurredCoverage(glyphMSDF, uv, cell, u.glyphTextureGridSize,
-                               u.glyphMSDFSize, u.msdfPxRange, defocus);
+                               u.glyphMSDFSize, u.msdfPxRange, defocus, atlasStep);
     if (u.isolateGlint != 0) {
         symbol.g = blurredCoverage(glintMSDF, uv, cell, u.glyphTextureGridSize,
-                                   u.glintMSDFSize, u.msdfPxRange, defocus);
+                                   u.glintMSDFSize, u.msdfPxRange, defocus, atlasStep);
     }
     return symbol;
 }

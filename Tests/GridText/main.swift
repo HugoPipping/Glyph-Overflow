@@ -362,6 +362,39 @@ check("a longer phrase takes longer to write",
       cursorDirector.cursorTotal("FOLLOW THE WHITE RABBIT")
         > cursorDirector.cursorTotal("WAKE UP"))
 
+// MARK: - The phrases toggle
+//
+// Switching phrases off used to mean emptying the list, which threw the
+// phrases away. The toggle has to reach every place that consults the list —
+// the schedule, the atlas's character set, and the drawing — or it would look
+// switched off while still costing work, or worse, still draw.
+
+var toggled = MatrixConfig()
+toggled.words = "WAKE UP|FOLLOW THE WHITE RABBIT"
+toggled.wordEvery = 0
+toggled.wordHold = 3600
+toggled.wordReveal = "fade"
+
+let showing = GridTextDirector(config: toggled, now: { moment(12, 0) })
+let shown = lit(showing.grid(columns: 60, rows: 60, time: 4, screenAspect: 1.6,
+                             indexOfCharacter: index))
+check("phrases draw when they are switched on", shown > 0, "\(shown) cells")
+
+toggled.showWords = false
+let hidden = GridTextDirector(config: toggled, now: { moment(12, 0) })
+check("and nothing at all when switched off",
+      lit(hidden.grid(columns: 60, rows: 60, time: 4, screenAspect: 1.6,
+                      indexOfCharacter: index)) == 0)
+check("the list itself is untouched", toggled.words.contains("WAKE UP"))
+check("switched-off phrases are idle work nobody has to do", hidden.isIdle)
+check("and their characters stay out of the atlas",
+      !hidden.requiredCharacters().contains("W"))
+
+// A clock still works with the phrases off — the toggle is theirs alone.
+toggled.clock = true
+let clockOnly = GridTextDirector(config: toggled, now: { moment(12, 0) })
+check("a clock is unaffected by the phrases being off", !clockOnly.isIdle)
+
 print("")
 print("\(checks - failures)/\(checks) checks passed")
 exit(failures == 0 ? 0 : 1)

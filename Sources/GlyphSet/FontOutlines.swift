@@ -169,6 +169,24 @@ enum FontOutlines {
         return font
     }
 
+    /// The bold face of a family, or the family itself when it has none.
+    ///
+    /// Names the concrete face rather than asking for a synthesised bold: the
+    /// atlas is built from real outlines, and there is nothing to embolden a
+    /// path with here. A family with no bold quietly stays as it is, which
+    /// beats failing to build an atlas over a checkbox.
+    static func boldFace(of name: String) -> String {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !trimmed.contains("/") else { return name }
+
+        let base = CTFontCreateWithName(trimmed as CFString, 16, nil)
+        guard let bold = CTFontCreateCopyWithSymbolicTraits(
+                base, 16, nil, .traitBold, .traitBold) else { return name }
+
+        let postScript = (CTFontCopyPostScriptName(bold) as String?) ?? ""
+        return postScript.isEmpty ? name : postScript
+    }
+
     /// Family names of every installed font, for the settings panel.
     static func installedFamilies() -> [String] {
         let collection = CTFontCollectionCreateFromAvailableFonts(nil)
@@ -282,4 +300,18 @@ enum FontOutlines {
 
 @inline(__always) func isNearlyZero(_ p: CGPoint) -> Bool {
     abs(p.x) < 1e-9 && abs(p.y) < 1e-9
+}
+
+extension MatrixConfig {
+    /// The face the message atlas is actually built from.
+    ///
+    /// Everything that rasterises text goes through here — the atlas builder
+    /// and both `GridText` callers — so the shapes measured on the CPU are the
+    /// shapes drawn on the GPU. Lives here rather than on the config itself
+    /// because the config layer is compiled alone for the parity test, with no
+    /// CoreText in scope.
+    var resolvedTextFont: String {
+        let family = textFont.isEmpty ? MatrixConfig.defaultTextFont : textFont
+        return textBold ? FontOutlines.boldFace(of: family) : family
+    }
 }

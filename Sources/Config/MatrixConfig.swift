@@ -203,6 +203,12 @@ struct MatrixConfig {
 
     /// Words woven into the rain, separated by newlines or vertical bars.
     var words = ""
+    /// Whether those words are actually shown.
+    ///
+    /// Separate from `words` on purpose: clearing the list used to be the only
+    /// way to turn phrases off, which meant switching them off threw the
+    /// phrases away. This keeps them.
+    var showWords = true
     var wordStyle = "letters"
     /// Cap height as a share of the grid's height, in shape style.
     var wordSize: Double = 0.25
@@ -226,9 +232,24 @@ struct MatrixConfig {
     var textLegibility: Double = 0.5
     /// Seconds of fade at each end of an appearance.
     var textFade: Double = 0.8
-    /// Typeface for the text. Empty means a monospaced system face, which
-    /// keeps a clock from jittering as its digits change width.
+    /// Typeface for the text. Empty means the default below.
     var textFont = ""
+    /// Draw the text in the family's bold face.
+    ///
+    /// Worth knowing: bold is not free in an MSDF. Heavy strokes at the atlas's
+    /// cell size start to close their own counters — the holes in a, e and g —
+    /// so a very heavy family may need a larger cell rather than this flag.
+    var textBold = false
+
+    /// What `textFont` falls back to.
+    ///
+    /// A shared baseline and a single scale mean the whole alphabet has to fit
+    /// one band, so the default wants moderate ascenders and an open lowercase.
+    /// Placeholder until the specimen is identified.
+    /// (`resolvedTextFont`, which turns this plus `textBold` into a concrete
+    /// face, lives beside `FontOutlines` — the config layer is built on its own
+    /// for the parity test and cannot see the font code.)
+    static let defaultTextFont = "Optima"
     /// "palette" takes the rain's own colours; "cursor" uses the cursor colour,
     /// which is usually white and makes the text stand out.
     var textColorSource = "palette"
