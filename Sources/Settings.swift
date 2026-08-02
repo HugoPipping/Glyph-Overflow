@@ -1,7 +1,7 @@
 import Foundation
 import ScreenSaver
 
-/// Persistent settings, shared between the screensaver and the standalone app.
+/// Persistent settings. The app and the screensaver keep their own.
 ///
 /// The whole configuration is stored as **one query string** — the same
 /// vocabulary the original uses in its URLs. That choice does a lot of work:
@@ -9,21 +9,32 @@ import ScreenSaver
 /// saved preference are all the same format, so they can never disagree, and
 /// "link fu" is not a special case bolted on the side.
 ///
-/// ## Where it is stored, and why it isn't just UserDefaults
+/// ## Where it is stored, and why each side has its own
 ///
-/// The screensaver runs inside `legacyScreenSaver`, which is sandboxed. Its
-/// preference writes are redirected into
-/// `~/Library/Containers/com.apple.ScreenSaver.Engine.legacyScreenSaver/Data/`,
-/// while the standalone app — not sandboxed — writes to the real
-/// `~/Library/Preferences`. Using `ScreenSaverDefaults` alone therefore gives
-/// two independent files that never meet: settings changed in the app appear
-/// to do nothing when the screensaver runs, which is exactly what happened.
+/// The screensaver runs inside `legacyScreenSaver`, which is sandboxed: its
+/// home is a container, and anything it writes goes there. The app is not
+/// sandboxed and has the real home directory.
 ///
-/// So the store is one **plist file at an absolute path inside that
-/// container**. The sandboxed screensaver reaches it as its own home; the app
-/// reaches it by spelling the path out. Both end up on the same bytes.
-/// `ScreenSaverDefaults` is still written as a fallback, so nothing is lost if
-/// the container is unavailable.
+/// This used to be one file, at an absolute path *inside the screensaver's
+/// container*, which the app reached by spelling the path out. That did keep
+/// the two in step, at a price: reaching into another application's container
+/// is exactly what macOS asks permission for, so the app raised a "would like
+/// to access data from other apps" prompt every time it started.
+///
+/// So each side now keeps its own store, at the same path relative to its own
+/// home. Neither reads anything belonging to the other, and the screensaver is
+/// self-contained. The two are kept in step by hand instead — which the whole
+/// configuration being one link makes easy: copy it from Link-Fu on one side
+/// and paste it on the other.
+///
+/// The consequence worth knowing about is that anything else derived from
+/// `supportDirectory` is per-side too, imported glyph sets included: a glyph
+/// set added in the app is not visible to the screensaver, and has to be
+/// imported there as well.
+///
+/// `ScreenSaverDefaults` is still written alongside, and is what a brand-new
+/// store is seeded from — which is how each side carries its own existing
+/// settings over rather than starting blank.
 final class Settings {
 
     static let shared = Settings()
@@ -43,26 +54,25 @@ final class Settings {
     private init() {
         defaults = ScreenSaverDefaults(forModuleWithName: Settings.suiteName)
         legacyDefaults = ScreenSaverDefaults(forModuleWithName: "com.hugo.matrixrain")
-        seedSharedStoreIfNeeded()
+        seedStoreIfNeeded()
     }
 
-    /// First run after the shared store was introduced: copy whatever this
-    /// side had saved into it, so an existing setup is not silently reset.
+    /// First run with a store of this side's own: seed it from whatever this
+    /// side had saved, so an existing setup is not silently reset.
     ///
-    /// Whichever side runs first wins, and the two sides may have been out of
-    /// step precisely because of the bug this store fixes — so after updating,
-    /// it is worth confirming the settings once.
-    private func seedSharedStoreIfNeeded() {
+    /// Only ever this side's own data — see `olderStoreURLs`.
+    private func seedStoreIfNeeded() {
         guard ProcessInfo.processInfo.environment["GLYPH_SETTINGS_STORE"] == nil else { return }
         guard !FileManager.default.fileExists(atPath: Settings.storeURL.path) else { return }
 
-        // Carry settings over from before the rename, if there are any.
-        if let data = try? Data(contentsOf: Settings.legacyStoreURL),
-           let plist = try? PropertyListSerialization.propertyList(
-               from: data, options: [], format: nil) as? [String: Any],
-           !plist.isEmpty {
+        for older in Settings.olderStoreURLs {
+            guard let data = try? Data(contentsOf: older),
+                  let plist = try? PropertyListSerialization.propertyList(
+                      from: data, options: [], format: nil) as? [String: Any],
+                  !plist.isEmpty
+            else { continue }
             writeStore(plist)
-            NSLog("[GlyphOverflow] carried settings over from %@", Settings.legacyStoreURL.path)
+            NSLog("[GlyphOverflow] carried settings over from %@", older.path)
             return
         }
 
@@ -79,29 +89,28 @@ final class Settings {
         }
         guard !seed.isEmpty else { return }
         writeStore(seed)
-        NSLog("[GlyphOverflow] seeded shared settings at %@", Settings.storeURL.path)
+        NSLog("[GlyphOverflow] seeded settings at %@", Settings.storeURL.path)
     }
 
-    // MARK: - Shared file
+    // MARK: - The store file
 
     /// True when running inside any app sandbox — the screensaver host is.
     private static var isSandboxed: Bool {
         NSHomeDirectory().contains("/Library/Containers/")
     }
 
-    /// The one file both sides read and write.
+    /// The directory the settings file lives in, and with it everything else
+    /// this side keeps — generated glyph atlases, imported glyph sets.
     ///
-    /// GLYPH_SETTINGS_STORE redirects it. The test suite sets that, because
-    /// otherwise running the tests writes to — and, at teardown, wipes — the
-    /// real saved configuration. It did exactly that once.
-    /// The directory the settings file lives in, and with it anything else
-    /// both sides of the app have to agree on — generated glyph atlases, for
-    /// one. Derived from the store rather than rebuilt, so redirecting the
-    /// store in tests moves the whole lot to the throwaway location.
+    /// Derived from the store rather than built again, so redirecting the store
+    /// in tests moves the whole lot to the throwaway location with it.
     static var supportDirectory: URL {
         storeURL.deletingLastPathComponent()
     }
 
+    /// GLYPH_SETTINGS_STORE redirects the store. The test suite sets it,
+    /// because otherwise running the tests writes to — and, at teardown, wipes
+    /// — the real saved configuration. It did exactly that once.
     private static var storeURL: URL {
         if let override = ProcessInfo.processInfo.environment["GLYPH_SETTINGS_STORE"] {
             return URL(fileURLWithPath: override)
@@ -109,33 +118,31 @@ final class Settings {
         return defaultStoreURL
     }
 
+    /// This side's own store, under this side's own home.
+    ///
+    /// One expression for both, and that is the point: the screensaver's home
+    /// is its container and the app's is the real one, so the same path gives
+    /// two independent files with neither side reading the other's.
     private static var defaultStoreURL: URL {
-        let base: String
-        if isSandboxed {
-            // Already inside a container; our own home is the shared location.
-            base = NSHomeDirectory()
-        } else {
-            base = NSHomeDirectory()
-                + "/Library/Containers/com.apple.ScreenSaver.Engine.legacyScreenSaver/Data"
-        }
-        return URL(fileURLWithPath: base)
+        URL(fileURLWithPath: NSHomeDirectory())
             .appendingPathComponent("Library/Application Support/GlyphOverflow", isDirectory: true)
             .appendingPathComponent("settings.plist")
     }
 
-    /// Where settings lived before this fork was renamed.
+    /// Stores from earlier arrangements, read once on first run.
     ///
-    /// The store path is keyed to the product name, so renaming would
-    /// otherwise strand every saved setting and preset. Read once, on first
-    /// run, and then never again.
-    private static var legacyStoreURL: URL {
-        let base = isSandboxed
-            ? NSHomeDirectory()
-            : NSHomeDirectory()
-                + "/Library/Containers/com.apple.ScreenSaver.Engine.legacyScreenSaver/Data"
-        return URL(fileURLWithPath: base)
+    /// Only the pre-rename one is left. The old *shared* file lived in the
+    /// screensaver's container, which is the screensaver's own home, so for
+    /// that side the new path and the old one are the same file and there is
+    /// nothing to carry over. The app deliberately does not go looking for it:
+    /// that file is in someone else's container, and asking for it is the
+    /// permission prompt this change exists to remove. The app is seeded from
+    /// its own preferences instead.
+    private static var olderStoreURLs: [URL] {
+        guard isSandboxed else { return [] }
+        return [URL(fileURLWithPath: NSHomeDirectory())
             .appendingPathComponent("Library/Application Support/MatrixRain", isDirectory: true)
-            .appendingPathComponent("settings.plist")
+            .appendingPathComponent("settings.plist")]
     }
 
     private func readStore() -> [String: Any] {
@@ -168,9 +175,9 @@ final class Settings {
     /// The saved configuration, as a query string.
     var queryString: String {
         get {
-            if let shared = readStore()[Settings.queryKey] as? String { return shared }
-            // Nothing shared yet — fall back to whatever this side saved
-            // before, so upgrading does not silently reset someone's setup.
+            if let stored = readStore()[Settings.queryKey] as? String { return stored }
+            // No store yet — fall back to whatever this side saved before, so
+            // upgrading does not silently reset someone's setup.
             return defaults?.string(forKey: Settings.queryKey) ?? ""
         }
         set {
@@ -234,7 +241,7 @@ final class Settings {
 
     var presets: [String: String] {
         get {
-            if let shared = readStore()[Settings.presetsKey] as? [String: String] { return shared }
+            if let stored = readStore()[Settings.presetsKey] as? [String: String] { return stored }
             return defaults?.dictionary(forKey: Settings.presetsKey) as? [String: String] ?? [:]
         }
         set {

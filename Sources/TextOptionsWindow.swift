@@ -35,7 +35,6 @@ final class TextOptionsWindow: NSObject, NSWindowDelegate {
     private var wordHoldField: NSTextField!
     private var wordExitPopup: NSPopUpButton!
     private var wordCorruptSlider: NSSlider!
-    private var wordExitFadeSlider: NSSlider!
 
     private var legibilitySlider: NSSlider!
     private var fadeField: NSTextField!
@@ -245,8 +244,9 @@ final class TextOptionsWindow: NSObject, NSWindowDelegate {
             + "window. The phrase keeps its brightness while it turns back into code."
         wordExitPopup = popup("Then leaves by", TextOptionsWindow.exits, "wordExitPopup")
         wordExitPopup.toolTip = "fade empties the phrase from the top. wiped waits for a "
-            + "drop to fall through it. either is whichever happens first."
-        wordExitFadeSlider = slider("Fade out (s)", "wordExitFadeSlider", min: 0.05, max: 8)
+            + "drop to fall through it. either is whichever happens first. The fade takes "
+            + "the rain's own trail time \u{2014} how long a cell takes to go dark once a "
+            + "drop has passed it \u{2014} so there is nothing to set."
 
         y -= 8
 
@@ -322,13 +322,10 @@ final class TextOptionsWindow: NSObject, NSWindowDelegate {
         wordCorruptSlider.doubleValue = config.wordCorrupt
         wordExitPopup.selectItem(withTitle:
             TextOptionsWindow.exits.contains(config.wordExit) ? config.wordExit : "either")
-        wordExitFadeSlider.doubleValue = config.wordExitFade
         // The exit only exists for rain-written phrases; a faded word just fades.
         let rainWritten = config.wordStyle == "letters" && config.wordReveal == "cursor"
-        let exitControls: [NSControl] = [wordCorruptSlider, wordExitPopup, wordExitFadeSlider]
+        let exitControls: [NSControl] = [wordCorruptSlider, wordExitPopup]
         for control in exitControls { control.isEnabled = config.showWords && rainWritten }
-        wordExitFadeSlider.isEnabled = config.showWords && rainWritten
-            && config.wordExit != "wiped"
 
         legibilitySlider.doubleValue = config.textLegibility
         fadeField.stringValue = format(config.textFade)
@@ -404,9 +401,6 @@ final class TextOptionsWindow: NSObject, NSWindowDelegate {
             settings.set("wordCorrupt", String(format: "%.2f", wordCorruptSlider.doubleValue))
         case wordExitPopup:
             settings.set("wordExit", value(wordExitPopup, default: "either"))
-        case wordExitFadeSlider:
-            settings.set("wordExitFade",
-                         String(format: "%.2f", wordExitFadeSlider.doubleValue))
 
         case legibilitySlider:
             settings.set("textLegibility",

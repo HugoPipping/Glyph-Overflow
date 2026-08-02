@@ -869,6 +869,23 @@ final class RainRenderer {
 
     /// Rasterises whatever the rain is saying into a grid-sized texture.
     ///
+    /// How many of the grid's rows the screen actually shows.
+    ///
+    /// `getUV` divides the vertical coordinate by `glyphHeightToWidth` — 1.35
+    /// on most versions — so the grid runs on past the bottom of the screen and
+    /// its last quarter is never sampled. Text placed down there is written
+    /// into cells nobody can see: a vertical phrase would appear to run off the
+    /// bottom edge, or not appear at all.
+    ///
+    /// Volumetric mode does not do the division, and polar mode remaps the
+    /// whole plane into a spiral where no band of rows is "the visible part",
+    /// so both keep every row.
+    private var visibleRows: Int {
+        guard !config.volumetric, !config.isPolar else { return numRows }
+        let scale = max(0.01, config.glyphHeightToWidth)
+        return max(1, min(numRows, Int((Double(numRows) / scale).rounded(.down))))
+    }
+
     /// Not every frame: the grid only changes when the text does, which for a
     /// clock is once a second, and it is compared before being uploaded so a
     /// second that reads the same as the last costs nothing at all.
@@ -898,6 +915,7 @@ final class RainRenderer {
         writtenSignature = signature
 
         let grid = textDirector.grid(columns: numColumns, rows: numRows,
+                                     visibleRows: visibleRows,
                                      time: now, screenAspect: aspect) { character in
             messageIndex[character]
         }

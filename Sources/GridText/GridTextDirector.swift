@@ -31,8 +31,11 @@ final class GridTextDirector {
     //    direction; see `startDisplayTimer`.
     // 4. **The corruption** — `wordCorrupt`. The window across which the
     //    characters give up being characters, each at its own moment inside it.
-    // 5. **The exit fade** — `wordExitFade`. How long the fade takes once a
-    //    character, or the whole block, is allowed to go.
+    // 5. **The exit fade** — the rain's own trail, `rainTrailSeconds`. How long
+    //    the fade takes once a character, or the whole block, is allowed to go.
+    //    Not a setting: text written at the rain's scale dies away at the
+    //    rain's rate, or it reads as something laid over the top rather than as
+    //    the code itself. A character is lit instantly for the same reason.
 
     /// A phrase that is on screen, or waiting to be.
     ///
@@ -158,15 +161,30 @@ final class GridTextDirector {
     /// fades; `now()` supplies the wall time the clock displays. Keeping those
     /// separate is what lets a test scrub through the schedule without the
     /// displayed time drifting underneath it.
-    func grid(columns: Int, rows: Int, time: Double, screenAspect: Float,
+    /// `visibleRows` is how many of the grid's rows the screen actually shows.
+    /// It is usually fewer than all of them: the shader divides the vertical
+    /// coordinate by `glyphHeightToWidth`, which is 1.35 on most versions, so
+    /// the bottom quarter of the grid exists but is below the bottom edge.
+    /// Text has to be placed inside that band or it is written where nobody
+    /// can see it — a vertical phrase would simply run off the bottom.
+    func grid(columns: Int, rows: Int, visibleRows: Int? = nil, time: Double,
+              screenAspect: Float,
               indexOfCharacter: (Character) -> Int?) -> GridText.Grid {
 
         var grid = GridText.Grid(columns: columns, rows: rows)
+        // The grid is as tall as it is; only placement is confined.
+        let onScreen = min(rows, max(1, visibleRows ?? rows))
+        // Shape style is sized as a fraction of the *grid*, so a shape asked to
+        // be a quarter of it covers more than a quarter of what is on screen.
+        // Placement has to allow for that or a large shape would be pushed off
+        // the bottom by a margin that thought it was smaller than it is.
+        let heightScale = Double(rows) / Double(onScreen)
 
         if config.clock {
             let fade = clockFade(at: time)
             if fade > 0 {
-                let placement = placementForClock(columns: columns, rows: rows, time: time)
+                let placement = placementForClock(columns: columns, rows: onScreen,
+                                                  heightScale: heightScale, time: time)
                 if config.clockStyle == "letters" {
                     var row = placement.centreRow
                     for line in clockLines() {
@@ -187,7 +205,8 @@ final class GridTextDirector {
 
         let words = phrases
         guard !words.isEmpty else { return grid }
-        updatePhrases(words: words, columns: columns, rows: rows, time: time)
+        updatePhrases(words: words, columns: columns, rows: onScreen,
+                      heightScale: heightScale, time: time)
 
         for phrase in active {
             if isRainWritten {
@@ -203,7 +222,7 @@ final class GridTextDirector {
                                  indexOfCharacter: indexOfCharacter)
             } else {
                 let fade = fadeCurve(age: time - phrase.dueAt, hold: config.wordHold,
-                                     fade: config.textFade)
+                                     fade: fadeSeconds(style: config.wordStyle))
                 guard fade > 0 else { continue }
                 draw(phrase.text, style: config.wordStyle, size: config.wordSize,
                      placement: phrase.placement, vertical: phrase.vertical,
@@ -242,7 +261,7 @@ final class GridTextDirector {
                 parts.append("w:\(phrase.text):\(phrase.dueAt):\(reached):\(lit):\(rotted)")
             } else {
                 let fade = (fadeCurve(age: time - phrase.dueAt, hold: config.wordHold,
-                                      fade: config.textFade) * 32).rounded()
+                                      fade: fadeSeconds(style: config.wordStyle)) * 32).rounded()
                 if fade > 0 { parts.append("w:\(phrase.text):\(phrase.dueAt):\(fade)") }
             }
         }
@@ -481,20 +500,21 @@ final class GridTextDirector {
 
         let count = phrase.writtenAt.count
         guard count > 0 else { return ([], []) }
-        let fadeIn = max(0.01, config.textFade)
 
         guard phrase.finishedAt != nil else {
-            let fades = phrase.writtenAt.map { at -> Double in
-                guard let at else { return 0 }
-                return min(1, (time - at) / fadeIn)
-            }
+            // Nothing ramps up. A character is simply lit the moment the drop
+            // leaves its cell, which is what the rain's own glyphs do behind
+            // the cursor — a phrase that eased itself in would read as an
+            // overlay rather than as the code.
+            let fades = phrase.writtenAt.map { $0 == nil ? 0.0 : 1.0 }
             return (fades, [Bool](repeating: false, count: count))
         }
 
         let corrupted = (0..<count).map { index -> Bool in
             index < phrase.corruptAt.count && time >= phrase.corruptAt[index]
         }
-        let fadeTime = max(0.05, config.wordExitFade)
+        // Out at the rain's own pace, not at a pace of its own.
+        let fadeTime = config.rainTrailSeconds
         let mode = config.wordExit
 
         guard phrase.vertical else {
@@ -567,7 +587,17 @@ final class GridTextDirector {
     /// How long a phrase stays once it has been written: the display timer,
     /// then the corruption, then the fade.
     func wordLifetime() -> Double {
-        config.wordHold + max(0, config.wordCorrupt) + max(0.05, config.wordExitFade)
+        config.wordHold + max(0, config.wordCorrupt) + config.rainTrailSeconds
+    }
+
+    /// How long text takes to fade, in seconds.
+    ///
+    /// In glyph space there is no setting. Text written at the rain's own scale
+    /// lives and dies at the rain's own rate; anything else reads as something
+    /// laid over the top. Shape style is not written by the rain and keeps its
+    /// slider.
+    private func fadeSeconds(style: String) -> Double {
+        style == "letters" ? config.rainTrailSeconds : max(0.01, config.textFade)
     }
 
     // MARK: - Scheduling
@@ -589,10 +619,12 @@ final class GridTextDirector {
         guard config.clockEvery > 0 else { return 1 }
         let cycle = max(1, config.clockEvery)
         let phase = time.truncatingRemainder(dividingBy: cycle)
-        return fadeCurve(age: phase, hold: config.clockHold, fade: config.textFade)
+        return fadeCurve(age: phase, hold: config.clockHold,
+                         fade: fadeSeconds(style: config.clockStyle))
     }
 
-    private func placementForClock(columns: Int, rows: Int, time: Double) -> GridText.Placement {
+    private func placementForClock(columns: Int, rows: Int, heightScale: Double,
+                                   time: Double) -> GridText.Placement {
         switch config.clockPosition {
         case "top":
             return GridText.Placement(centreColumn: Double(columns) / 2,
@@ -608,7 +640,7 @@ final class GridTextDirector {
             if clockPlacement == nil || clockShownAt != appearance {
                 clockShownAt = appearance
                 clockPlacement = randomPlacement(columns: columns, rows: rows,
-                                                 margin: config.clockSize)
+                                                 margin: config.clockSize * heightScale)
             }
             return clockPlacement ?? GridText.Placement(centreColumn: Double(columns) / 2,
                                                         centreRow: Double(rows) / 2)
@@ -619,7 +651,8 @@ final class GridTextDirector {
     }
 
     /// Retire what has gone, and start the next phrase if it is due.
-    private func updatePhrases(words: [String], columns: Int, rows: Int, time: Double) {
+    private func updatePhrases(words: [String], columns: Int, rows: Int,
+                               heightScale: Double, time: Double) {
         active.removeAll { hasLeft($0, time: time) }
         // Only ever one phrase on its way in. The gap timer does not even start
         // until the one before it has been read, so the only overlap possible
@@ -632,15 +665,17 @@ final class GridTextDirector {
         // would give different answers. If the schedule has fallen a long way
         // behind — nothing asked for a while — start from now rather than
         // playing catch-up through a phrase that is already over.
-        let stale = config.wordHold + max(0.01, config.textFade) * 2
+        let stale = config.wordHold + fadeSeconds(style: config.wordStyle) * 2
         let due = (time - nextDueAt) < stale ? nextDueAt : time
-        start(nextText(from: words), columns: columns, rows: rows, due: due)
+        start(nextText(from: words), columns: columns, rows: rows,
+              heightScale: heightScale, due: due)
     }
 
     /// Has this phrase finished leaving?
     private func hasLeft(_ phrase: ActivePhrase, time: Double) -> Bool {
         guard isRainWritten else {
-            return time >= phrase.dueAt + config.wordHold + max(0.01, config.textFade) * 2
+            return time >= phrase.dueAt + config.wordHold
+                + fadeSeconds(style: config.wordStyle) * 2
         }
         guard phrase.finishedAt != nil else { return false }
         if rainWritten(view(of: phrase), time: time).fades.allSatisfy({ $0 <= 0 }) { return true }
@@ -659,12 +694,14 @@ final class GridTextDirector {
         return text
     }
 
-    private func start(_ text: String, columns: Int, rows: Int, due: Double) {
+    private func start(_ text: String, columns: Int, rows: Int,
+                       heightScale: Double, due: Double) {
         let count = text.trimmingCharacters(in: .whitespacesAndNewlines).count
         guard count > 0 else { return }
         let vertical = config.wordOrientation == "vertical"
         let centred = config.wordPlacement == "centre" || config.wordPlacement == "center"
-        var placement = placementForWord(text, columns: columns, rows: rows)
+        var placement = placementForWord(text, columns: columns, rows: rows,
+                                         heightScale: heightScale)
 
         if vertical, !centred {
             // The height is chosen now and the column later, so pick a top row
@@ -694,13 +731,13 @@ final class GridTextDirector {
             // Nothing is waiting for the rain, so the display timer starts with
             // the fade-in, exactly as it did before any of this existed.
             phrase.anchoredAt = due
-            startDisplayTimer(&phrase, at: due + max(0.01, config.textFade))
+            startDisplayTimer(&phrase, at: due + fadeSeconds(style: config.wordStyle))
         }
         active.append(phrase)
     }
 
-    private func placementForWord(_ text: String,
-                                  columns: Int, rows: Int) -> GridText.Placement {
+    private func placementForWord(_ text: String, columns: Int, rows: Int,
+                                  heightScale: Double) -> GridText.Placement {
         switch config.wordPlacement {
         case "centre", "center":
             return GridText.Placement(centreColumn: Double(columns) / 2,
@@ -719,7 +756,7 @@ final class GridTextDirector {
                 // Shape style is drawn to fit the width, so its own size is
                 // the only thing that can push it off the top or bottom.
                 horizontalMargin = 0.5
-                verticalMargin = config.wordSize / 2
+                verticalMargin = config.wordSize * heightScale / 2
             }
             return randomPlacement(columns: columns, rows: rows,
                                    marginX: horizontalMargin, marginY: verticalMargin)

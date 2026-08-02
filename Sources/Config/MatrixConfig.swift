@@ -241,8 +241,28 @@ struct MatrixConfig {
     var wordExit = "either"
     /// Seconds for the corruption to spread across the whole phrase.
     var wordCorrupt: Double = 2
-    /// Seconds for the top-first fade, once everything has corrupted.
-    var wordExitFade: Double = 1.5
+
+    /// How long a cell takes to go dark once the rain's cursor has left it.
+    ///
+    /// Read straight out of the shader's own arithmetic rather than guessed at.
+    /// `getRainBrightness` is `1 - fract(rainTime)`, and `rainTime` advances by
+    /// `fallSpeed × speedOffset / raindropLength` for every second of
+    /// simulation time — so one whole cycle, full brightness down to nothing,
+    /// takes the reciprocal of that. `animationSpeed` scales simulation time
+    /// against the clock.
+    ///
+    /// The per-column speed offset is a random 0.5…1, so a fixed 0.75 stands in
+    /// for it: some columns fade a little quicker than this and some a little
+    /// slower, which is true of the rain itself. Looping mode pins it at 0.5.
+    ///
+    /// Text written into the rain fades over exactly this, so a phrase dies
+    /// away at the same rate as the code around it. About three and a third
+    /// seconds at the defaults.
+    var rainTrailSeconds: Double {
+        let offset = loops ? 0.5 : 0.75
+        let rate = max(0.0001, fallSpeed * offset * animationSpeed)
+        return min(60, max(0.05, raindropLength / rate))
+    }
 
     /// **The gap timer.** Seconds from one phrase's display timer running out
     /// to the next phrase becoming due — not from the last one leaving, so a

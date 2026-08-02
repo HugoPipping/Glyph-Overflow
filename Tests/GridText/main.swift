@@ -254,6 +254,25 @@ check("the message atlas is asked for every digit",
 print("")
 print("— what the rain says —")
 
+// Glyph-space text has no fade setting: it lights the instant the drop leaves
+// the cell and dies away over the rain's own trail. So the trail has to be read
+// out of the rain's numbers rather than guessed at.
+var trail = MatrixConfig()
+check("the rain's trail comes from the rain's own numbers",
+      abs(trail.rainTrailSeconds - 10.0 / 3) < 0.01, "\(trail.rainTrailSeconds)s")
+var quicker = trail
+quicker.fallSpeed = trail.fallSpeed * 2
+check("rain that falls twice as fast fades twice as quickly",
+      abs(quicker.rainTrailSeconds - trail.rainTrailSeconds / 2) < 0.01)
+var longer = trail
+longer.raindropLength = trail.raindropLength * 2
+check("a drop twice as long takes twice as long to go",
+      abs(longer.rainTrailSeconds - trail.rainTrailSeconds * 2) < 0.01)
+var hurried = trail
+hurried.animationSpeed = 2
+check("and the whole simulation running at double speed halves it",
+      abs(hurried.rainTrailSeconds - trail.rainTrailSeconds / 2) < 0.01)
+
 var wordConfig = MatrixConfig()
 wordConfig.words = "WAKE UP|FOLLOW THE RABBIT"
 wordConfig.wordStyle = "letters"
@@ -261,7 +280,9 @@ wordConfig.wordStyle = "letters"
 // be told from each other without the schedule being raced.
 wordConfig.wordEvery = 30
 wordConfig.wordHold = 4
-wordConfig.textFade = 0.5
+// Glyph-space text fades at the rain's pace, so the rain is what sets it. This
+// gives a trail of half a second: raindropLength / (fallSpeed x 0.75).
+wordConfig.fallSpeed = 2.0
 // Fixed timings for the schedule checks. Cursor writing takes as long as the
 // word is long, which is right for the effect and useless for arithmetic —
 // it has its own section below.
@@ -436,7 +457,7 @@ check("it corrupts a letter at a time rather than all at once",
       corruptionWindow.contains { $0.0 > 0 && $0.1 > 0 },
       "letters/corrupted/lit over the window: \(corruptionWindow)")
 
-// Only then does the block leave, over wordExitFade.
+// Only then does the block leave, over the rain's own trail time.
 check("it is gone once the fade is over",
       corruptionWindow.last?.2 == 0 && corruptionWindow.last?.0 == 0,
       "ended at \(corruptionWindow.last ?? (0, 0, 0))")
@@ -445,9 +466,11 @@ check("it is gone once the fade is over",
 var wipeConfig = cursorConfig
 wipeConfig.wordExit = "wiped"
 wipeConfig.wordCorrupt = 0.5
-// Long enough that the fade can never be what ends it, and long enough that
-// the phrase is not retired and replaced underneath the test.
-wipeConfig.wordExitFade = 120
+// The fade follows the rain, so slowing the rain right down is what makes the
+// fade long enough that it can never be what ends the phrase — leaving the drop
+// as the only thing that can.
+wipeConfig.fallSpeed = 0.01
+wipeConfig.raindropLength = 1.2
 let wipeDirector = GridTextDirector(config: wipeConfig, now: { moment(12, 0) })
 func wipeGrid(_ time: Double) -> GridText.Grid {
     wipeDirector.grid(columns: gridSize, rows: gridSize, time: time,
@@ -503,6 +526,36 @@ check("a phrase with no rain to write it keeps waiting",
       { _ = patientDirector.grid(columns: gridSize, rows: gridSize, time: 600,
                                  screenAspect: 1.6, indexOfCharacter: index)
         return patientDirector.isWritingNow }())
+
+// MARK: - Only where the screen actually reaches
+//
+// The grid runs on past the bottom of the screen: the shader divides the
+// vertical coordinate by glyphHeightToWidth, so with the usual 1.35 the last
+// quarter of the rows exists but is never sampled. Text placed there is
+// written where nobody can see it, and a vertical phrase straddling the line
+// appears to run off the bottom edge. Which it does.
+
+var bandConfig = MatrixConfig()
+bandConfig.words = "ABCDEFGH"
+bandConfig.wordStyle = "letters"
+bandConfig.wordOrientation = "vertical"
+bandConfig.wordReveal = "fade"
+bandConfig.wordPlacement = "random"
+bandConfig.clock = true
+bandConfig.clockStyle = "letters"
+bandConfig.clockPosition = "bottom"
+
+var lowestRow = 0
+for _ in 0..<200 {
+    // A fresh director each time, so each one places its phrase afresh.
+    let banded = GridTextDirector(config: bandConfig, now: { moment(12, 0) })
+    let g = banded.grid(columns: 40, rows: 40, visibleRows: 20, time: 1,
+                        screenAspect: 1.6, indexOfCharacter: index)
+    let rows = g.cells.indices.filter { g.cells[$0].letter >= 0 }.map { $0 / 40 }
+    lowestRow = max(lowestRow, rows.max() ?? 0)
+}
+check("nothing is placed below the rows the screen shows",
+      lowestRow < 20, "reached row \(lowestRow) of 20 visible")
 
 // MARK: - Never starting mid-word
 //
@@ -587,8 +640,11 @@ rowConfig.wordPlacement = "centre"
 rowConfig.wordEvery = 600
 rowConfig.wordHold = 4
 rowConfig.wordCorrupt = 1
-rowConfig.wordExitFade = 1
 rowConfig.wordExit = "fade"
+// A brisk rain, so the fade it sets the pace for is short enough to scan.
+// A trail of one second, so a character part-way through its fade can be
+// caught between the one already gone and the one not yet corrupted.
+rowConfig.fallSpeed = 1.0
 rowConfig.textFade = 0.5
 
 let rowDirector = GridTextDirector(config: rowConfig, now: { moment(12, 0) })
@@ -660,7 +716,7 @@ orderConfig.wordStyle = "letters"
 orderConfig.wordReveal = "fade"
 orderConfig.wordEvery = 10
 orderConfig.wordHold = 2
-orderConfig.textFade = 0.5
+orderConfig.fallSpeed = 2.0
 let orderDirector = GridTextDirector(config: orderConfig, now: { moment(12, 0) })
 func orderLength(_ time: Double) -> Int {
     orderDirector.grid(columns: 60, rows: 60, time: time, screenAspect: 1.6,
@@ -695,7 +751,7 @@ pumpConfig.wordPlacement = "centre"
 pumpConfig.wordEvery = 3
 pumpConfig.wordHold = 2
 pumpConfig.wordCorrupt = 1
-pumpConfig.wordExitFade = 1
+pumpConfig.fallSpeed = 2.0
 pumpConfig.textFade = 0.5
 let pumpDirector = GridTextDirector(config: pumpConfig, now: { moment(12, 0) })
 var lastSignature = ""

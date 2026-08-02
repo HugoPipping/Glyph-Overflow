@@ -291,14 +291,12 @@ enum ParameterReference {
                          + "the phrase turns back into code in no particular order. It "
                          + "keeps its brightness throughout; only the glyphs change.",
                   values: "0 to 30 seconds", defaultValue: "2",
-                  note: "0 turns the whole phrase back to code at once."),
-            Entry(name: "wordExitFade",
-                  summary: "Seconds for the fade out. Ignored when wordExit is wiped.",
-                  values: "0.05 to 30 seconds", defaultValue: "1.5",
-                  note: "A vertical phrase leaves as a block, from the top down, once "
-                      + "every one of its characters has corrupted. A horizontal one was "
-                      + "never a block — its characters arrived separately — so each one "
-                      + "fades from the moment it corrupts."),
+                  note: "0 turns the whole phrase back to code at once. What happens after "
+                      + "that has no setting: the phrase fades over the rain's own trail, "
+                      + "the same time a cell takes to go dark once a drop has passed it. "
+                      + "A vertical phrase leaves as a block from the top down once every "
+                      + "character has corrupted; a horizontal one was never a block, so "
+                      + "each character fades from the moment it corrupts."),
             Entry(name: "wordEvery",
                   summary: "The gap: seconds from one phrase's stay running out to the "
                          + "next becoming due.",
