@@ -84,7 +84,7 @@ check("every named control is reachable by identifier",
       ["versionPopup", "fontPopup", "effectPopup", "rotationPopup", "presetPopup",
        "introCheck", "blankGlyphCheck", "cursorWell", "glintWell",
        "linkField", "extraField", "fullScreenButton", "linkFuButton", "copyLinkButton",
-       "wordsButton", "clockButton", "volumetricButton", "layersButton",
+       "messagesButton", "clockButton", "volumetricButton", "layersButton",
        "backgroundPopup", "matchPaletteCheck", "chooseImageButton",
        "customFontPopup", "glyphsField", "glyphsResetButton"].allSatisfy { name in
           controls.contains { $0.identifier?.rawValue == name }
@@ -364,7 +364,10 @@ let deliberatelyUndocumented: Set<String> = [
     "testFix", "glyphIntensity", "loops", "renderer", "suppressWarnings", "once",
 ]
 
+// The older spellings of the message settings are not documented separately —
+// each is the same setting the new name already covers.
 let undocumented = accepted.subtracting(documented).subtracting(deliberatelyUndocumented)
+    .subtracting(Set(ConfigParams.renamed.keys))
 check("every working parameter is documented in Link-Fu", undocumented.isEmpty,
       "missing: \(undocumented.sorted().joined(separator: ", "))")
 
@@ -492,7 +495,7 @@ sheet.reloadFromSettings()
 // in one copy and not the other is worse than no check at all.
 
 let ownWindows: [(String, NSWindow)] = [
-    ("words", WordsWindow().window),
+    ("messages", MessagesWindow().window),
     ("clock", ClockWindow().window),
     ("3D", VolumetricWindow().window),
     ("faux 3D", LayersWindow().window),

@@ -202,31 +202,31 @@ struct MatrixConfig {
     var clockHold: Double = 10
 
     /// Words woven into the rain, separated by newlines or vertical bars.
-    var words = ""
+    var messages = ""
     /// Whether those words are actually shown.
     ///
     /// Separate from `words` on purpose: clearing the list used to be the only
     /// way to turn phrases off, which meant switching them off threw the
     /// phrases away. This keeps them.
-    var showWords = true
-    var wordStyle = "letters"
+    var showMessages = true
+    var messageStyle = "letters"
     /// Cap height as a share of the grid's height, in shape style.
-    var wordSize: Double = 0.25
+    var messageSize: Double = 0.25
     /// "random" · "centre"
-    var wordPlacement = "random"
+    var messagePlacement = "random"
     /// "horizontal" · "vertical" — down a column, as the film's code falls.
-    var wordOrientation = "horizontal"
+    var messageOrientation = "horizontal"
     /// "sequential" · "random" — which phrase comes next.
     ///
     /// In turn by default: a list is written in an order, and reading it in
     /// that order is usually what was meant by writing it that way.
-    var wordOrder = "sequential"
+    var messageOrder = "sequential"
     /// How a word arrives and leaves, in letters style.
     ///
     /// "cursor" writes it a character at a time behind a falling cursor and
     /// erases it the same way, which is how the film does it. "fade" brings
     /// the whole thing up at once, which is easier to read.
-    var wordReveal = "cursor"
+    var messageReveal = "cursor"
     /// How a phrase leaves, once the rain has taken its letters back.
     ///
     /// The exit has two stages. First the letters **corrupt**: each one, at its
@@ -238,9 +238,9 @@ struct MatrixConfig {
     ///
     /// "either" is whichever of those happens first, which is the cinematic
     /// answer and the default.
-    var wordExit = "either"
+    var messageExit = "either"
     /// Seconds for the corruption to spread across the whole phrase.
-    var wordCorrupt: Double = 2
+    var messageCorrupt: Double = 2
 
     /// How long a cell takes to go dark once the rain's cursor has left it.
     ///
@@ -267,7 +267,7 @@ struct MatrixConfig {
     /// **The gap timer.** Seconds from one phrase's display timer running out
     /// to the next phrase becoming due — not from the last one leaving, so a
     /// phrase still corrupting and fading does not hold up its successor.
-    var wordEvery: Double = 12
+    var messageEvery: Double = 12
     /// **The display timer.** How long a phrase stands before it is allowed to
     /// start coming apart.
     ///
@@ -275,7 +275,7 @@ struct MatrixConfig {
     /// whole thing in a moment. A horizontal one starts it when the last
     /// character lands, because its characters wait for a drop down their own
     /// column and the line can take a while to fill in.
-    var wordHold: Double = 5
+    var messageHold: Double = 5
 
     // MARK: How each of the two looks
     //
@@ -305,18 +305,18 @@ struct MatrixConfig {
     var clockColorSource = "palette"
 
     /// The same five, for phrases.
-    var wordLegibility: Double = 0.5
-    var wordFade: Double = 0.8
-    var wordFont = ""
-    var wordBold = false
-    var wordColorSource = "palette"
+    var messageLegibility: Double = 0.5
+    var messageFade: Double = 0.8
+    var messageFont = ""
+    var messageBold = false
+    var messageColorSource = "palette"
 
-    /// What `clockFont` and `wordFont` fall back to.
+    /// What `clockFont` and `messageFont` fall back to.
     ///
     /// A shared baseline and a single scale mean the whole alphabet has to fit
     /// one band, so the default wants moderate ascenders and an open lowercase.
     /// Placeholder until the specimen is identified.
-    /// (`resolvedClockFont` and `resolvedWordFont`, which turn these plus the
+    /// (`resolvedClockFont` and `resolvedMessageFont`, which turn these plus the
     /// bold flags into concrete faces, live beside `FontOutlines` — the config
     /// layer is built on its own for the parity test and cannot see the font
     /// code.)

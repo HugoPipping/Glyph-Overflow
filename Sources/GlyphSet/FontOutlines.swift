@@ -311,7 +311,7 @@ extension MatrixConfig {
     /// because the config layer is compiled alone for the parity test, with no
     /// CoreText in scope.
     var resolvedClockFont: String { Self.face(clockFont, bold: clockBold) }
-    var resolvedWordFont: String { Self.face(wordFont, bold: wordBold) }
+    var resolvedMessageFont: String { Self.face(messageFont, bold: messageBold) }
 
     private static func face(_ family: String, bold: Bool) -> String {
         let named = family.isEmpty ? MatrixConfig.defaultTextFont : family

@@ -19,17 +19,17 @@ final class GridTextDirector {
     // Five of them, and they are worth naming because they run one after
     // another rather than all from the same instant.
     //
-    // 1. **The gap** — `wordEvery`. From one phrase's *display* timer running
+    // 1. **The gap** — `messageEvery`. From one phrase's *display* timer running
     //    out to the next phrase becoming due. Deliberately not measured from
     //    the previous phrase leaving: it goes on corrupting and fading while
     //    the next one is already waiting its turn.
     // 2. **The wait for rain** — no timer at all. From becoming due to a drop
     //    actually arriving, which takes as long as the rain takes. Nothing is
     //    drawn during it.
-    // 3. **The display** — `wordHold`. How long the phrase stands before it is
+    // 3. **The display** — `messageHold`. How long the phrase stands before it is
     //    allowed to start coming apart. When it starts depends on the
     //    direction; see `startDisplayTimer`.
-    // 4. **The corruption** — `wordCorrupt`. The window across which the
+    // 4. **The corruption** — `messageCorrupt`. The window across which the
     //    characters give up being characters, each at its own moment inside it.
     // 5. **The exit fade** — the rain's own trail, `rainTrailSeconds`. How long
     //    the fade takes once a character, or the whole block, is allowed to go.
@@ -72,6 +72,13 @@ final class GridTextDirector {
         var wiped: [Bool] = []
 
         var isWriting: Bool { finishedAt == nil }
+
+        /// The characters, kept so spaces can be told apart without walking
+        /// the string every frame.
+        var characters: [Character] = []
+        func isSpace(_ offset: Int) -> Bool {
+            offset < characters.count && characters[offset].isWhitespace
+        }
     }
     private var active: [ActivePhrase] = []
     /// When the next phrase becomes due — the end of the gap timer.
@@ -89,6 +96,13 @@ final class GridTextDirector {
     /// In principle no drop need ever come; without this the screen could
     /// slowly fill with phrases nothing is able to take away.
     static let exitPatience: Double = 120
+
+    /// Which columns the screen shows, remembered from the last `grid` call.
+    ///
+    /// Kept here because the vertical anchor is chosen in `observe`, which runs
+    /// every frame and is handed no view of its own. A phrase anchored to a
+    /// column nobody can see would wait for rain, be written, and never appear.
+    private var visibleColumns: Range<Int> = 0..<1
 
     /// Where the clock sits when its position is random — chosen once per
     /// appearance, not per frame.
@@ -109,23 +123,27 @@ final class GridTextDirector {
     /// True when phrases are written into the rain by the rain's own drops,
     /// rather than simply fading up where they are placed.
     private var isRainWritten: Bool {
-        config.wordStyle == "letters" && config.wordReveal == "cursor"
+        config.messageStyle == "letters" && config.messageReveal == "cursor"
     }
 
     /// The phrases to show right now: the list, unless it is switched off.
     ///
-    /// Everything asks this rather than `wordList(config.words)` directly, so
+    /// Everything asks this rather than `messageList(config.messages)` directly, so
     /// that the toggle cannot be honoured in one place and forgotten in
     /// another — the schedule, the atlas and the drawing all have to agree.
     var phrases: [String] {
-        config.showWords ? GridTextDirector.wordList(config.words) : []
+        config.showMessages ? GridTextDirector.messageList(config.messages) : []
     }
 
     /// The words, split on newlines or vertical bars — a text box wants
     /// newlines, a pasted link wants something that survives a query string.
-    static func wordList(_ text: String) -> [String] {
+    static func messageList(_ text: String) -> [String] {
+        // Not trimmed: a space at either end of a message is part of it, and
+        // holds its cell blank so the rain does not fall right up against the
+        // words. A line of nothing but spaces is a message like any other — a
+        // moving gap in the code with no letters in it.
         text.split(whereSeparator: { $0 == "\n" || $0 == "|" })
-            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .map(String.init)
             .filter { !$0.isEmpty }
     }
 
@@ -170,24 +188,25 @@ final class GridTextDirector {
     /// The clock and the phrases have their own atlases when their typefaces
     /// differ, so each brings its own character-to-cell map. One map is passed
     /// when they share a face, which is the usual case.
-    func grid(columns: Int, rows: Int, visibleRows: Int? = nil, time: Double,
+    func grid(columns: Int, rows: Int, visible: GridText.Visible? = nil, time: Double,
               screenAspect: Float,
               indexOfClockCharacter: ((Character) -> Int?)? = nil,
               indexOfCharacter: (Character) -> Int?) -> GridText.Grid {
 
         var grid = GridText.Grid(columns: columns, rows: rows)
+        // The grid is as tall as it is; only placement is confined.
+        let seen = visible ?? GridText.Visible.all(columns: columns, rows: rows)
+        visibleColumns = seen.firstColumn..<(seen.lastColumn + 1)
+        // Shape style is sized as a fraction of the *grid*, so a shape asked to
+        // be a quarter of it covers more than a quarter of what is on screen.
+        // Placement has to allow for that or a large shape would be pushed off
+        // the edge by a margin that thought it was smaller than it is.
+        let heightScale = Double(rows) / Double(seen.rows)
         // Written out rather than `?? indexOfCharacter`: the fallback would
         // have to escape a non-escaping parameter to be stored in an optional.
         func clockIndex(_ character: Character) -> Int? {
             indexOfClockCharacter.map { $0(character) } ?? indexOfCharacter(character)
         }
-        // The grid is as tall as it is; only placement is confined.
-        let onScreen = min(rows, max(1, visibleRows ?? rows))
-        // Shape style is sized as a fraction of the *grid*, so a shape asked to
-        // be a quarter of it covers more than a quarter of what is on screen.
-        // Placement has to allow for that or a large shape would be pushed off
-        // the bottom by a margin that thought it was smaller than it is.
-        let heightScale = Double(rows) / Double(onScreen)
 
         if config.clock {
             let fade = clockFade(at: time)
@@ -195,8 +214,8 @@ final class GridTextDirector {
                 // Drawn on its own and then stamped, so every cell the clock
                 // claims is marked as the clock's before the phrases arrive.
                 var clock = GridText.Grid(columns: columns, rows: rows)
-                let placement = placementForClock(columns: columns, rows: onScreen,
-                                                  heightScale: heightScale, time: time)
+                let placement = placementForClock(in: seen, heightScale: heightScale,
+                                                  time: time)
                 if config.clockStyle == "letters" {
                     var row = placement.centreRow
                     for line in clockLines() {
@@ -222,7 +241,7 @@ final class GridTextDirector {
 
         let words = phrases
         guard !words.isEmpty else { return grid }
-        updatePhrases(words: words, columns: columns, rows: onScreen,
+        updatePhrases(words: words, in: seen, gridRows: rows,
                       heightScale: heightScale, time: time)
 
         for phrase in active {
@@ -238,10 +257,10 @@ final class GridTextDirector {
                                  cursorAt: nil, corrupted: written.corrupted,
                                  indexOfCharacter: indexOfCharacter)
             } else {
-                let fade = fadeCurve(age: time - phrase.dueAt, hold: config.wordHold,
-                                     fade: fadeSeconds(style: config.wordStyle, shapeFade: config.wordFade))
+                let fade = fadeCurve(age: time - phrase.dueAt, hold: config.messageHold,
+                                     fade: fadeSeconds(style: config.messageStyle, shapeFade: config.messageFade))
                 guard fade > 0 else { continue }
-                draw(phrase.text, style: config.wordStyle, size: config.wordSize,
+                draw(phrase.text, style: config.messageStyle, size: config.messageSize,
                      placement: phrase.placement, vertical: phrase.vertical,
                      fade: fade, into: &grid, screenAspect: screenAspect,
                      indexOfCharacter: indexOfCharacter)
@@ -277,8 +296,8 @@ final class GridTextDirector {
                 let rotted = written.corrupted.filter { $0 }.count
                 parts.append("w:\(phrase.text):\(phrase.dueAt):\(reached):\(lit):\(rotted)")
             } else {
-                let fade = (fadeCurve(age: time - phrase.dueAt, hold: config.wordHold,
-                                      fade: fadeSeconds(style: config.wordStyle, shapeFade: config.wordFade)) * 32).rounded()
+                let fade = (fadeCurve(age: time - phrase.dueAt, hold: config.messageHold,
+                                      fade: fadeSeconds(style: config.messageStyle, shapeFade: config.messageFade)) * 32).rounded()
                 if fade > 0 { parts.append("w:\(phrase.text):\(phrase.dueAt):\(fade)") }
             }
         }
@@ -311,13 +330,13 @@ final class GridTextDirector {
     }
 
     /// Every character the phrases might need to draw.
-    func wordCharacters() -> String {
+    func messageCharacters() -> String {
         phrases.joined()
     }
 
     /// Both together, for when one atlas serves them.
     func requiredCharacters() -> String {
-        clockCharacters() + wordCharacters()
+        clockCharacters() + messageCharacters()
     }
 
     // MARK: - Watching the rain's own cursors
@@ -342,12 +361,21 @@ final class GridTextDirector {
         cursors = flags
         cursorColumns = columns
         guard isRainWritten else { return }
+        // Copied out, changed, put back — rather than passing `&active[index]`
+        // straight in. Deciding where a phrase may be written means reading the
+        // cells the *other* phrases hold, and reading the array while an
+        // element of it is being modified in place is an exclusivity violation.
+        // It is also a real question: the answer depends on the others.
+        let snapshot = active
         for index in active.indices {
-            if active[index].isWriting {
-                advanceWriting(&active[index], time: time)
+            var phrase = active[index]
+            if phrase.isWriting {
+                let taken = occupiedCells(of: snapshot, excluding: index)
+                advanceWriting(&phrase, avoiding: taken, time: time)
             } else {
-                advanceWiping(&active[index], time: time)
+                advanceWiping(&phrase, time: time)
             }
+            active[index] = phrase
         }
     }
 
@@ -372,8 +400,7 @@ final class GridTextDirector {
     /// through cells the letters are not in.
     private func cells(for text: String, placement: GridText.Placement,
                        vertical: Bool) -> [(column: Int, row: Int)] {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        let count = trimmed.count
+        let count = text.count
         guard count > 0 else { return [] }
         let startColumn = placement.centreColumn - (vertical ? 0 : Double(count - 1) / 2)
         let startRow = placement.centreRow - (vertical ? Double(count - 1) / 2 : 0)
@@ -387,13 +414,22 @@ final class GridTextDirector {
     ///
     /// The two directions are genuinely different problems, so they are two
     /// methods rather than one with branches in it.
-    private func advanceWriting(_ phrase: inout ActivePhrase, time: Double) {
+    private func advanceWriting(_ phrase: inout ActivePhrase, avoiding taken: Set<CellKey>,
+                                time: Double) {
         if phrase.vertical {
-            advanceVertical(&phrase, time: time)
+            advanceVertical(&phrase, avoiding: taken, time: time)
         } else {
             advanceHorizontal(&phrase, time: time)
         }
-        if phrase.writtenAt.allSatisfy({ $0 != nil }), phrase.finishedAt == nil {
+        // Spaces are not waited for. A space draws nothing, so there is
+        // nothing for a drop to reveal — a message would otherwise sit
+        // apparently finished while its display timer refused to start,
+        // waiting on a cell that was already as blank as it was ever going to
+        // be. Only the characters that have something to show are counted.
+        let landed = phrase.writtenAt.enumerated().allSatisfy { offset, at in
+            at != nil || phrase.isSpace(offset)
+        }
+        if landed, phrase.finishedAt == nil {
             finish(&phrase, time: time)
         }
     }
@@ -407,7 +443,8 @@ final class GridTextDirector {
     /// the top cell, and after that each character can only light once the one
     /// above it has — which is exactly the same thing as saying that one drop,
     /// falling, writes the phrase in order.
-    private func advanceVertical(_ phrase: inout ActivePhrase, time: Double) {
+    private func advanceVertical(_ phrase: inout ActivePhrase, avoiding taken: Set<CellKey>,
+                                 time: Double) {
         let count = phrase.writtenAt.count
         let row = phrase.topRow + 1
 
@@ -425,7 +462,17 @@ final class GridTextDirector {
                 // starts as near its due moment as the rain allows. Several
                 // drops can arrive on the same frame, and taking the first
                 // would line every phrase up against the left-hand edge.
-                column = (0..<cursorColumns).filter { isCursor(column: $0, row: row) }
+                // Only columns where the whole phrase would have room. A drop
+                // arriving over a message that has not finished leaving is not
+                // an invitation to write on top of it.
+                column = visibleColumns.clamped(to: 0..<max(1, cursorColumns))
+                    .filter { candidate in
+                        guard isCursor(column: candidate, row: row) else { return false }
+                        return !(0..<count).contains { offset in
+                            taken.contains(CellKey(column: candidate,
+                                                   row: phrase.topRow + offset))
+                        }
+                    }
                     .randomElement()
             }
             guard let column else { return }
@@ -477,9 +524,9 @@ final class GridTextDirector {
     /// phrase leaving, so a phrase that is still corrupting and fading does not
     /// hold up the next one.
     private func startDisplayTimer(_ phrase: inout ActivePhrase, at time: Double) {
-        let ends = time + max(0, config.wordHold)
+        let ends = time + max(0, config.messageHold)
         phrase.displayEndsAt = ends
-        nextDueAt = ends + max(0, config.wordEvery)
+        nextDueAt = ends + max(0, config.messageEvery)
     }
 
     /// The last character has landed.
@@ -497,7 +544,7 @@ final class GridTextDirector {
         // phrase that decayed left-to-right would read as a second effect
         // rather than as the code reclaiming it.
         let start = max(phrase.displayEndsAt ?? time, time)
-        let spread = max(0, config.wordCorrupt)
+        let spread = max(0, config.messageCorrupt)
         phrase.corruptAt = phrase.writtenAt.map { _ in
             start + (spread > 0 ? Double.random(in: 0...spread) : 0)
         }
@@ -541,7 +588,7 @@ final class GridTextDirector {
         }
         // Out at the rain's own pace, not at a pace of its own.
         let fadeTime = config.rainTrailSeconds
-        let mode = config.wordExit
+        let mode = config.messageExit
 
         guard phrase.vertical else {
             let fades = (0..<count).map { index -> Double in
@@ -583,7 +630,7 @@ final class GridTextDirector {
     /// of itself to corrupt, because it leaves as a block; a horizontal one
     /// goes character by character.
     private func advanceWiping(_ phrase: inout ActivePhrase, time: Double) {
-        guard config.wordExit != "fade", phrase.finishedAt != nil,
+        guard config.messageExit != "fade", phrase.finishedAt != nil,
               !phrase.corruptAt.isEmpty else { return }
         if phrase.vertical, !phrase.corruptAt.allSatisfy({ time >= $0 }) { return }
         let positions = cells(for: phrase.text, placement: phrase.placement,
@@ -612,8 +659,8 @@ final class GridTextDirector {
 
     /// How long a phrase stays once it has been written: the display timer,
     /// then the corruption, then the fade.
-    func wordLifetime() -> Double {
-        config.wordHold + max(0, config.wordCorrupt) + config.rainTrailSeconds
+    func messageLifetime() -> Double {
+        config.messageHold + max(0, config.messageCorrupt) + config.rainTrailSeconds
     }
 
     /// How long text takes to fade, in seconds.
@@ -649,15 +696,19 @@ final class GridTextDirector {
                          fade: fadeSeconds(style: config.clockStyle, shapeFade: config.clockFade))
     }
 
-    private func placementForClock(columns: Int, rows: Int, heightScale: Double,
+    private func placementForClock(in seen: GridText.Visible, heightScale: Double,
                                    time: Double) -> GridText.Placement {
+        let columns = seen.columns
+        let rows = seen.rows
+        func at(_ across: Double, _ down: Double) -> GridText.Placement {
+            GridText.Placement(centreColumn: Double(seen.firstColumn) + Double(columns) * across,
+                               centreRow: Double(seen.firstRow) + Double(rows) * down)
+        }
         switch config.clockPosition {
         case "top":
-            return GridText.Placement(centreColumn: Double(columns) / 2,
-                                      centreRow: Double(rows) * 0.22)
+            return at(0.5, 0.22)
         case "bottom":
-            return GridText.Placement(centreColumn: Double(columns) / 2,
-                                      centreRow: Double(rows) * 0.78)
+            return at(0.5, 0.78)
         case "random":
             // Re-rolled once per appearance rather than per frame, or the
             // clock would scatter itself across the screen.
@@ -665,19 +716,17 @@ final class GridTextDirector {
             let appearance = (time / cycle).rounded(.down)
             if clockPlacement == nil || clockShownAt != appearance {
                 clockShownAt = appearance
-                clockPlacement = randomPlacement(columns: columns, rows: rows,
+                clockPlacement = randomPlacement(in: seen,
                                                  margin: config.clockSize * heightScale)
             }
-            return clockPlacement ?? GridText.Placement(centreColumn: Double(columns) / 2,
-                                                        centreRow: Double(rows) / 2)
+            return clockPlacement ?? at(0.5, 0.5)
         default:
-            return GridText.Placement(centreColumn: Double(columns) / 2,
-                                      centreRow: Double(rows) / 2)
+            return at(0.5, 0.5)
         }
     }
 
     /// Retire what has gone, and start the next phrase if it is due.
-    private func updatePhrases(words: [String], columns: Int, rows: Int,
+    private func updatePhrases(words: [String], in seen: GridText.Visible, gridRows: Int,
                                heightScale: Double, time: Double) {
         active.removeAll { hasLeft($0, time: time) }
         // Only ever one phrase on its way in. The gap timer does not even start
@@ -691,17 +740,20 @@ final class GridTextDirector {
         // would give different answers. If the schedule has fallen a long way
         // behind — nothing asked for a while — start from now rather than
         // playing catch-up through a phrase that is already over.
-        let stale = config.wordHold + fadeSeconds(style: config.wordStyle, shapeFade: config.wordFade) * 2
+        let stale = config.messageHold + fadeSeconds(style: config.messageStyle, shapeFade: config.messageFade) * 2
         let due = (time - nextDueAt) < stale ? nextDueAt : time
-        start(nextText(from: words), columns: columns, rows: rows,
-              heightScale: heightScale, due: due)
+        // If nowhere is free the message stays due and tries again next frame,
+        // rather than being dropped or laid over the one already there.
+        if !start(peekNextText(from: words), in: seen, gridRows: gridRows,
+                  heightScale: heightScale, due: due) { return }
+        advancePhraseIndex(in: words)
     }
 
     /// Has this phrase finished leaving?
     private func hasLeft(_ phrase: ActivePhrase, time: Double) -> Bool {
         guard isRainWritten else {
-            return time >= phrase.dueAt + config.wordHold
-                + fadeSeconds(style: config.wordStyle, shapeFade: config.wordFade) * 2
+            return time >= phrase.dueAt + config.messageHold
+                + fadeSeconds(style: config.messageStyle, shapeFade: config.messageFade) * 2
         }
         guard phrase.finishedAt != nil else { return false }
         if rainWritten(view(of: phrase), time: time).fades.allSatisfy({ $0 <= 0 }) { return true }
@@ -712,86 +764,164 @@ final class GridTextDirector {
     ///
     /// In turn by default — a list is written in an order and reading it in
     /// that order is usually what was meant — with random as an option.
-    private func nextText(from words: [String]) -> String {
+    private func peekNextText(from words: [String]) -> String {
         guard !words.isEmpty else { return "" }
-        if config.wordOrder == "random" { return words.randomElement() ?? words[0] }
-        let text = words[nextPhraseIndex % words.count]
-        nextPhraseIndex = (nextPhraseIndex + 1) % words.count
-        return text
+        if config.messageOrder == "random" { return words.randomElement() ?? words[0] }
+        return words[nextPhraseIndex % words.count]
     }
 
-    private func start(_ text: String, columns: Int, rows: Int,
-                       heightScale: Double, due: Double) {
-        let count = text.trimmingCharacters(in: .whitespacesAndNewlines).count
-        guard count > 0 else { return }
-        let vertical = config.wordOrientation == "vertical"
-        let centred = config.wordPlacement == "centre" || config.wordPlacement == "center"
-        var placement = placementForWord(text, columns: columns, rows: rows,
-                                         heightScale: heightScale)
+    /// Only once the message has actually been placed. Looking and taking are
+    /// separate so that a frame with nowhere free does not skip a line of the
+    /// list on its way past.
+    private func advancePhraseIndex(in words: [String]) {
+        guard !words.isEmpty else { return }
+        nextPhraseIndex = (nextPhraseIndex + 1) % words.count
+    }
+
+    /// A cell some message already has a claim on.
+    private struct CellKey: Hashable {
+        let column: Int
+        let row: Int
+    }
+
+    /// Every cell the messages currently on screen occupy.
+    ///
+    /// A message that has had its stay is still there — corrupting, fading, or
+    /// waiting for a drop to wipe it — while the next one is already looking
+    /// for somewhere to go. Two of them in the same cells is not two messages,
+    /// it is a mess, so the new one is placed clear of the old.
+    private func occupiedCells() -> Set<CellKey> {
+        occupiedCells(of: active, excluding: nil)
+    }
+
+    private func occupiedCells(of phrases: [ActivePhrase],
+                               excluding index: Int?) -> Set<CellKey> {
+        var taken: Set<CellKey> = []
+        for (position, phrase) in phrases.enumerated() where position != index {
+            // A phrase still waiting for its rain holds its place too:
+            // otherwise the one after it could be given the same cells before
+            // either had been written.
+            for cell in cells(for: phrase.text, placement: phrase.placement,
+                              vertical: phrase.vertical) {
+                taken.insert(CellKey(column: cell.column, row: cell.row))
+            }
+        }
+        return taken
+    }
+
+    private func collides(_ text: String, placement: GridText.Placement, vertical: Bool,
+                          with taken: Set<CellKey>) -> Bool {
+        guard !taken.isEmpty else { return false }
+        return cells(for: text, placement: placement, vertical: vertical)
+            .contains { taken.contains(CellKey(column: $0.column, row: $0.row)) }
+    }
+
+    /// How many placements to draw before giving up for this frame.
+    ///
+    /// Giving up is not failing: the message stays due and tries again on the
+    /// next frame. That is what makes the centred placement work, where there
+    /// is only ever one spot — the new message simply waits for the old one to
+    /// finish leaving.
+    private static let placementAttempts = 12
+
+    @discardableResult
+    private func start(_ text: String, in seen: GridText.Visible, gridRows: Int,
+                       heightScale: Double, due: Double) -> Bool {
+        let count = text.count
+        guard count > 0 else { return false }
+        let vertical = config.messageOrientation == "vertical"
+        let centred = config.messagePlacement == "centre" || config.messagePlacement == "center"
+        let taken = occupiedCells()
+
+        var placement = GridText.Placement(centreColumn: 0, centreRow: 0)
+        var clear = false
+        for attempt in 0..<GridTextDirector.placementAttempts {
+            placement = placementForWord(text, in: seen, heightScale: heightScale)
+            if vertical, !centred {
+                // The column is not chosen yet, so only the rows can be judged
+                // here; the anchor picks a column whose cells are free.
+                clear = true
+            } else {
+                clear = !collides(text, placement: placement, vertical: vertical, with: taken)
+            }
+            if clear || attempt == GridTextDirector.placementAttempts - 1 { break }
+        }
+        guard clear else { return false }
 
         if vertical, !centred {
             // The height is chosen now and the column later, so pick a top row
             // that leaves room for the whole phrase below it.
-            let lowest = max(0, rows - count - 1)
-            let top = lowest > 0 ? Int.random(in: 0...lowest) : 0
+            let lowest = max(0, seen.rows - count - 1)
+            let top = seen.firstRow + (lowest > 0 ? Int.random(in: 0...lowest) : 0)
             placement.centreRow = Double(top) + Double(count - 1) / 2
         }
 
         var topRow = Int((placement.centreRow
                           - (vertical ? Double(count - 1) / 2 : 0)).rounded())
         if isRainWritten {
-            // Every character is written by a cursor one row *below* its own
-            // cell, so the phrase needs a spare row underneath it. A phrase
-            // that reached the bottom row could otherwise never be finished:
-            // the cursor that would complete it would have to be off-screen.
+            // Two different limits, and they are not the same row.
+            //
+            // Every cell of the phrase has to be somewhere the screen shows, or
+            // it is written where nobody can see it. But the cursor that writes
+            // a character is one row *below* that character's cell, and that
+            // row only has to exist — it is simulated whether or not it is on
+            // screen. A phrase on the grid's very last row could never be
+            // finished; a phrase on the last *visible* row is fine.
             let span = vertical ? count : 1
-            topRow = min(max(0, topRow), max(0, rows - span - 1))
+            let lowestOnScreen = seen.lastRow - span + 1
+            let lowestSimulated = gridRows - span - 1
+            topRow = min(max(seen.firstRow, topRow), max(0, min(lowestOnScreen, lowestSimulated)))
             placement.centreRow = Double(topRow) + (vertical ? Double(count - 1) / 2 : 0)
         }
         var phrase = ActivePhrase(text: text, placement: placement, vertical: vertical,
                                   topRow: topRow, columnIsFixed: centred || !vertical,
                                   dueAt: due, anchoredAt: nil,
                                   writtenAt: [Double?](repeating: nil, count: count),
-                                  finishedAt: nil, displayEndsAt: nil)
+                                  finishedAt: nil, displayEndsAt: nil,
+                                  characters: Array(text))
         if !isRainWritten {
             // Nothing is waiting for the rain, so the display timer starts with
             // the fade-in, exactly as it did before any of this existed.
             phrase.anchoredAt = due
-            startDisplayTimer(&phrase, at: due + fadeSeconds(style: config.wordStyle, shapeFade: config.wordFade))
+            startDisplayTimer(&phrase, at: due + fadeSeconds(style: config.messageStyle, shapeFade: config.messageFade))
         }
         active.append(phrase)
+        return true
     }
 
-    private func placementForWord(_ text: String, columns: Int, rows: Int,
+    private func placementForWord(_ text: String, in seen: GridText.Visible,
                                   heightScale: Double) -> GridText.Placement {
-        switch config.wordPlacement {
+        let columns = seen.columns
+        let rows = seen.rows
+        switch config.messagePlacement {
         case "centre", "center":
-            return GridText.Placement(centreColumn: Double(columns) / 2,
-                                      centreRow: Double(rows) / 2)
+            return GridText.Placement(
+                centreColumn: Double(seen.firstColumn) + Double(columns) / 2,
+                centreRow: Double(seen.firstRow) + Double(rows) / 2)
         default:
             // Half the word's extent, as a share of the grid, so the centre
             // can be placed anywhere that keeps all of it on screen.
-            let vertical = config.wordOrientation == "vertical"
+            let vertical = config.messageOrientation == "vertical"
             let cells = Double(text.count)
             let horizontalMargin: Double
             let verticalMargin: Double
-            if config.wordStyle == "letters" {
+            if config.messageStyle == "letters" {
                 horizontalMargin = (vertical ? 1 : cells / 2) / Double(columns)
                 verticalMargin = (vertical ? cells / 2 : 1) / Double(rows)
             } else {
                 // Shape style is drawn to fit the width, so its own size is
                 // the only thing that can push it off the top or bottom.
                 horizontalMargin = 0.5
-                verticalMargin = config.wordSize * heightScale / 2
+                verticalMargin = config.messageSize * heightScale / 2
             }
-            return randomPlacement(columns: columns, rows: rows,
+            return randomPlacement(in: seen,
                                    marginX: horizontalMargin, marginY: verticalMargin)
         }
     }
 
-    private func randomPlacement(columns: Int, rows: Int,
+    private func randomPlacement(in seen: GridText.Visible,
                                  margin: Double) -> GridText.Placement {
-        randomPlacement(columns: columns, rows: rows, marginX: margin, marginY: margin)
+        randomPlacement(in: seen, marginX: margin, marginY: margin)
     }
 
     /// A centre far enough from the edges that the whole thing fits.
@@ -800,7 +930,7 @@ final class GridTextDirector {
     /// between them. An earlier version drew from the wrong range entirely and
     /// pushed long phrases off the top of the screen, where the cells simply
     /// did not exist — which looked like a word failing to appear.
-    private func randomPlacement(columns: Int, rows: Int,
+    private func randomPlacement(in seen: GridText.Visible,
                                  marginX: Double, marginY: Double) -> GridText.Placement {
         func centre(_ margin: Double) -> Double {
             let low = min(margin, 0.5)
@@ -809,8 +939,9 @@ final class GridTextDirector {
             // middle, where at least it loses the same amount at both ends.
             return low < high ? Double.random(in: low...high) : 0.5
         }
-        return GridText.Placement(centreColumn: centre(marginX) * Double(columns),
-                                  centreRow: centre(marginY) * Double(rows))
+        return GridText.Placement(
+            centreColumn: Double(seen.firstColumn) + centre(marginX) * Double(seen.columns),
+            centreRow: Double(seen.firstRow) + centre(marginY) * Double(seen.rows))
     }
 
     // MARK: - Drawing
@@ -823,7 +954,7 @@ final class GridTextDirector {
             GridText.letters(text, in: &grid, placement: placement, vertical: vertical,
                              fade: fade, indexOfCharacter: indexOfCharacter)
         } else {
-            GridText.shape(text, in: &grid, fontNamed: config.resolvedWordFont,
+            GridText.shape(text, in: &grid, fontNamed: config.resolvedMessageFont,
                            heightFraction: size, placement: placement,
                            screenAspect: screenAspect, fade: fade)
         }

@@ -175,13 +175,13 @@ check("a character with no glyph is left out, not drawn wrong",
 // like a word failing to appear at all.
 let longPhrase = "FOLLOW THE WHITE RABBIT AND SEE HOW DEEP IT GOES"
 var config0 = MatrixConfig()
-config0.words = longPhrase
-config0.wordStyle = "letters"
-config0.wordOrientation = "vertical"
-config0.wordReveal = "fade"
-config0.wordPlacement = "random"
-config0.wordEvery = 0
-config0.wordHold = 30
+config0.messages = longPhrase
+config0.messageStyle = "letters"
+config0.messageOrientation = "vertical"
+config0.messageReveal = "fade"
+config0.messagePlacement = "random"
+config0.messageEvery = 0
+config0.messageHold = 30
 
 var everyPlacementFits = true
 for attempt in 0..<40 {
@@ -274,23 +274,23 @@ check("and the whole simulation running at double speed halves it",
       abs(hurried.rainTrailSeconds - trail.rainTrailSeconds / 2) < 0.01)
 
 var wordConfig = MatrixConfig()
-wordConfig.words = "WAKE UP|FOLLOW THE RABBIT"
-wordConfig.wordStyle = "letters"
+wordConfig.messages = "WAKE UP|FOLLOW THE RABBIT"
+wordConfig.messageStyle = "letters"
 // A long gap and a short stay, so "shown" and "gone" are far enough apart to
 // be told from each other without the schedule being raced.
-wordConfig.wordEvery = 30
-wordConfig.wordHold = 4
+wordConfig.messageEvery = 30
+wordConfig.messageHold = 4
 // Glyph-space text fades at the rain's pace, so the rain is what sets it. This
 // gives a trail of half a second: raindropLength / (fallSpeed x 0.75).
 wordConfig.fallSpeed = 2.0
 // Fixed timings for the schedule checks. Cursor writing takes as long as the
 // word is long, which is right for the effect and useless for arithmetic —
 // it has its own section below.
-wordConfig.wordReveal = "fade"
+wordConfig.messageReveal = "fade"
 
 let wordDirector = GridTextDirector(config: wordConfig, now: { moment(12, 0) })
 check("both words are offered",
-      GridTextDirector.wordList(wordConfig.words) == ["WAKE UP", "FOLLOW THE RABBIT"])
+      GridTextDirector.messageList(wordConfig.messages) == ["WAKE UP", "FOLLOW THE RABBIT"])
 
 // A word starts faded out and ramps up, so this asks once the fade is done.
 func letters(at time: Double) -> [Int] {
@@ -348,17 +348,17 @@ print("— written by the rain's own cursor —")
 // driven exactly.
 
 var cursorConfig = MatrixConfig()
-cursorConfig.words = "WAKE"
-cursorConfig.wordStyle = "letters"
-cursorConfig.wordOrientation = "vertical"
-cursorConfig.wordReveal = "cursor"
-cursorConfig.wordPlacement = "centre"
+cursorConfig.messages = "WAKE"
+cursorConfig.messageStyle = "letters"
+cursorConfig.messageOrientation = "vertical"
+cursorConfig.messageReveal = "cursor"
+cursorConfig.messagePlacement = "centre"
 // A long gap. The gap timer now starts when the display timer runs out rather
 // than when the phrase leaves, so with a gap of zero a second phrase would be
 // laid over the first — at the same centred cells — while these checks are
 // still reading the first one.
-cursorConfig.wordEvery = 600
-cursorConfig.wordHold = 4
+cursorConfig.messageEvery = 600
+cursorConfig.messageHold = 4
 
 let gridSize = 40
 let cursorDirector = GridTextDirector(config: cursorConfig, now: { moment(12, 0) })
@@ -430,7 +430,7 @@ check("it holds as text after being written",
       "\(stillCharacters(gridNow(t + 2))) characters, "
         + "\(corruptedCells(gridNow(t + 2))) corrupted")
 
-// wordHold is 4 and wordCorrupt defaults to 2, so somewhere after the hold
+// messageHold is 4 and messageCorrupt defaults to 2, so somewhere after the hold
 // every character has gone back to code while the block is still fully lit.
 //
 // Scanned from the moment writing ended rather than from a computed instant.
@@ -463,8 +463,8 @@ check("it is gone once the fade is over",
 
 // The other way out: a drop falls through a corrupted phrase and wipes it.
 var wipeConfig = cursorConfig
-wipeConfig.wordExit = "wiped"
-wipeConfig.wordCorrupt = 0.5
+wipeConfig.messageExit = "wiped"
+wipeConfig.messageCorrupt = 0.5
 // The fade follows the rain, so slowing the rain right down is what makes the
 // fade long enough that it can never be what ends the phrase — leaving the drop
 // as the only thing that can.
@@ -513,10 +513,10 @@ check("a drop through a corrupted phrase wipes it away",
 // column is now whichever drop turns up first, so there is nothing to give up
 // on, and a phrase that waited its turn should get it however long that takes.
 var patient = MatrixConfig()
-patient.words = "WAKE"
-patient.wordStyle = "letters"
-patient.wordReveal = "cursor"
-patient.wordEvery = 0
+patient.messages = "WAKE"
+patient.messageStyle = "letters"
+patient.messageReveal = "cursor"
+patient.messageEvery = 0
 let patientDirector = GridTextDirector(config: patient, now: { moment(12, 0) })
 patientDirector.observe(cursors: rain(cursorAt: nil), columns: gridSize, time: 0)
 _ = patientDirector.grid(columns: gridSize, rows: gridSize, time: 0,
@@ -528,33 +528,43 @@ check("a phrase with no rain to write it keeps waiting",
 
 // MARK: - Only where the screen actually reaches
 //
-// The grid runs on past the bottom of the screen: the shader divides the
-// vertical coordinate by glyphHeightToWidth, so with the usual 1.35 the last
-// quarter of the rows exists but is never sampled. Text placed there is
-// written where nobody can see it, and a vertical phrase straddling the line
-// appears to run off the bottom edge. Which it does.
+// Most of the grid is off screen, and not the part you would guess. The rain is
+// drawn on a quad scaled by the aspect ratio, so on a wide screen the quad is
+// taller than the viewport and only its middle band is ever sampled — the band
+// is *centred*, which means row 0 is exactly as invisible as the last row.
+// glyphHeightToWidth narrows it further. Text placed outside it is written
+// where nobody can see it.
 
 var bandConfig = MatrixConfig()
-bandConfig.words = "ABCDEFGH"
-bandConfig.wordStyle = "letters"
-bandConfig.wordOrientation = "vertical"
-bandConfig.wordReveal = "fade"
-bandConfig.wordPlacement = "random"
+bandConfig.messages = "ABCDEFGH"
+bandConfig.messageStyle = "letters"
+bandConfig.messageOrientation = "vertical"
+bandConfig.messageReveal = "fade"
+bandConfig.messagePlacement = "random"
 bandConfig.clock = true
 bandConfig.clockStyle = "letters"
 bandConfig.clockPosition = "bottom"
 
+// A 16:9 screen on a forty-cell grid: rows 7 to 32, centred.
+let band = GridText.Visible(firstColumn: 0, lastColumn: 39, firstRow: 7, lastRow: 32)
 var lowestRow = 0
+var highestRow = 99
 for _ in 0..<200 {
     // A fresh director each time, so each one places its phrase afresh.
     let banded = GridTextDirector(config: bandConfig, now: { moment(12, 0) })
-    let g = banded.grid(columns: 40, rows: 40, visibleRows: 20, time: 1,
+    let g = banded.grid(columns: 40, rows: 40, visible: band, time: 1,
                         screenAspect: 1.6, indexOfCharacter: index)
     let rows = g.cells.indices.filter { g.cells[$0].letter >= 0 }.map { $0 / 40 }
     lowestRow = max(lowestRow, rows.max() ?? 0)
+    highestRow = min(highestRow, rows.min() ?? 99)
 }
 check("nothing is placed below the rows the screen shows",
-      lowestRow < 20, "reached row \(lowestRow) of 20 visible")
+      lowestRow <= band.lastRow, "reached row \(lowestRow), last visible is \(band.lastRow)")
+// The half that was missed the first time round: the band does not start at
+// row 0, so text can be placed above the screen just as easily as below it.
+check("and nothing above them either",
+      highestRow >= band.firstRow,
+      "reached row \(highestRow), first visible is \(band.firstRow)")
 
 // MARK: - Never starting mid-word
 //
@@ -596,7 +606,7 @@ check("and a drop from the top writes all of it",
 // Placed at random, the column is not chosen in advance either: the phrase goes
 // down whichever column the rain reaches first at the height it picked.
 var freeConfig = cursorConfig
-freeConfig.wordPlacement = "random"
+freeConfig.messagePlacement = "random"
 let freeDirector = GridTextDirector(config: freeConfig, now: { moment(12, 0) })
 func freeGrid(_ time: Double) -> GridText.Grid {
     freeDirector.grid(columns: gridSize, rows: gridSize, time: time,
@@ -631,15 +641,15 @@ check("a vertical phrase placed at random uses whichever column the rain reaches
 // corrupts, rather than the whole block going once every character has.
 
 var rowConfig = MatrixConfig()
-rowConfig.words = "WAKE"
-rowConfig.wordStyle = "letters"
-rowConfig.wordOrientation = "horizontal"
-rowConfig.wordReveal = "cursor"
-rowConfig.wordPlacement = "centre"
-rowConfig.wordEvery = 600
-rowConfig.wordHold = 4
-rowConfig.wordCorrupt = 1
-rowConfig.wordExit = "fade"
+rowConfig.messages = "WAKE"
+rowConfig.messageStyle = "letters"
+rowConfig.messageOrientation = "horizontal"
+rowConfig.messageReveal = "cursor"
+rowConfig.messagePlacement = "centre"
+rowConfig.messageEvery = 600
+rowConfig.messageHold = 4
+rowConfig.messageCorrupt = 1
+rowConfig.messageExit = "fade"
 // A brisk rain, so the fade it sets the pace for is short enough to scan.
 // A trail of one second, so a character part-way through its fade can be
 // caught between the one already gone and the one not yet corrupted.
@@ -703,17 +713,112 @@ check("a vertical one waits for all of itself, then leaves as a block",
       exitDirector.rainWritten(downView, time: 2.5).fades.allSatisfy { $0 == 1 },
       "\(exitDirector.rainWritten(downView, time: 2.5).fades)")
 
+// MARK: - The older spellings still work
+//
+// This feature was called "words" until it was called messages. Renaming the
+// settings would have quietly broken every link and preset already saved, so
+// the old names are still accepted and mean exactly what they meant.
+
+let oldLink = "words=WAKE UP&showWords=true&wordStyle=letters&wordEvery=7"
+    + "&wordHold=3&wordFont=Helvetica&wordLegibility=0.25&wordOrientation=vertical"
+let fromOld = ConfigParams.build(link: oldLink).config
+let fromNew = ConfigParams.build(link:
+    "messages=WAKE UP&showMessages=true&messageStyle=letters&messageEvery=7"
+    + "&messageHold=3&messageFont=Helvetica&messageLegibility=0.25"
+    + "&messageOrientation=vertical").config
+check("a link written before the rename still says the same thing",
+      fromOld.messages == fromNew.messages
+        && fromOld.messageStyle == fromNew.messageStyle
+        && fromOld.messageEvery == fromNew.messageEvery
+        && fromOld.messageHold == fromNew.messageHold
+        && fromOld.messageFont == fromNew.messageFont
+        && fromOld.messageLegibility == fromNew.messageLegibility
+        && fromOld.messageOrientation == fromNew.messageOrientation,
+      "old: \(fromOld.messages)/\(fromOld.messageEvery)/\(fromOld.messageFont)")
+check("and every old name has a new one to point at",
+      ConfigParams.renamed.count == 17, "\(ConfigParams.renamed.count) names")
+
+// MARK: - Spaces are part of the message
+//
+// A space holds its cell blank, which clears the rain around the words. That
+// makes a space at either end of a message meaningful — it is how you stop code
+// falling right up against the first letter — so the list is no longer trimmed.
+
+check("a message keeps the spaces around it",
+      GridTextDirector.messageList(" WAKE UP ") == [" WAKE UP "],
+      "\(GridTextDirector.messageList(" WAKE UP "))")
+check("and a line of nothing but spaces is a message like any other",
+      GridTextDirector.messageList("A|   |B") == ["A", "   ", "B"],
+      "\(GridTextDirector.messageList("A|   |B"))")
+
+var padded = GridText.Grid(columns: 40, rows: 40)
+GridText.letters(" A ", in: &padded, placement: .init(centreColumn: 20, centreRow: 20),
+                 vertical: false, fade: 1, indexOfCharacter: index)
+check("the padding claims its cells rather than being dropped",
+      padded.cells.filter { $0.letter == GridText.Cell.blank }.count == 2,
+      "\(padded.cells.filter { $0.letter == GridText.Cell.blank }.count) blank cells")
+
+// A space draws nothing, so there is nothing for a drop to reveal. Waiting for
+// one before the message counts as complete leaves it apparently finished with
+// its display timer refusing to start.
+var spacedConfig = rowConfig
+spacedConfig.messages = "A B"
+let spacedDirector = GridTextDirector(config: spacedConfig, now: { moment(12, 0) })
+func spacedGrid(_ time: Double) -> GridText.Grid {
+    spacedDirector.grid(columns: gridSize, rows: gridSize, time: time,
+                        screenAspect: 1.6, indexOfCharacter: index)
+}
+_ = spacedGrid(0)
+// Centred on forty columns, "A B" sits in columns 19, 20, 21 on row 20 — and
+// column 20 is the space. Give the two letters their drops and nothing else.
+var st = 0.0
+for column in [19, 21] {
+    st += 1.0
+    spacedDirector.observe(cursors: rain(cursorAt: (column, 21)), columns: gridSize, time: st)
+    _ = spacedGrid(st)
+}
+check("a message is complete once its letters have landed, spaces or no",
+      !spacedDirector.isWritingNow)
+
+// MARK: - Two at once, but never in the same place
+//
+// The gap runs from the end of a message's stay, so the next one can be looking
+// for somewhere to go while the last is still corrupting and fading. Two at
+// once is fine; two in the same cells is not.
+
+var crowdConfig = MatrixConfig()
+crowdConfig.messages = "AAAA|BBBB|CCCC"
+crowdConfig.messageStyle = "letters"
+crowdConfig.messageOrientation = "horizontal"
+crowdConfig.messageReveal = "fade"
+crowdConfig.messagePlacement = "centre"
+crowdConfig.messageEvery = 0
+crowdConfig.messageHold = 1
+let crowdDirector = GridTextDirector(config: crowdConfig, now: { moment(12, 0) })
+var everSharedACell = false
+for step in 0...400 {
+    let t = Double(step) / 20
+    let g = crowdDirector.grid(columns: gridSize, rows: gridSize, time: t,
+                               screenAspect: 1.6, indexOfCharacter: index)
+    // Centre placement has exactly one spot, so a second message can only be
+    // started once the first has gone. Any frame with more than one message
+    // worth of cells means one was laid over the other.
+    if g.cells.filter({ $0.letter >= 0 }).count > 4 { everSharedACell = true }
+}
+check("a new message waits rather than being laid over the last",
+      !everSharedACell)
+
 // MARK: - Which phrase comes next
 //
 // In turn by default: a list is written in an order, and reading it in that
 // order is usually what was meant by writing it that way.
 
 var orderConfig = MatrixConfig()
-orderConfig.words = "ONE|THREE"
-orderConfig.wordStyle = "letters"
-orderConfig.wordReveal = "fade"
-orderConfig.wordEvery = 10
-orderConfig.wordHold = 2
+orderConfig.messages = "ONE|THREE"
+orderConfig.messageStyle = "letters"
+orderConfig.messageReveal = "fade"
+orderConfig.messageEvery = 10
+orderConfig.messageHold = 2
 orderConfig.fallSpeed = 2.0
 let orderDirector = GridTextDirector(config: orderConfig, now: { moment(12, 0) })
 func orderLength(_ time: Double) -> Int {
@@ -728,8 +833,8 @@ check("phrases take turns down the list, and start again at the top",
       order == [3, 5, 3], "lengths \(order)")
 
 var shuffled = orderConfig
-shuffled.wordOrder = "random"
-check("random order is an option", shuffled.wordOrder == "random")
+shuffled.messageOrder = "random"
+check("random order is an option", shuffled.messageOrder == "random")
 
 // The renderer only rebuilds the grid when `signature` changes, so anything the
 // schedule has to do — retiring a phrase that has gone, starting the next one —
@@ -741,14 +846,14 @@ check("random order is an option", shuffled.wordOrder == "random")
 // has faded away but not yet been retired can hold the signature still — and a
 // still signature means grid() is never called to retire it.
 var pumpConfig = MatrixConfig()
-pumpConfig.words = "ONE|THREE"
-pumpConfig.wordStyle = "letters"
-pumpConfig.wordOrientation = "vertical"
-pumpConfig.wordReveal = "cursor"
-pumpConfig.wordPlacement = "centre"
-pumpConfig.wordEvery = 3
-pumpConfig.wordHold = 2
-pumpConfig.wordCorrupt = 1
+pumpConfig.messages = "ONE|THREE"
+pumpConfig.messageStyle = "letters"
+pumpConfig.messageOrientation = "vertical"
+pumpConfig.messageReveal = "cursor"
+pumpConfig.messagePlacement = "centre"
+pumpConfig.messageEvery = 3
+pumpConfig.messageHold = 2
+pumpConfig.messageCorrupt = 1
 pumpConfig.fallSpeed = 2.0
 let pumpDirector = GridTextDirector(config: pumpConfig, now: { moment(12, 0) })
 var lastSignature = ""
@@ -782,22 +887,22 @@ check("the schedule keeps going when only the signature drives it",
 // switched off while still costing work, or worse, still draw.
 
 var toggled = MatrixConfig()
-toggled.words = "WAKE UP|FOLLOW THE WHITE RABBIT"
-toggled.wordEvery = 0
-toggled.wordHold = 3600
-toggled.wordReveal = "fade"
+toggled.messages = "WAKE UP|FOLLOW THE WHITE RABBIT"
+toggled.messageEvery = 0
+toggled.messageHold = 3600
+toggled.messageReveal = "fade"
 
 let showing = GridTextDirector(config: toggled, now: { moment(12, 0) })
 let shown = lit(showing.grid(columns: 60, rows: 60, time: 4, screenAspect: 1.6,
                              indexOfCharacter: index))
 check("phrases draw when they are switched on", shown > 0, "\(shown) cells")
 
-toggled.showWords = false
+toggled.showMessages = false
 let hidden = GridTextDirector(config: toggled, now: { moment(12, 0) })
 check("and nothing at all when switched off",
       lit(hidden.grid(columns: 60, rows: 60, time: 4, screenAspect: 1.6,
                       indexOfCharacter: index)) == 0)
-check("the list itself is untouched", toggled.words.contains("WAKE UP"))
+check("the list itself is untouched", toggled.messages.contains("WAKE UP"))
 check("switched-off phrases are idle work nobody has to do", hidden.isIdle)
 check("and their characters stay out of the atlas",
       !hidden.requiredCharacters().contains("W"))

@@ -388,6 +388,31 @@ func renderFrame(_ link: String, width: Int = 480, height: Int = 300) -> CGImage
     return renderer.renderOffscreen(width: width, height: height, time: 6, warmupFrames: 200)
 }
 
+/// Where an image differs most from a plain-rain baseline, as a band of the
+/// screen with a little margin either side.
+///
+/// Every check below used to name the band it expected text to appear in, and
+/// that was wrong twice — once measuring rain against rain and calling it a
+/// pass, once after placement moved and the band did not. It is easier to find
+/// text than to predict it.
+///
+/// By how much it differs, not by how much brighter it is. Written text takes
+/// its cells *over*, so where the rain was already bright the text is darker
+/// than what it replaced — and looking only for extra light finds a clock at
+/// the top of the screen and misses the same clock at the bottom.
+func extraBand(_ image: CGImage, against baseline: CGImage,
+               bands: Int = 40) -> ClosedRange<Double>? {
+    var best: (lower: Double, upper: Double, delta: Int)?
+    for i in 0..<bands {
+        let lo = Double(i) / Double(bands), hi = Double(i + 1) / Double(bands)
+        let lit = brightPixels(image, x: 0.0...1.0, y: lo...hi) ?? 0
+        let bare = brightPixels(baseline, x: 0.0...1.0, y: lo...hi) ?? 0
+        if best == nil || abs(lit - bare) > best!.delta { best = (lo, hi, abs(lit - bare)) }
+    }
+    guard let best, best.delta > 20 else { return nil }
+    return max(0, best.lower - 0.04)...min(1, best.upper + 0.04)
+}
+
 let plainRain = "numColumns=60&skipIntro=true"
 let middle = 0.3...0.7
 
@@ -467,11 +492,12 @@ func brightPixels(_ image: CGImage, x: ClosedRange<Double>,
 let wordRain = "numColumns=40&skipIntro=true"
 checks += 1
 if let without = renderFrame(wordRain, width: 960, height: 600),
-   let with = renderFrame(wordRain + "&words=WAKE UP&wordStyle=letters"
-                          + "&wordPlacement=centre&wordEvery=0&wordHold=30"
+   let with = renderFrame(wordRain + "&words=WAKE UP&messageStyle=letters"
+                          + "&messagePlacement=centre&messageEvery=0&messageHold=30"
                           + "&textLegibility=1", width: 960, height: 600),
-   let quiet = brightPixels(without, x: middle, y: 0.48...0.53),
-   let worded = brightPixels(with, x: middle, y: 0.48...0.53) {
+   let band = extraBand(with, against: without),
+   let quiet = brightPixels(without, x: middle, y: band),
+   let worded = brightPixels(with, x: middle, y: band) {
     if worded > quiet + 200 {
         print("✓ \("a word reaches the screen".padding(toLength: 26, withPad: " ", startingAt: 0))"
               + "\(worded) lit pixels against \(quiet)")
@@ -494,15 +520,27 @@ if let without = renderFrame(wordRain, width: 960, height: 600),
 // where the rain already is. Turn it up for one and down for the other, then
 // swap, and each region has to follow its own setting rather than both moving
 // together.
-let bothRain = "numColumns=40&skipIntro=true&wordEvery=0&wordHold=30"
-    + "&words=WAKE UP&wordStyle=letters&wordPlacement=centre&wordReveal=fade"
+let bothRain = "numColumns=40&skipIntro=true&messageEvery=0&messageHold=30"
+    + "&words=WAKE UP&messageStyle=letters&messagePlacement=centre&messageReveal=fade"
     + "&clock=true&clockStyle=letters&clockPosition=top&clockSize=0.3"
-let clockBand = 0.04...0.16
-let wordBand = 0.44...0.58
+let bareRain = renderFrame("numColumns=40&skipIntro=true", width: 960, height: 600)
+let clockOnly = renderFrame("numColumns=40&skipIntro=true&clock=true&clockStyle=letters"
+                            + "&clockPosition=top&clockSize=0.3&clockLegibility=1",
+                            width: 960, height: 600)
+let wordsOnly = renderFrame("numColumns=40&skipIntro=true&messageEvery=0&messageHold=30"
+                            + "&words=WAKE UP&messageStyle=letters&messagePlacement=centre"
+                            + "&messageReveal=fade&messageLegibility=1",
+                            width: 960, height: 600)
+func bandOf(_ image: CGImage?) -> ClosedRange<Double>? {
+    guard let image, let bare = bareRain else { return nil }
+    return extraBand(image, against: bare)
+}
+let clockBand = bandOf(clockOnly) ?? 0.04...0.16
+let wordBand = bandOf(wordsOnly) ?? 0.44...0.58
 checks += 1
-if let clockLoud = renderFrame(bothRain + "&clockLegibility=1&wordLegibility=0",
+if let clockLoud = renderFrame(bothRain + "&clockLegibility=1&messageLegibility=0",
                                width: 960, height: 600),
-   let wordsLoud = renderFrame(bothRain + "&clockLegibility=0&wordLegibility=1",
+   let wordsLoud = renderFrame(bothRain + "&clockLegibility=0&messageLegibility=1",
                                width: 960, height: 600),
    let clockWhenLoud = brightPixels(clockLoud, x: middle, y: clockBand),
    let clockWhenQuiet = brightPixels(wordsLoud, x: middle, y: clockBand),
@@ -528,7 +566,7 @@ if let clockLoud = renderFrame(bothRain + "&clockLegibility=1&wordLegibility=0",
 // one face at one scale. Changing the clock's must change the clock and leave
 // the phrases exactly as they were — if both were drawn from one atlas the two
 // frames would be identical.
-let legible = "&clockLegibility=1&wordLegibility=1&wordFont=Helvetica"
+let legible = "&clockLegibility=1&messageLegibility=1&messageFont=Helvetica"
 checks += 1
 if let heavy = renderFrame(bothRain + legible + "&clockFont=Impact",
                            width: 960, height: 600),
@@ -549,6 +587,39 @@ if let heavy = renderFrame(bothRain + legible + "&clockFont=Impact",
 } else {
     failures += 1
     print("✗ two typefaces: produced no image")
+}
+
+// Everywhere text can be put has to be somewhere the screen shows.
+//
+// This is the check that was missing. The rain is drawn on a quad scaled by the
+// aspect ratio, so most of the grid falls outside the viewport — and the part
+// that is left is *centred*, so the top of the grid is as invisible as the
+// bottom. A clock asked for the bottom of the screen was being written into
+// cells nobody could see, and simply never appeared.
+// Where each should land, measured down the screen. Asked with a tolerance
+// rather than merely "somewhere visible": before this was understood, the top
+// and the bottom of the grid still grazed the edges of the viewport, so a
+// check that only asked whether the clock appeared at all would have passed
+// while the clock sat jammed against the rim.
+for (position, expected) in [("top", 0.24), ("centre", 0.52), ("bottom", 0.80)] {
+    checks += 1
+    let link = "numColumns=40&skipIntro=true&clock=true&clockStyle=letters"
+        + "&clockLegibility=1&clockPosition=" + position
+    if let bare = bareRain, let shown = renderFrame(link, width: 960, height: 600),
+       let band = extraBand(shown, against: bare) {
+        let at = (band.lowerBound + band.upperBound) / 2
+        if abs(at - expected) < 0.12 {
+            print("✓ \("a clock at the \(position)".padding(toLength: 26, withPad: " ", startingAt: 0))"
+                  + "at y \(String(format: "%.2f", at)), wanted \(expected)")
+        } else {
+            failures += 1
+            print("✗ a clock at the \(position) landed at y "
+                  + "\(String(format: "%.2f", at)), wanted \(expected)")
+        }
+    } else {
+        failures += 1
+        print("✗ a clock at the \(position) never reaches the screen")
+    }
 }
 
 // Nothing configured must cost nothing and change nothing.

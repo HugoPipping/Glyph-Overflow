@@ -209,13 +209,17 @@ enum ParameterReference {
                   note: "Not in the original."),
         ]),
 
-        Section(title: "Words and a clock", blurb:
+        Section(title: "Messages and a clock", blurb:
             "Text written into the rain's own grid of cells. None of this is in the "
             + "original. Two styles throughout: shape draws the text large and picks its "
             + "letterforms out of the falling code, which works with any glyph set; "
             + "letters writes one character per cell at the rain's own scale, in a "
             + "typeface of its own. Shape style needs a reasonably fine grid — around 40 "
-            + "columns — before a letter has enough cells to be made of.", entries: [
+            + "columns — before a letter has enough cells to be made of.\n\n"
+            + "These settings were called words, wordStyle, wordEvery and so on until "
+            + "this release. The old spellings are still accepted and mean exactly what "
+            + "they meant, so a link or preset saved before the rename still works.",
+            entries: [
 
             Entry(name: "clock", summary: "Show the time.",
                   values: "true or false", defaultValue: "false"),
@@ -239,22 +243,22 @@ enum ParameterReference {
             Entry(name: "clockHold", summary: "How long it stays, when it comes and goes.",
                   values: "seconds", defaultValue: "10"),
 
-            Entry(name: "words",
-                  summary: "Words woven into the rain, taking turns. Separate them with "
+            Entry(name: "messages",
+                  summary: "Messages woven into the rain, taking turns. Separate them with "
                          + "vertical bars in a link, or with newlines in the panel.",
                   values: "any text", defaultValue: "none"),
-            Entry(name: "showWords",
-                  summary: "Whether the phrases are shown. Separate from the list itself, "
+            Entry(name: "showMessages",
+                  summary: "Whether the messages are shown. Separate from the list itself, "
                          + "so switching them off keeps what you wrote.",
                   values: "true · false", defaultValue: "true"),
-            Entry(name: "wordStyle", summary: "How each word is drawn.",
+            Entry(name: "messageStyle", summary: "How each message is drawn.",
                   values: "letters · shape", defaultValue: "letters"),
-            Entry(name: "wordSize",
+            Entry(name: "messageSize",
                   summary: "How tall a word is in shape style, as a share of the screen.",
                   values: "0.05 to 1", defaultValue: "0.25"),
-            Entry(name: "wordPlacement", summary: "Where a word appears.",
+            Entry(name: "messagePlacement", summary: "Where a word appears.",
                   values: "random · centre", defaultValue: "random"),
-            Entry(name: "wordOrientation",
+            Entry(name: "messageOrientation",
                   summary: "Across, or downward as the film's code falls.",
                   values: "horizontal · vertical", defaultValue: "horizontal",
                   note: "The two are written differently, and have to be. A vertical "
@@ -263,11 +267,11 @@ enum ParameterReference {
                       + "so it can never appear with its beginning missing. A horizontal "
                       + "one is as many drops as it has characters, each waiting for its "
                       + "own column, so it fills in raggedly."),
-            Entry(name: "wordOrder",
+            Entry(name: "messageOrder",
                   summary: "Which phrase comes next: the next line of the list, or one "
                          + "picked at random.",
                   values: "sequential · random", defaultValue: "sequential"),
-            Entry(name: "wordReveal",
+            Entry(name: "messageReveal",
                   summary: "How a word arrives and leaves, in letters style. cursor hands "
                          + "the phrase to the rain: it waits for one of the simulation's "
                          + "own drops and lights each character as that drop falls past "
@@ -279,12 +283,12 @@ enum ParameterReference {
                   note: "With cursor the timings are approximate by design: a phrase "
                       + "becomes due on schedule but appears when the rain reaches it, "
                       + "however long that takes."),
-            Entry(name: "wordExit",
+            Entry(name: "messageExit",
                   summary: "How a phrase leaves, once the rain has taken its letters back. "
                          + "fade empties it from the top; wiped waits for a drop to fall "
                          + "through it and carry it off; either is whichever happens first.",
                   values: "either · fade · wiped", defaultValue: "either"),
-            Entry(name: "wordCorrupt",
+            Entry(name: "messageCorrupt",
                   summary: "Seconds for the corruption to spread. After the hold, each "
                          + "character stops being a character and goes back to cycling "
                          + "matrix glyphs — at its own random moment inside this window, so "
@@ -297,14 +301,14 @@ enum ParameterReference {
                       + "A vertical phrase leaves as a block from the top down once every "
                       + "character has corrupted; a horizontal one was never a block, so "
                       + "each character fades from the moment it corrupts."),
-            Entry(name: "wordEvery",
+            Entry(name: "messageEvery",
                   summary: "The gap: seconds from one phrase's stay running out to the "
                          + "next becoming due.",
                   values: "0 to 3600", defaultValue: "12",
                   note: "Counted from the end of the stay, not from the phrase leaving, so "
                       + "one still corrupting and fading does not hold up its successor. "
                       + "The two can overlap."),
-            Entry(name: "wordHold",
+            Entry(name: "messageHold",
                   summary: "How long a phrase stays before it starts coming apart.",
                   values: "seconds", defaultValue: "5",
                   note: "A vertical phrase starts counting when the writing starts — one "
@@ -340,47 +344,47 @@ enum ParameterReference {
                          + "colour, usually white, which makes the clock stand out.",
                   values: "palette · cursor", defaultValue: "palette"),
 
-            Entry(name: "wordLegibility",
+            Entry(name: "messageLegibility",
                   summary: "The same, for phrases. Kept apart from the clock's because "
                          + "the two are usually doing different jobs at once — a clock "
                          + "drawn large as a shape while phrases are written at the "
                          + "rain's own scale — and one setting cannot suit both.",
                   values: "0 to 1", defaultValue: "0.5"),
-            Entry(name: "wordFade",
+            Entry(name: "messageFade",
                   summary: "Seconds of fade at each end of an appearance. Shape style "
                          + "only.",
                   values: "0.05 to 10", defaultValue: "0.8",
                   note: "In letters style there is nothing to set: a phrase lights the "
                       + "instant the drop leaves the cell and fades over the rain's own "
                       + "trail."),
-            Entry(name: "wordFont",
+            Entry(name: "messageFont",
                   summary: "Typeface for phrases. When this differs from clockFont each "
                          + "gets an atlas of its own; when they match, one is built and "
                          + "shared.",
                   values: "any installed family",
                   defaultValue: MatrixConfig.defaultTextFont),
-            Entry(name: "wordBold",
+            Entry(name: "messageBold",
                   summary: "Draws phrases in the family's own bold face.",
                   values: "true · false", defaultValue: "false"),
-            Entry(name: "wordColor",
+            Entry(name: "messageColor",
                   summary: "palette takes the rain's own colours; cursor uses the cursor "
                          + "colour, usually white.",
                   values: "palette · cursor", defaultValue: "palette"),
 
             Entry(name: "textLegibility",
-                  summary: "Sets clockLegibility and wordLegibility together. From when "
+                  summary: "Sets clockLegibility and messageLegibility together. From when "
                          + "the clock and the phrases shared one look; kept so that links "
                          + "written before the split still do what they said.",
                   values: "0 to 1", defaultValue: "0.5"),
-            Entry(name: "textFade", summary: "Sets clockFade and wordFade together.",
+            Entry(name: "textFade", summary: "Sets clockFade and messageFade together.",
                   values: "0.05 to 10", defaultValue: "0.8"),
-            Entry(name: "textFont", summary: "Sets clockFont and wordFont together.",
+            Entry(name: "textFont", summary: "Sets clockFont and messageFont together.",
                   values: "any installed family",
                   defaultValue: MatrixConfig.defaultTextFont),
-            Entry(name: "textBold", summary: "Sets clockBold and wordBold together.",
+            Entry(name: "textBold", summary: "Sets clockBold and messageBold together.",
                   values: "true · false", defaultValue: "false"),
             Entry(name: "textColor",
-                  summary: "Sets clockColor and wordColor together.",
+                  summary: "Sets clockColor and messageColor together.",
                   values: "palette · cursor", defaultValue: "palette"),
         ]),
 

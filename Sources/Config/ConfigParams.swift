@@ -204,18 +204,18 @@ enum ConfigParams {
         t["clockEvery"] = number("clockEvery", lo: 0, hi: 3600) { c, v in c.clockEvery = v }
         t["clockHold"] = number("clockHold", lo: 0.5, hi: 3600) { c, v in c.clockHold = v }
 
-        t["words"] = text("words") { c, v in c.words = v }
-        t["showWords"] = flag("showWords") { c, v in c.showWords = v }
-        t["wordStyle"] = text("wordStyle") { c, v in c.wordStyle = v }
-        t["wordSize"] = number("wordSize", lo: 0.05, hi: 1) { c, v in c.wordSize = v }
-        t["wordPlacement"] = text("wordPlacement") { c, v in c.wordPlacement = v }
-        t["wordOrientation"] = text("wordOrientation") { c, v in c.wordOrientation = v }
-        t["wordOrder"] = text("wordOrder") { c, v in c.wordOrder = v }
-        t["wordReveal"] = text("wordReveal") { c, v in c.wordReveal = v }
-        t["wordExit"] = text("wordExit") { c, v in c.wordExit = v }
-        t["wordCorrupt"] = number("wordCorrupt", lo: 0, hi: 30) { c, v in c.wordCorrupt = v }
-        t["wordEvery"] = number("wordEvery", lo: 0, hi: 3600) { c, v in c.wordEvery = v }
-        t["wordHold"] = number("wordHold", lo: 0.5, hi: 3600) { c, v in c.wordHold = v }
+        t["messages"] = text("messages") { c, v in c.messages = v }
+        t["showMessages"] = flag("showMessages") { c, v in c.showMessages = v }
+        t["messageStyle"] = text("messageStyle") { c, v in c.messageStyle = v }
+        t["messageSize"] = number("messageSize", lo: 0.05, hi: 1) { c, v in c.messageSize = v }
+        t["messagePlacement"] = text("messagePlacement") { c, v in c.messagePlacement = v }
+        t["messageOrientation"] = text("messageOrientation") { c, v in c.messageOrientation = v }
+        t["messageOrder"] = text("messageOrder") { c, v in c.messageOrder = v }
+        t["messageReveal"] = text("messageReveal") { c, v in c.messageReveal = v }
+        t["messageExit"] = text("messageExit") { c, v in c.messageExit = v }
+        t["messageCorrupt"] = number("messageCorrupt", lo: 0, hi: 30) { c, v in c.messageCorrupt = v }
+        t["messageEvery"] = number("messageEvery", lo: 0, hi: 3600) { c, v in c.messageEvery = v }
+        t["messageHold"] = number("messageHold", lo: 0.5, hi: 3600) { c, v in c.messageHold = v }
 
         t["clockLegibility"] = number("clockLegibility", lo: 0, hi: 1) { c, v in
             c.clockLegibility = v
@@ -225,36 +225,36 @@ enum ConfigParams {
         t["clockBold"] = flag("clockBold") { c, v in c.clockBold = v }
         t["clockColor"] = text("clockColorSource") { c, v in c.clockColorSource = v }
 
-        t["wordLegibility"] = number("wordLegibility", lo: 0, hi: 1) { c, v in
-            c.wordLegibility = v
+        t["messageLegibility"] = number("messageLegibility", lo: 0, hi: 1) { c, v in
+            c.messageLegibility = v
         }
-        t["wordFade"] = number("wordFade", lo: 0.05, hi: 10) { c, v in c.wordFade = v }
-        t["wordFont"] = text("wordFont") { c, v in c.wordFont = v }
-        t["wordBold"] = flag("wordBold") { c, v in c.wordBold = v }
-        t["wordColor"] = text("wordColorSource") { c, v in c.wordColorSource = v }
+        t["messageFade"] = number("messageFade", lo: 0.05, hi: 10) { c, v in c.messageFade = v }
+        t["messageFont"] = text("messageFont") { c, v in c.messageFont = v }
+        t["messageBold"] = flag("messageBold") { c, v in c.messageBold = v }
+        t["messageColor"] = text("messageColorSource") { c, v in c.messageColorSource = v }
 
         // The five names from when words and the clock shared one look. Kept
         // so that links written before the split still work, and they set both
         // sides — which is what they meant when there was only one.
         t["textLegibility"] = number("textLegibility", lo: 0, hi: 1) { c, v in
             c.clockLegibility = v
-            c.wordLegibility = v
+            c.messageLegibility = v
         }
         t["textFade"] = number("textFade", lo: 0.05, hi: 10) { c, v in
             c.clockFade = v
-            c.wordFade = v
+            c.messageFade = v
         }
         t["textFont"] = text("textFont") { c, v in
             c.clockFont = v
-            c.wordFont = v
+            c.messageFont = v
         }
         t["textBold"] = flag("textBold") { c, v in
             c.clockBold = v
-            c.wordBold = v
+            c.messageBold = v
         }
         t["textColor"] = text("textColorSource") { c, v in
             c.clockColorSource = v
-            c.wordColorSource = v
+            c.messageColorSource = v
         }
 
         // Glyphs from an installed font. Not in the original.
@@ -318,8 +318,40 @@ enum ConfigParams {
         t["suppressWarnings"] = flag("suppressWarnings") { _, _ in }
         t["once"] = flag("once") { _, _ in }
 
+        // Older names, from when this feature was called "words". Every one of
+        // them is the same setting under a different spelling, kept so that
+        // links and presets written before the rename still work. Added last,
+        // once the names they point at exist.
+        for (old, new) in ConfigParams.renamed where t[old] == nil {
+            t[old] = t[new]
+        }
+
         return t
     }()
+
+    /// What each old name now means. Also the list the documentation check
+    /// skips: the reference says what a setting does, and saying it twice
+    /// under two spellings would make the list longer without making it
+    /// clearer.
+    static let renamed: [String: String] = [
+        "words": "messages",
+        "showWords": "showMessages",
+        "wordStyle": "messageStyle",
+        "wordSize": "messageSize",
+        "wordPlacement": "messagePlacement",
+        "wordOrientation": "messageOrientation",
+        "wordOrder": "messageOrder",
+        "wordReveal": "messageReveal",
+        "wordExit": "messageExit",
+        "wordCorrupt": "messageCorrupt",
+        "wordEvery": "messageEvery",
+        "wordHold": "messageHold",
+        "wordLegibility": "messageLegibility",
+        "wordFade": "messageFade",
+        "wordFont": "messageFont",
+        "wordBold": "messageBold",
+        "wordColor": "messageColor",
+    ]
 
     static var knownParameterNames: [String] { specs.keys.sorted() }
 
@@ -336,11 +368,11 @@ enum ConfigParams {
         "clickRipples", "clickRipplesAtPointer", "clickRippleSpeed",
         "clock", "clockStyle", "clock24", "clockSeconds", "clockDate", "clockSize",
         "clockPosition", "clockEvery", "clockHold",
-        "words", "showWords", "wordStyle", "wordSize", "wordPlacement",
-        "wordOrientation", "wordOrder", "wordReveal", "wordExit", "wordCorrupt",
-        "wordEvery", "wordHold",
+        "messages", "showMessages", "messageStyle", "messageSize", "messagePlacement",
+        "messageOrientation", "messageOrder", "messageReveal", "messageExit", "messageCorrupt",
+        "messageEvery", "messageHold",
         "clockLegibility", "clockFade", "clockFont", "clockBold", "clockColor",
-        "wordLegibility", "wordFade", "wordFont", "wordBold", "wordColor",
+        "messageLegibility", "messageFade", "messageFont", "messageBold", "messageColor",
         "textLegibility", "textFade", "textFont", "textBold", "textColor",
         "layers", "frontLayer",
         "layer1Scale", "layer1Brightness", "layer1FallSpeed", "layer1Drops",

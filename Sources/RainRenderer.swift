@@ -50,7 +50,7 @@ struct RainUniforms {
     var dofStrength: Float = 0
     var focalDepth: Float = 0.65
     var focalRange: Float = 0.2
-    var wordLegibility: Float = 0.5
+    var messageLegibility: Float = 0.5
     var clockLegibility: Float = 0.5
     /// Splitting one legibility into two made the scalar count odd, and the
     /// count has to stay even for the `SIMD2` block below to start 8-byte
@@ -515,7 +515,7 @@ final class RainRenderer {
         var builtClockIndex: [Character: Int] = [:]
         var builtClockAtlas: MTLTexture?
         if !textDirector.isIdle {
-            let wordFace = config.resolvedWordFont
+            let wordFace = config.resolvedMessageFont
             let clockFace = config.resolvedClockFont
             if wordFace == clockFace {
                 // The same face serves both, so build it once and let the two
@@ -531,7 +531,7 @@ final class RainRenderer {
                 }
             } else {
                 if let words = atlas(face: wordFace,
-                                     characters: textDirector.wordCharacters()) {
+                                     characters: textDirector.messageCharacters()) {
                     builtAtlas = words.texture
                     messageGrid = words.grid
                     builtIndex = words.index
@@ -825,9 +825,9 @@ final class RainRenderer {
         uniforms.rippleSpeed = Float(c.rippleSpeed)
         uniforms.rippleThickness = Float(c.rippleThickness)
 
-        uniforms.wordLegibility = Float(c.wordLegibility)
+        uniforms.messageLegibility = Float(c.messageLegibility)
         uniforms.clockLegibility = Float(c.clockLegibility)
-        uniforms.wordUsesCursorColor = c.wordColorSource == "cursor" ? 1 : 0
+        uniforms.wordUsesCursorColor = c.messageColorSource == "cursor" ? 1 : 0
         uniforms.clockUsesCursorColor = c.clockColorSource == "cursor" ? 1 : 0
         uniforms.messageGridSize = messageGrid
         uniforms.messageMSDFSize = SIMD2(Float(messageMSDF.width), Float(messageMSDF.height))
@@ -928,21 +928,53 @@ final class RainRenderer {
 
     /// Rasterises whatever the rain is saying into a grid-sized texture.
     ///
-    /// How many of the grid's rows the screen actually shows.
+    /// The part of the grid the screen actually shows.
     ///
-    /// `getUV` divides the vertical coordinate by `glyphHeightToWidth` — 1.35
-    /// on most versions — so the grid runs on past the bottom of the screen and
-    /// its last quarter is never sampled. Text placed down there is written
-    /// into cells nobody can see: a vertical phrase would appear to run off the
-    /// bottom edge, or not appear at all.
+    /// Much less of it than the grid suggests, and not the part anyone would
+    /// guess. Two things crop it, and the first is the one that matters:
     ///
-    /// Volumetric mode does not do the division, and polar mode remaps the
-    /// whole plane into a spiral where no band of rows is "the visible part",
-    /// so both keep every row.
-    private var visibleRows: Int {
-        guard !config.volumetric, !config.isPolar else { return numRows }
-        let scale = max(0.01, config.glyphHeightToWidth)
-        return max(1, min(numRows, Int((Double(numRows) / scale).rounded(.down))))
+    /// **The quad is scaled by the aspect ratio.** `rainVertex` ends with
+    /// `pos.xy *= u.screenSize`, and `screenSize` is `(1, aspect)` on a wide
+    /// screen. So the sheet of rain is drawn *taller than the viewport* and
+    /// only its middle band is ever rasterised — on 16:9 with eighty rows,
+    /// rows 15 to 65. The band is **centred**, which is the part that catches
+    /// you out: row 0 is exactly as invisible as row 79.
+    ///
+    /// **`getUV` divides the vertical coordinate by `glyphHeightToWidth`,**
+    /// which narrows it further on versions that set it above 1.
+    ///
+    /// Everything outside is still simulated — the drops fall there, and a
+    /// cursor one row below the last visible row is real enough to write a
+    /// character. It is only never *drawn*. Text placed there looks, from the
+    /// front, exactly like text that failed to appear.
+    ///
+    /// Volumetric mode projects through a camera instead, and polar mode
+    /// remaps the plane into a spiral where no band of cells is "the visible
+    /// part", so both keep the whole grid.
+    private func visibleRegion(aspect: Float) -> GridText.Visible {
+        let whole = GridText.Visible.all(columns: numColumns, rows: numRows)
+        guard !config.volumetric, !config.isPolar else { return whole }
+
+        // The same two numbers the vertex shader multiplies by.
+        let across = Double(aspect > 1 ? 1 : 1 / aspect)
+        let down = Double(aspect > 1 ? aspect : 1)
+        let heightToWidth = max(0.01, config.glyphHeightToWidth)
+
+        func band(_ count: Int, scale: Double, squeeze: Double) -> (Int, Int) {
+            // uv runs 0…1 across the quad and is visible within half a
+            // viewport of its middle; the grid coordinate is uv over the
+            // squeeze. Rounded inwards, so a half-covered row is not offered.
+            let centre = Double(count) / (2 * squeeze)
+            let half = Double(count) / (2 * scale * squeeze)
+            let first = max(0, Int((centre - half).rounded(.up)))
+            let last = min(count - 1, Int((centre + half).rounded(.down)))
+            return first <= last ? (first, last) : (0, count - 1)
+        }
+
+        let (firstColumn, lastColumn) = band(numColumns, scale: across, squeeze: 1)
+        let (firstRow, lastRow) = band(numRows, scale: down, squeeze: heightToWidth)
+        return GridText.Visible(firstColumn: firstColumn, lastColumn: lastColumn,
+                                firstRow: firstRow, lastRow: lastRow)
     }
 
     /// Not every frame: the grid only changes when the text does, which for a
@@ -974,7 +1006,7 @@ final class RainRenderer {
         writtenSignature = signature
 
         let grid = textDirector.grid(columns: numColumns, rows: numRows,
-                                     visibleRows: visibleRows,
+                                     visible: visibleRegion(aspect: aspect),
                                      time: now, screenAspect: aspect,
                                      indexOfClockCharacter: { self.clockIndex[$0] }) {
             character in messageIndex[character]

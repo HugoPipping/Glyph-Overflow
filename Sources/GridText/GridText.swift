@@ -73,6 +73,34 @@ enum GridText {
         }
     }
 
+    /// The part of the grid the screen actually shows.
+    ///
+    /// Less of it than you would think, and not the part you would guess. The
+    /// rain is drawn on a quad scaled by the aspect ratio, so on a wide screen
+    /// the quad is taller than the viewport and only its middle band is ever
+    /// seen — on 16:9 with an eighty-cell grid, rows 15 to 65. The band is
+    /// *centred*, so text placed near row 0 is as invisible as text placed near
+    /// row 80. `glyphHeightToWidth` narrows it further.
+    ///
+    /// Cells outside this exist and are simulated; they are simply never
+    /// sampled. Writing text into them looks, from the front, exactly like text
+    /// that failed to appear.
+    struct Visible {
+        var firstColumn: Int
+        var lastColumn: Int
+        var firstRow: Int
+        var lastRow: Int
+
+        var columns: Int { max(1, lastColumn - firstColumn + 1) }
+        var rows: Int { max(1, lastRow - firstRow + 1) }
+
+        /// Everything, for callers that have no view to speak of.
+        static func all(columns: Int, rows: Int) -> Visible {
+            Visible(firstColumn: 0, lastColumn: columns - 1,
+                    firstRow: 0, lastRow: rows - 1)
+        }
+    }
+
     /// Where in the grid a piece of text sits, in cells from the top-left.
     struct Placement {
         var centreColumn: Double
@@ -242,8 +270,7 @@ enum GridText {
                         fade: Double,
                         indexOfCharacter: (Character) -> Int?) {
         letters(text, in: &grid, placement: placement, vertical: vertical,
-                fades: [Double](repeating: fade,
-                                count: text.trimmingCharacters(in: .whitespacesAndNewlines).count),
+                fades: [Double](repeating: fade, count: text.count),
                 cursorAt: nil, indexOfCharacter: indexOfCharacter)
     }
 
@@ -261,10 +288,12 @@ enum GridText {
                         corrupted: [Bool] = [],
                         indexOfCharacter: (Character) -> Int?) {
 
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
+        // Not trimmed. A space at either end of a message is part of it: it
+        // holds its cell blank, which clears the rain around the words instead
+        // of letting code fall right up against them.
+        guard !text.isEmpty else { return }
 
-        let characters = Array(trimmed)
+        let characters = Array(text)
         let count = characters.count
         let startColumn = placement.centreColumn - (vertical ? 0 : Double(count - 1) / 2)
         let startRow = placement.centreRow - (vertical ? Double(count - 1) / 2 : 0)

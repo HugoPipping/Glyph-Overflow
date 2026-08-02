@@ -5,14 +5,14 @@ import AppKit
 /// See `ClockWindow` for why the two are no longer one window: they keep their
 /// own typeface, legibility, fade and colour, because the clock and the phrases
 /// are usually doing different jobs at the same time.
-final class WordsWindow: NSObject, NSWindowDelegate, NSTextViewDelegate {
+final class MessagesWindow: NSObject, NSWindowDelegate, NSTextViewDelegate {
 
     let window: NSWindow
-    private static var current: WordsWindow?
+    private static var current: MessagesWindow?
     private let settings = Settings.shared
 
     private var form: FormLayout!
-    private var wordsView: NSTextView!
+    private var messagesView: NSTextView!
     private var showCheck: NSButton!
     private var stylePopup: NSPopUpButton!
     private var orientationPopup: NSPopUpButton!
@@ -41,13 +41,13 @@ final class WordsWindow: NSObject, NSWindowDelegate, NSTextViewDelegate {
     static let colours = ["palette", "cursor"]
 
     @discardableResult
-    static func show() -> WordsWindow {
+    static func show() -> MessagesWindow {
         if let existing = current {
             existing.reload()
             existing.window.makeKeyAndOrderFront(nil)
             return existing
         }
-        let options = WordsWindow()
+        let options = MessagesWindow()
         current = options
         options.window.makeKeyAndOrderFront(nil)
         return options
@@ -57,7 +57,7 @@ final class WordsWindow: NSObject, NSWindowDelegate, NSTextViewDelegate {
         window = EditableSheetWindow(
             contentRect: NSRect(x: 0, y: 0, width: 560, height: 760),
             styleMask: [.titled, .closable], backing: .buffered, defer: false)
-        window.title = "Words"
+        window.title = "Messages"
         super.init()
         window.delegate = self
         build()
@@ -66,7 +66,7 @@ final class WordsWindow: NSObject, NSWindowDelegate, NSTextViewDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
-        if WordsWindow.current === self { WordsWindow.current = nil }
+        if MessagesWindow.current === self { MessagesWindow.current = nil }
     }
 
     private func build() {
@@ -76,57 +76,57 @@ final class WordsWindow: NSObject, NSWindowDelegate, NSTextViewDelegate {
         }
         window.contentView = form.content
 
-        form.heading("Words in the rain")
-        showCheck = form.check("Show phrases", "showWordsCheck")
+        form.heading("Messages in the rain")
+        showCheck = form.check("Show messages", "showMessagesCheck")
         showCheck.toolTip = "Leaves the list alone. Clearing the list used to be the only "
-            + "way to switch phrases off, which threw the phrases away."
+            + "way to switch messages off, which threw the messages away."
 
-        form.label("Phrases")
+        form.label("Messages")
         let scroll = NSScrollView(frame: NSRect(x: form.controlX, y: form.y - 66,
                                                 width: form.controlWidth, height: 86))
         scroll.hasVerticalScroller = true
         scroll.borderType = .bezelBorder
-        wordsView = NSTextView(frame: NSRect(x: 0, y: 0, width: form.controlWidth, height: 86))
-        wordsView.isRichText = false
-        wordsView.font = .systemFont(ofSize: 12)
-        wordsView.delegate = self
-        wordsView.isAutomaticQuoteSubstitutionEnabled = false
-        scroll.documentView = wordsView
+        messagesView = NSTextView(frame: NSRect(x: 0, y: 0, width: form.controlWidth, height: 86))
+        messagesView.isRichText = false
+        messagesView.font = .systemFont(ofSize: 12)
+        messagesView.delegate = self
+        messagesView.isAutomaticQuoteSubstitutionEnabled = false
+        scroll.documentView = messagesView
         form.content.addSubview(scroll)
         form.gap(104)
         form.note("One per line.")
 
-        stylePopup = form.popup("Style", WordsWindow.styles, "wordStylePopup")
-        orientationPopup = form.popup("Direction", WordsWindow.orientations,
-                                      "wordOrientationPopup")
+        stylePopup = form.popup("Style", MessagesWindow.styles, "messageStylePopup")
+        orientationPopup = form.popup("Direction", MessagesWindow.orientations,
+                                      "messageOrientationPopup")
         orientationPopup.toolTip = "Vertical phrases are one drop's work: the phrase waits "
             + "for a drop to reach its first cell and is written in order as that drop "
             + "falls through it. Horizontal ones are as many drops as they have "
             + "characters, each waiting for its own column, so they fill in raggedly."
-        orderPopup = form.popup("Order", WordsWindow.orders, "wordOrderPopup")
+        orderPopup = form.popup("Order", MessagesWindow.orders, "messageOrderPopup")
         orderPopup.toolTip = "sequential takes the next line of the list each time. "
             + "random picks one."
-        placementPopup = form.popup("Placement", WordsWindow.placements, "wordPlacementPopup")
-        revealPopup = form.popup("Arrives by", WordsWindow.reveals, "wordRevealPopup")
+        placementPopup = form.popup("Placement", MessagesWindow.placements, "messagePlacementPopup")
+        revealPopup = form.popup("Arrives by", MessagesWindow.reveals, "messageRevealPopup")
         revealPopup.toolTip = "cursor waits for one of the rain's own drops and lets it "
             + "write the phrase as it falls past — so a phrase appears when the rain gets "
-            + "to it, not on a schedule. fade brings the whole word up at once, which is "
+            + "to it, not on a schedule. fade brings the whole message up at once, which is "
             + "easier to read and exactly timed. Letters style only."
-        sizeSlider = form.slider("Size", "wordSize", min: 0.05, max: 0.8)
-        everyField = form.numberField("One every (s)", "wordEveryField")
+        sizeSlider = form.slider("Size", "messageSize", min: 0.05, max: 0.8)
+        everyField = form.numberField("One every (s)", "messageEveryField")
         everyField.toolTip = "The gap: counted from the end of the last phrase's stay, not "
             + "from it leaving. With cursor reveal the next phrase then waits for the "
             + "rain, so this is a floor rather than an interval."
-        holdField = form.numberField("Stay for (s)", "wordHoldField")
+        holdField = form.numberField("Stay for (s)", "messageHoldField")
         holdField.toolTip = "How long a phrase stays before it starts coming apart. "
             + "Vertical phrases start counting when the writing starts; horizontal ones "
             + "when the last character lands, since they fill in a column at a time."
 
-        corruptSlider = form.slider("Corrupt over (s)", "wordCorrupt", min: 0, max: 8)
+        corruptSlider = form.slider("Corrupt over (s)", "messageCorrupt", min: 0, max: 8)
         corruptSlider.toolTip = "After the stay, each character stops being a character "
             + "and goes back to cycling matrix glyphs, at its own moment inside this "
             + "window. The phrase keeps its brightness while it turns back into code."
-        exitPopup = form.popup("Then leaves by", WordsWindow.exits, "wordExitPopup")
+        exitPopup = form.popup("Then leaves by", MessagesWindow.exits, "messageExitPopup")
         exitPopup.toolTip = "fade empties the phrase from the top. wiped waits for a drop "
             + "to fall through it. either is whichever happens first. The fade takes the "
             + "rain's own trail time, so there is nothing to set."
@@ -136,21 +136,21 @@ final class WordsWindow: NSObject, NSWindowDelegate, NSTextViewDelegate {
         form.note("Phrases keep their own typeface, legibility and colour, "
                   + "separate from the clock's.")
 
-        legibilitySlider = form.slider("Legibility", "wordLegibility", min: 0, max: 1)
+        legibilitySlider = form.slider("Legibility", "messageLegibility", min: 0, max: 1)
         legibilitySlider.toolTip = "At the left, phrases only show where rain happens to "
             + "be falling through them. At the right they are lit whether or not anything "
             + "is there."
-        fadeSlider = form.slider("Fade (s)", "wordFade", min: 0.05, max: 8)
+        fadeSlider = form.slider("Fade (s)", "messageFade", min: 0.05, max: 8)
         fadeSlider.toolTip = "Shape style only. In letters style a phrase lights the "
             + "instant the drop leaves the cell and fades over the rain's own trail, "
             + "neither of which has a setting."
         fontPopup = form.popup("Typeface",
                                [ClockWindow.defaultFontItem] + FontOutlines.installedFamilies(),
-                               "wordFontPopup")
-        boldCheck = form.check("Bold", "wordBoldCheck")
+                               "messageFontPopup")
+        boldCheck = form.check("Bold", "messageBoldCheck")
         boldCheck.toolTip = "Uses the family's own bold face. Very heavy faces can close "
             + "up the holes in a, e and g at the atlas's cell size."
-        colorPopup = form.popup("Colour", WordsWindow.colours, "wordColorPopup")
+        colorPopup = form.popup("Colour", MessagesWindow.colours, "messageColorPopup")
 
         warningLabel = NSTextField(labelWithString: "")
         warningLabel.font = .systemFont(ofSize: 11)
@@ -162,55 +162,55 @@ final class WordsWindow: NSObject, NSWindowDelegate, NSTextViewDelegate {
 
     func reload() {
         let config = settings.effectiveConfig
-        showCheck.state = config.showWords ? .on : .off
-        if wordsView.string != config.words { wordsView.string = config.words }
+        showCheck.state = config.showMessages ? .on : .off
+        if messagesView.string != config.messages { messagesView.string = config.messages }
         stylePopup.selectItem(withTitle:
-            WordsWindow.styles.contains(config.wordStyle) ? config.wordStyle : "letters")
+            MessagesWindow.styles.contains(config.messageStyle) ? config.messageStyle : "letters")
         orientationPopup.selectItem(withTitle:
-            WordsWindow.orientations.contains(config.wordOrientation)
-                ? config.wordOrientation : "horizontal")
+            MessagesWindow.orientations.contains(config.messageOrientation)
+                ? config.messageOrientation : "horizontal")
         orderPopup.selectItem(withTitle:
-            WordsWindow.orders.contains(config.wordOrder) ? config.wordOrder : "sequential")
+            MessagesWindow.orders.contains(config.messageOrder) ? config.messageOrder : "sequential")
         placementPopup.selectItem(withTitle:
-            WordsWindow.placements.contains(config.wordPlacement)
-                ? config.wordPlacement : "random")
+            MessagesWindow.placements.contains(config.messagePlacement)
+                ? config.messagePlacement : "random")
         revealPopup.selectItem(withTitle:
-            WordsWindow.reveals.contains(config.wordReveal) ? config.wordReveal : "cursor")
-        sizeSlider.value = config.wordSize
-        everyField.stringValue = ClockWindow.format(config.wordEvery)
-        holdField.stringValue = ClockWindow.format(config.wordHold)
-        corruptSlider.value = config.wordCorrupt
+            MessagesWindow.reveals.contains(config.messageReveal) ? config.messageReveal : "cursor")
+        sizeSlider.value = config.messageSize
+        everyField.stringValue = ClockWindow.format(config.messageEvery)
+        holdField.stringValue = ClockWindow.format(config.messageHold)
+        corruptSlider.value = config.messageCorrupt
         exitPopup.selectItem(withTitle:
-            WordsWindow.exits.contains(config.wordExit) ? config.wordExit : "either")
+            MessagesWindow.exits.contains(config.messageExit) ? config.messageExit : "either")
 
-        legibilitySlider.value = config.wordLegibility
-        fadeSlider.value = config.wordFade
-        fontPopup.selectItem(withTitle: config.wordFont.isEmpty
-                             ? ClockWindow.defaultFontItem : config.wordFont)
+        legibilitySlider.value = config.messageLegibility
+        fadeSlider.value = config.messageFade
+        fontPopup.selectItem(withTitle: config.messageFont.isEmpty
+                             ? ClockWindow.defaultFontItem : config.messageFont)
         if fontPopup.indexOfSelectedItem < 0 { fontPopup.selectItem(at: 0) }
-        boldCheck.state = config.wordBold ? .on : .off
+        boldCheck.state = config.messageBold ? .on : .off
         colorPopup.selectItem(withTitle:
-            WordsWindow.colours.contains(config.wordColorSource)
-                ? config.wordColorSource : "palette")
+            MessagesWindow.colours.contains(config.messageColorSource)
+                ? config.messageColorSource : "palette")
 
-        let on = config.showWords
-        let rainWritten = config.wordStyle == "letters" && config.wordReveal == "cursor"
+        let on = config.showMessages
+        let rainWritten = config.messageStyle == "letters" && config.messageReveal == "cursor"
         for control in [stylePopup, orientationPopup, orderPopup, placementPopup,
                         everyField, holdField, fontPopup, colorPopup] as [NSControl] {
             control.isEnabled = on
         }
         boldCheck.isEnabled = on
-        revealPopup.isEnabled = on && config.wordStyle == "letters"
-        sizeSlider.isEnabled = on && config.wordStyle == "shape"
+        revealPopup.isEnabled = on && config.messageStyle == "letters"
+        sizeSlider.isEnabled = on && config.messageStyle == "shape"
         // The fade only exists in shape style; glyph-space phrases take the
         // rain's own trail.
-        fadeSlider.isEnabled = on && config.wordStyle == "shape"
+        fadeSlider.isEnabled = on && config.messageStyle == "shape"
         legibilitySlider.isEnabled = on
         corruptSlider.isEnabled = on && rainWritten
         exitPopup.isEnabled = on && rainWritten
 
-        if on, !GridTextDirector.wordList(config.words).isEmpty,
-           config.wordStyle == "shape",
+        if on, !GridTextDirector.messageList(config.messages).isEmpty,
+           config.messageStyle == "shape",
            config.numColumns < ClockWindow.columnsNeededForShape {
             warningLabel.stringValue = "Only \(config.numColumns) columns: shape style needs "
                 + "about \(ClockWindow.columnsNeededForShape) to make a readable letter. "
@@ -221,7 +221,7 @@ final class WordsWindow: NSObject, NSWindowDelegate, NSTextViewDelegate {
     }
 
     func textDidChange(_ notification: Notification) {
-        settings.set("words", wordsView.string.isEmpty ? nil : wordsView.string)
+        settings.set("messages", messagesView.string.isEmpty ? nil : messagesView.string)
         reload()
     }
 
@@ -233,30 +233,30 @@ final class WordsWindow: NSObject, NSWindowDelegate, NSTextViewDelegate {
     @objc private func changed(_ sender: NSControl) {
         switch sender {
         case showCheck:
-            settings.set("showWords", showCheck.state == .on ? nil : "false")
+            settings.set("showMessages", showCheck.state == .on ? nil : "false")
         case stylePopup:
-            settings.set("wordStyle", pick(stylePopup, default: "letters"))
+            settings.set("messageStyle", pick(stylePopup, default: "letters"))
         case orientationPopup:
-            settings.set("wordOrientation", pick(orientationPopup, default: "horizontal"))
+            settings.set("messageOrientation", pick(orientationPopup, default: "horizontal"))
         case orderPopup:
-            settings.set("wordOrder", pick(orderPopup, default: "sequential"))
+            settings.set("messageOrder", pick(orderPopup, default: "sequential"))
         case placementPopup:
-            settings.set("wordPlacement", pick(placementPopup, default: "random"))
+            settings.set("messagePlacement", pick(placementPopup, default: "random"))
         case revealPopup:
-            settings.set("wordReveal", pick(revealPopup, default: "cursor"))
+            settings.set("messageReveal", pick(revealPopup, default: "cursor"))
         case everyField:
-            settings.set("wordEvery", number(everyField, default: 12))
+            settings.set("messageEvery", number(everyField, default: 12))
         case holdField:
-            settings.set("wordHold", number(holdField, default: 5))
+            settings.set("messageHold", number(holdField, default: 5))
         case exitPopup:
-            settings.set("wordExit", pick(exitPopup, default: "either"))
+            settings.set("messageExit", pick(exitPopup, default: "either"))
         case fontPopup:
             let title = fontPopup.titleOfSelectedItem ?? ""
-            settings.set("wordFont", fontPopup.indexOfSelectedItem == 0 ? nil : title)
+            settings.set("messageFont", fontPopup.indexOfSelectedItem == 0 ? nil : title)
         case boldCheck:
-            settings.set("wordBold", boldCheck.state == .on ? "true" : nil)
+            settings.set("messageBold", boldCheck.state == .on ? "true" : nil)
         case colorPopup:
-            settings.set("wordColor", pick(colorPopup, default: "palette"))
+            settings.set("messageColor", pick(colorPopup, default: "palette"))
         default:
             break
         }

@@ -423,12 +423,9 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
         let ph = pw * 10 / 16
         var y = ConfigureSheet.windowHeight - 30 - ph
 
-        let frame = NSRect(x: px, y: y, width: pw, height: ph)
-        if let preview = GlyphOverflowView(frame: frame, isPreview: true) {
-            preview.autoresizingMask = []
-            content.addSubview(preview)
-            previewView = preview
-        }
+        previewFrame = NSRect(x: px, y: y, width: pw, height: ph)
+        previewHost = content
+        buildPreview()
 
         let caption = NSTextField(labelWithString: "Live preview")
         caption.frame = NSRect(x: px, y: y - 20, width: pw, height: 16)
@@ -479,14 +476,10 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
         linkFu.toolTip = "Every setting, what it does, and what it takes"
         content.addSubview(linkFu)
 
-        let linkFuBlurb = NSTextField(labelWithString:
-            "Every setting, what it does, and what it takes.")
-        linkFuBlurb.frame = NSRect(x: px, y: y, width: pw, height: 18)
-        linkFuBlurb.font = .systemFont(ofSize: 10)
-        linkFuBlurb.textColor = .tertiaryLabelColor
-        content.addSubview(linkFuBlurb)
+        // No blurb under the link: it said the same thing as the tooltip
+        // above it, and it was drawn across the buttons beside it.
 
-        // Four windows of their own. Words and the clock used to share one, and
+        // Four windows of their own. Messages and the clock used to share one, and
         // shared their look with it — one typeface and one legibility between
         // them, which only works while they are doing the same job.
         func windowButton(_ title: String, _ identifier: String, _ selector: Selector,
@@ -500,8 +493,8 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
             button.toolTip = tip
             content.addSubview(button)
         }
-        windowButton("Words…", "wordsButton", #selector(showWords(_:)),
-                     "Phrases woven into the rain", column: 0, row: 0)
+        windowButton("Messages…", "messagesButton", #selector(showMessages(_:)),
+                     "Messages woven into the rain", column: 0, row: 0)
         windowButton("Clock…", "clockButton", #selector(showClock(_:)),
                      "A clock made of rain", column: 1, row: 0)
         windowButton("3D…", "volumetricButton", #selector(showVolumetric(_:)),
@@ -594,8 +587,8 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
         LinkFuWindow.show()
     }
 
-    @objc private func showWords(_ sender: Any) {
-        WordsWindow.show()
+    @objc private func showMessages(_ sender: Any) {
+        MessagesWindow.show()
     }
 
     @objc private func showClock(_ sender: Any) {
@@ -639,8 +632,35 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
 
     // MARK: - Preview lifecycle
 
+    /// Puts the live preview into its slot. Separate from the rest of the
+    /// layout because the preview is the one part that is torn down and built
+    /// again — see `prepareToShow`.
+    private func buildPreview() {
+        guard previewView == nil, let host = previewHost else { return }
+        guard let preview = GlyphOverflowView(frame: previewFrame, isPreview: true) else { return }
+        preview.autoresizingMask = []
+        host.addSubview(preview)
+        previewView = preview
+    }
+
     private func startPreview() {
+        buildPreview()
         previewView?.startAnimation()
+    }
+
+    /// Get the panel ready to be shown, whether for the first time or the
+    /// fifth.
+    ///
+    /// The window itself is built once and handed to the host again each time
+    /// it asks. What does *not* survive being put away is the preview: it owns
+    /// a Metal renderer and an animation timer, and leaving those running
+    /// behind a closed panel is what `teardown` exists to prevent. So the
+    /// preview is rebuilt here, and the controls are pulled back into line with
+    /// whatever the settings say now — they may have been changed from one of
+    /// the other windows, or by a pasted link, while the panel was away.
+    func prepareToShow() {
+        reloadFromSettings()
+        startPreview()
     }
 
     /// Called when the sheet closes. Without this the preview's animation
@@ -651,6 +671,10 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
         previewView?.removeFromSuperview()
         previewView = nil
     }
+
+    /// Where the preview goes, kept so it can be built again after a teardown.
+    private var previewFrame: NSRect = .zero
+    private weak var previewHost: NSView?
 
     // MARK: - Sync
 

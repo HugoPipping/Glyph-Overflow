@@ -85,7 +85,41 @@ for _ in 0..<10 { view.animateOneFrame() }
 view.stopAnimation()
 check("ten frames run without crashing", true)
 
+// Asking `hasConfigureSheet` proves nothing: it is a constant. What the host
+// actually does is ask for the window, and that is where it can fail — the
+// panel builds a live preview, four windows' worth of controls and a font list
+// at that moment, inside the sandbox, from a bundle loaded at runtime.
 check("a settings panel is offered", view.hasConfigureSheet)
+if let sheet = view.configureSheet {
+    let controls = sheet.contentView.map { view -> Int in
+        func count(_ v: NSView) -> Int {
+            (v is NSControl ? 1 : 0) + v.subviews.reduce(0) { $0 + count($1) }
+        }
+        return count(view)
+    } ?? 0
+    check("and it really builds, with its controls", controls > 20,
+          "\(controls) controls in the panel")
+} else {
+    check("and it really builds, with its controls", false, "configureSheet was nil")
+}
+
+// Asked twice, because that is what the host does and it is where this broke:
+// the Options button worked once and then did nothing. The host keeps the
+// first window it is handed, so the same one has to come back every time —
+// and it has to come back ready to show, preview and all.
+if let first = view.configureSheet, let second = view.configureSheet {
+    check("asking twice gives the same window back", first === second)
+    let previews = second.contentView.map { root -> Int in
+        func count(_ v: NSView) -> Int {
+            (v is ScreenSaverView ? 1 : 0) + v.subviews.reduce(0) { $0 + count($1) }
+        }
+        return count(root)
+    } ?? 0
+    check("and it still has its live preview the second time", previews == 1,
+          "\(previews) preview views")
+} else {
+    check("asking twice gives the same window back", false, "one of them was nil")
+}
 
 print("")
 print(failures == 0

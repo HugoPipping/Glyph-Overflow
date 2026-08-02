@@ -279,13 +279,19 @@ public final class GlyphOverflowView: ScreenSaverView {
     public override var hasConfigureSheet: Bool { true }
 
     public override var configureSheet: NSWindow? {
-        // The host may ask for this more than once. Each panel owns a live
-        // preview with its own Metal renderer and animation timer, so the
-        // previous one has to be torn down rather than just dropped —
-        // otherwise opening settings repeatedly stacks them up.
-        sheetController?.teardown()
-        let controller = ConfigureSheet()
+        // The **same** window every time, which is what the host expects. An
+        // earlier version built a fresh panel on each ask, and the Options
+        // button then worked exactly once: the host holds on to the first
+        // window it is given, so every later press was presenting a window
+        // nobody had a reference to any more while the one on screen stayed
+        // put. Building it once and handing it back settles that.
+        //
+        // What cannot simply be left running behind a closed panel is the live
+        // preview — its own Metal renderer and animation timer — so that part
+        // is torn down on close and built again here.
+        let controller = sheetController ?? ConfigureSheet()
         sheetController = controller
+        controller.prepareToShow()
         return controller.window
     }
 
