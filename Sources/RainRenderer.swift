@@ -604,6 +604,7 @@ final class RainRenderer {
         bloomEnabled = config.bloomSize > 0 && config.bloomStrength > 0
 
         guard makeStateTextures() else { return nil }
+        makeCursorReadback()
         configureUniforms()
         configureCamera(aspect: 1)
     }
@@ -874,11 +875,19 @@ final class RainRenderer {
     private func updateWrittenText(time: Float, aspect: Float) {
         guard !textDirector.isIdle else { return }
 
+        let now = Double(time)
+        // Last frame's cursors, fed in every frame. A cursor occupies a cell
+        // for about one frame, so this cannot be throttled with the rest.
+        textDirector.observe(cursors: cursorFlags, columns: numColumns, time: now)
+
         // Ten times a second is finer than anything here moves — a fade takes
         // the best part of a second — and it keeps the rasteriser off the
-        // frame-rate treadmill.
-        let now = Double(time)
-        guard writtenAt < 0 || now - writtenAt >= 0.1 || now < writtenAt else { return }
+        // frame-rate treadmill. While a phrase is actually being written the
+        // throttle comes off: each letter should appear as the drop reaches
+        // it, not up to a tenth of a second afterwards.
+        if !textDirector.isWritingNow {
+            guard writtenAt < 0 || now - writtenAt >= 0.1 || now < writtenAt else { return }
+        }
         writtenAt = now
 
         // Cheap first: if the rain is saying the same thing it was, there is
@@ -1228,6 +1237,28 @@ final class RainRenderer {
                            inputs: [layer.effect[back]], commandBuffer: commandBuffer,
                            extraUniforms: &ripples,
                            extraLength: MemoryLayout<ClickRipplesUniforms>.stride)
+
+            // Copy the main sheet's cursors out for the text director.
+            //
+            // Riding along in this frame's command buffer and read on the
+            // *next* one: asking the GPU for them now would mean waiting for
+            // it to finish, every frame, which is exactly the stall worth
+            // avoiding. A sixtieth of a second late is not visible, and it is
+            // the simulation's own state rather than a prediction of it.
+            if layer.isMain, let readback = cursorReadback {
+                if let blit = commandBuffer.makeBlitCommandEncoder() {
+                    blit.copy(from: layer.raindrop[front], sourceSlice: 0, sourceLevel: 0,
+                              sourceOrigin: MTLOrigin(x: 0, y: 0, z: 0),
+                              sourceSize: MTLSize(width: layer.columns,
+                                                  height: layer.rows, depth: 1),
+                              to: readback, destinationSlice: 0, destinationLevel: 0,
+                              destinationOrigin: MTLOrigin(x: 0, y: 0, z: 0))
+                    blit.endEncoding()
+                }
+                commandBuffer.addCompletedHandler { [weak self] _ in
+                    self?.collectCursors()
+                }
+            }
         }
 
         // --- glyphs ---
@@ -1418,6 +1449,123 @@ final class RainRenderer {
 
     /// Headless path. Runs `warmupFrames` state steps first, because the rain
     /// builds up over time and frame zero is nearly empty.
+    /// The main sheet's raindrop state, straight out of the texture.
+    ///
+    /// Ground truth for where the rain's cursors are. Reading the rendered
+    /// *image* cannot answer that — bloom and the palette pass sit between the
+    /// state and the pixels, so what comes back is no longer the simulation's
+    /// numbers. One entry per cell, row 0 at the top, matching the grid
+    /// convention `gridCoords` uses.
+    ///
+    /// Stalls on the GPU, so this is for tests. The live path uses
+    /// `cursorFlags`, which is the same data a frame late and free.
+    ///
+    /// Returns the slot last written, so call it after rendering a frame.
+    func debugRaindropCursors() -> (columns: Int, rows: Int, isCursor: [Bool])? {
+        // `tick` has already been advanced past the frame just drawn, so the
+        // slot that frame wrote to is the one before the current front.
+        let written = (tick + 1) % 2
+        let texture = mainLayer.raindrop[written]
+
+        // The state textures are `.private`, which cannot be read directly —
+        // copy to a shared one first.
+        let d = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: Self.stateFormat, width: texture.width, height: texture.height,
+            mipmapped: false)
+        d.usage = [.shaderRead]
+        d.storageMode = .shared
+        guard let readable = device.makeTexture(descriptor: d),
+              let commandBuffer = queue.makeCommandBuffer(),
+              let blit = commandBuffer.makeBlitCommandEncoder() else { return nil }
+        blit.copy(from: texture, sourceSlice: 0, sourceLevel: 0,
+                  sourceOrigin: MTLOrigin(x: 0, y: 0, z: 0),
+                  sourceSize: MTLSize(width: texture.width, height: texture.height, depth: 1),
+                  to: readable, destinationSlice: 0, destinationLevel: 0,
+                  destinationOrigin: MTLOrigin(x: 0, y: 0, z: 0))
+        blit.endEncoding()
+        commandBuffer.commit()
+        commandBuffer.waitUntilCompleted()
+
+        let count = texture.width * texture.height
+        var pixels = [UInt16](repeating: 0, count: count * 4)
+        pixels.withUnsafeMutableBytes { raw in
+            readable.getBytes(raw.baseAddress!,
+                              bytesPerRow: texture.width * 4 * MemoryLayout<UInt16>.size,
+                              from: MTLRegionMake2D(0, 0, texture.width, texture.height),
+                              mipmapLevel: 0)
+        }
+        // G carries the cursor flag; see the raindrop pass.
+        let flags = (0..<count).map { Self.halfExceedsHalf(pixels[$0 * 4 + 1]) }
+        return (texture.width, texture.height, flags)
+    }
+
+    // MARK: - Cursor readback
+    //
+    // Where the rain's own drops are, handed to the text director so that a
+    // written phrase is revealed by a real cursor rather than an invented one.
+    //
+    // This replaced a CPU port of `getRainBrightness`. The port was correct
+    // line for line and still disagreed with the GPU about where the cursors
+    // were, because `randomFloat` multiplies a sine by 43758.5453 and keeps the
+    // fraction — which turns a last-bit difference between two compilers'
+    // `sinf` into an unrelated number. Measured: matching cursor rows in one
+    // column out of twelve. Reading the answer cannot drift; deriving it twice
+    // always will.
+
+    /// Grid-sized, shared, written by a blit each frame.
+    private var cursorReadback: MTLTexture?
+    private let cursorLock = NSLock()
+    private var cursorFlagsStorage: [Bool] = []
+
+    /// The most recent frame's cursors, one per cell, row 0 at the top.
+    var cursorFlags: [Bool] {
+        cursorLock.lock()
+        defer { cursorLock.unlock() }
+        return cursorFlagsStorage
+    }
+
+
+    /// Half-precision bits compared as integers.
+    ///
+    /// For positive values a half's bit pattern rises with the value, so
+    /// testing against 0.5's pattern (0x3800) is an ordinary numeric
+    /// comparison and no conversion is needed. Anything with the sign bit set
+    /// is negative and therefore below a half.
+    ///
+    /// Written this way originally because `Float16` was unavailable in the
+    /// x86_64 half of the universal build. That build is gone, but reading the
+    /// bits is still the cheaper of the two and needs no conversion at all.
+    private static func halfExceedsHalf(_ bits: UInt16) -> Bool {
+        bits >= 0x3800 && bits < 0x8000
+    }
+
+    private func makeCursorReadback() {
+        let d = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: Self.stateFormat, width: numColumns, height: numRows,
+            mipmapped: false)
+        d.usage = [.shaderRead]
+        d.storageMode = .shared
+        cursorReadback = device.makeTexture(descriptor: d)
+    }
+
+    /// Runs on a GPU completion thread, so the flags are behind a lock.
+    private func collectCursors() {
+        guard let readback = cursorReadback else { return }
+        let count = readback.width * readback.height
+        var pixels = [UInt16](repeating: 0, count: count * 4)
+        pixels.withUnsafeMutableBytes { raw in
+            readback.getBytes(raw.baseAddress!,
+                              bytesPerRow: readback.width * 4 * MemoryLayout<UInt16>.size,
+                              from: MTLRegionMake2D(0, 0, readback.width, readback.height),
+                              mipmapLevel: 0)
+        }
+        // G carries the cursor flag; see the raindrop pass.
+        let flags = (0..<count).map { Self.halfExceedsHalf(pixels[$0 * 4 + 1]) }
+        cursorLock.lock()
+        cursorFlagsStorage = flags
+        cursorLock.unlock()
+    }
+
     func renderOffscreen(width: Int, height: Int, time: Float,
                          warmupFrames: Int = 0) -> CGImage? {
         let d = MTLTextureDescriptor.texture2DDescriptor(

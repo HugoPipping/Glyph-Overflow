@@ -47,11 +47,8 @@ $(BUILD)/default.metallib: $(AIR)
 $(BUNDLE): $(SWIFT_SRC) Resources/Info.plist $(BUILD)/default.metallib
 	@mkdir -p $(BUNDLE)/Contents/MacOS $(BUNDLE)/Contents/Resources
 	swiftc $(SWIFTFLAGS) -emit-library -Xlinker -bundle \
-		-target arm64-apple-macos$(DEPLOY)  $(SWIFT_SRC) -o $(BUILD)/$(NAME)-arm64
-	swiftc $(SWIFTFLAGS) -emit-library -Xlinker -bundle \
-		-target x86_64-apple-macos$(DEPLOY) $(SWIFT_SRC) -o $(BUILD)/$(NAME)-x86_64
-	lipo -create $(BUILD)/$(NAME)-arm64 $(BUILD)/$(NAME)-x86_64 \
-		-output $(BUNDLE)/Contents/MacOS/$(NAME)
+		-target arm64-apple-macos$(DEPLOY) $(SWIFT_SRC) \
+		-o $(BUNDLE)/Contents/MacOS/$(NAME)
 	cp Resources/Info.plist $(BUNDLE)/Contents/Info.plist
 	cp $(BUILD)/default.metallib $(BUNDLE)/Contents/Resources/
 	rm -rf $(BUNDLE)/Contents/Resources/fonts $(BUNDLE)/Contents/Resources/textures
@@ -227,11 +224,7 @@ $(APP): $(SWIFT_SRC) App/main.swift Resources/app/Info.plist $(BUILD)/default.me
 	@rm -rf "$(APP)"
 	@mkdir -p "$(APP)/Contents/MacOS" "$(APP)/Contents/Resources"
 	swiftc $(SWIFTFLAGS) -target arm64-apple-macos$(DEPLOY) \
-		$(SWIFT_SRC) App/main.swift -o $(BUILD)/$(APPEXEC)-arm64
-	swiftc $(SWIFTFLAGS) -target x86_64-apple-macos$(DEPLOY) \
-		$(SWIFT_SRC) App/main.swift -o $(BUILD)/$(APPEXEC)-x86_64
-	lipo -create $(BUILD)/$(APPEXEC)-arm64 $(BUILD)/$(APPEXEC)-x86_64 \
-		-output "$(APP)/Contents/MacOS/$(APPEXEC)"
+		$(SWIFT_SRC) App/main.swift -o "$(APP)/Contents/MacOS/$(APPEXEC)"
 	cp Resources/app/Info.plist "$(APP)/Contents/Info.plist"
 	cp Resources/app/AppIcon.icns "$(APP)/Contents/Resources/"
 	cp $(BUILD)/default.metallib "$(APP)/Contents/Resources/"
@@ -247,7 +240,7 @@ run-app: $(APP)
 # ---- release -----------------------------------------------------------
 # Both bundles plus install notes, zipped for handing to someone.
 
-VERSION := 0.15.0
+VERSION := 0.16.0
 RELEASE := $(BUILD)/GlyphOverflow-$(VERSION)
 
 # Never cleaned. Every release build is copied here so previous versions stay

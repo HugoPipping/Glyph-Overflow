@@ -28,7 +28,7 @@ make release
 ```
 
 Produces `build/GlyphOverflow-<version>.zip` containing both bundles,
-`INSTALL.md` and `LICENSE`. Both are universal (arm64 + x86_64) and ad-hoc
+`INSTALL.md` and `LICENSE`. Both are arm64 only — Apple silicon — and ad-hoc
 signed, so recipients must right-click → Open once to get past Gatekeeper.
 
 To sign properly instead, you need an Apple Developer account ($99/yr) and

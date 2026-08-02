@@ -216,13 +216,18 @@ final class TextOptionsWindow: NSObject, NSWindowDelegate {
         wordPlacementPopup = popup("Placement", TextOptionsWindow.placements,
                                    "wordPlacementPopup")
         wordRevealPopup = popup("Arrives by", TextOptionsWindow.reveals, "wordRevealPopup")
-        wordRevealPopup.toolTip = "cursor writes the word a character at a time behind a "
-            + "falling cursor and erases it the same way, which is how the film does it. "
-            + "fade brings the whole word up at once, which is easier to read. Letters "
-            + "style only."
+        wordRevealPopup.toolTip = "cursor waits for one of the rain's own drops and lets it "
+            + "write the phrase as it falls past — so a phrase appears when the rain gets "
+            + "to it, not on a schedule. fade brings the whole word up at once, which is "
+            + "easier to read and exactly timed. Letters style only."
         wordSizeSlider = slider("Size", "wordSizeSlider", min: 0.05, max: 0.8)
         wordEveryField = numberField("One every (s)", "wordEveryField")
+        wordEveryField.toolTip = "How often a phrase becomes due. With cursor reveal it "
+            + "then waits for the rain, so this is a floor rather than an interval."
         wordHoldField = numberField("Stay for (s)", "wordHoldField")
+        wordHoldField.toolTip = "How long a phrase stays once it is complete. With cursor "
+            + "reveal the clock starts when the last character lands, not when the phrase "
+            + "became due."
 
         y -= 8
 

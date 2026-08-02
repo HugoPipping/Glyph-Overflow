@@ -319,48 +319,95 @@ check("a periodic clock fades in, holds, and goes away",
 // MARK: - Writing with a cursor
 
 print("")
-print("— written by a falling cursor —")
+print("— written by the rain's own cursor —")
+
+// The phrase is no longer written by a cursor this file invents. It waits for
+// one of the rain's real drops, and a character lights when a drop is actually
+// in its cell. Here the "rain" is supplied by hand, so the behaviour can be
+// driven exactly.
 
 var cursorConfig = MatrixConfig()
-cursorConfig.words = "WAKE UP"
+cursorConfig.words = "WAKE"
 cursorConfig.wordStyle = "letters"
 cursorConfig.wordOrientation = "vertical"
 cursorConfig.wordReveal = "cursor"
+cursorConfig.wordPlacement = "centre"
+cursorConfig.wordEvery = 0
 cursorConfig.wordHold = 4
 cursorConfig.textFade = 0.5
+
+let gridSize = 40
 let cursorDirector = GridTextDirector(config: cursorConfig, now: { moment(12, 0) })
 
-let early = cursorDirector.cursorReveal("WAKE UP", age: 0.05)
-let midway = cursorDirector.cursorReveal("WAKE UP", age: 0.5)
-let written = cursorDirector.cursorReveal("WAKE UP", age: 1.5)
+/// A frame of "rain" with a cursor in exactly one cell.
+func rain(cursorAt cell: (column: Int, row: Int)?) -> [Bool] {
+    var flags = [Bool](repeating: false, count: gridSize * gridSize)
+    if let cell, cell.row >= 0, cell.row < gridSize, cell.column >= 0, cell.column < gridSize {
+        flags[cell.row * gridSize + cell.column] = true
+    }
+    return flags
+}
 
-check("it starts with almost nothing written",
-      early.fades.filter { $0 > 0 }.count < 3, "\(early.fades.filter { $0 > 0 }.count) up")
-check("more of it is written as the cursor falls",
-      midway.fades.filter { $0 > 0 }.count > early.fades.filter { $0 > 0 }.count)
-check("all of it is up once the cursor has passed",
-      written.fades.allSatisfy { $0 > 0 })
-check("the cursor leads the writing",
-      early.cursor != nil && midway.cursor != nil
-        && (midway.cursor ?? 0) > (early.cursor ?? 0),
-      "cursor at \(early.cursor ?? -1) then \(midway.cursor ?? -1)")
-check("and is gone once the word is whole", written.cursor == nil)
+func gridNow(_ t: Double) -> GridText.Grid {
+    cursorDirector.grid(columns: gridSize, rows: gridSize, time: t,
+                        screenAspect: 1.6, indexOfCharacter: index)
+}
 
-// Erasing runs the same way: the cursor falls again, taking letters with it.
-let total = cursorDirector.cursorTotal("WAKE UP")
-let erasing = cursorDirector.cursorReveal("WAKE UP", age: total - 0.3)
-check("it is erased from the top down",
-      erasing.fades.first == 0 && erasing.fades.last ?? 0 > 0
-        && erasing.cursor != nil,
-      "fades \(erasing.fades)")
-check("and gone at the end",
-      cursorDirector.cursorReveal("WAKE UP", age: total + 0.1).fades.allSatisfy { $0 == 0 })
+// Bring the phrase into being, with no rain at all.
+cursorDirector.observe(cursors: rain(cursorAt: nil), columns: gridSize, time: 0)
+_ = gridNow(0)
+check("a phrase waits, unwritten, while no drop comes by",
+      lit(gridNow(1)) == 0, "\(lit(gridNow(1))) cells lit")
+check("and it is still waiting several seconds later",
+      lit(gridNow(6)) == 0)
+check("the director says it is mid-write while it waits",
+      cursorDirector.isWritingNow)
 
-// A longer phrase is given longer to write itself, or it would be typed at a
-// sprint and be unreadable.
-check("a longer phrase takes longer to write",
-      cursorDirector.cursorTotal("FOLLOW THE WHITE RABBIT")
-        > cursorDirector.cursorTotal("WAKE UP"))
+// Sweep a line of cursors down the whole grid, a row at a time. Sweeping
+// rather than aiming at particular cells keeps the test from re-deriving
+// `GridText.letters`' placement arithmetic — if it did, the two copies could
+// agree with each other and both be wrong.
+func rainAcross(row: Int) -> [Bool] {
+    var flags = [Bool](repeating: false, count: gridSize * gridSize)
+    guard row >= 0, row < gridSize else { return flags }
+    for column in 0..<gridSize { flags[row * gridSize + column] = true }
+    return flags
+}
+
+var t = 6.0
+var litAlong: [Int] = []
+for row in 0..<gridSize {
+    t += 0.05
+    cursorDirector.observe(cursors: rainAcross(row: row), columns: gridSize, time: t)
+    litAlong.append(lit(gridNow(t), threshold: 0.01))
+}
+check("the phrase writes itself as the drop passes down it",
+      litAlong == litAlong.sorted(), "lit along the way: \(litAlong)")
+check("every character is up once the drop has passed",
+      litAlong.last == 4, "\(litAlong.last ?? -1) of 4")
+check("and the phrase is no longer mid-write", !cursorDirector.isWritingNow)
+
+// It holds, then is released back into the rain and fades.
+check("it holds after being written", lit(gridNow(t + 2), threshold: 0.9) == 4)
+check("it is released once the hold is over",
+      lit(gridNow(t + 4 + 0.6), threshold: 0.01) == 0,
+      "\(lit(gridNow(t + 4 + 0.6), threshold: 0.01)) cells still lit")
+
+// A phrase placed where no rain ever falls must not hold its slot for ever.
+var patient = MatrixConfig()
+patient.words = "WAKE"
+patient.wordStyle = "letters"
+patient.wordReveal = "cursor"
+patient.wordEvery = 0
+let patientDirector = GridTextDirector(config: patient, now: { moment(12, 0) })
+patientDirector.observe(cursors: rain(cursorAt: nil), columns: gridSize, time: 0)
+_ = patientDirector.grid(columns: gridSize, rows: gridSize, time: 0,
+                         screenAspect: 1.6, indexOfCharacter: index)
+check("a phrase in a dead column gives up its slot eventually",
+      { _ = patientDirector.grid(columns: gridSize, rows: gridSize,
+                                 time: GridTextDirector.patience + 1,
+                                 screenAspect: 1.6, indexOfCharacter: index)
+        return !patientDirector.isWritingNow }())
 
 // MARK: - The phrases toggle
 //

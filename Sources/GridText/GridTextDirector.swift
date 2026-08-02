@@ -19,10 +19,27 @@ final class GridTextDirector {
     private struct ActiveWord {
         var text: String
         var placement: GridText.Placement
+        /// When it became *eligible*. Not when it appears — that is up to the
+        /// rain, and is recorded in `finishedAt`.
         var startedAt: Double
+        /// When the rain's cursor reached each character, in order. A nil
+        /// entry is a character the cursor has not got to yet.
+        var writtenAt: [Double?]
+        /// When the last character landed, which is when the hold begins.
+        var finishedAt: Double?
+        /// When the letters were handed back to the rain, after the hold.
+        var releasedAt: Double?
+
+        var isWriting: Bool { finishedAt == nil }
     }
     private var activeWord: ActiveWord?
     private var nextWordAt: Double = 0
+
+    /// How long a phrase waits for rain before giving up its slot and letting
+    /// the next one try somewhere else. Long enough not to fire in ordinary
+    /// use; short enough that a phrase placed in a dead column is not a
+    /// permanent stall.
+    static let patience: Double = 25
 
     /// Where the clock sits when its position is random — chosen once per
     /// appearance, not per frame.
@@ -124,11 +141,17 @@ final class GridTextDirector {
                 let vertical = config.wordOrientation == "vertical"
 
                 if config.wordStyle == "letters", config.wordReveal == "cursor" {
-                    let written = cursorReveal(active.text, age: age)
-                    if written.cursor != nil || written.fades.contains(where: { $0 > 0 }) {
+                    let written = rainWritten(
+                        ActiveWordView(writtenAt: active.writtenAt,
+                                       finishedAt: active.finishedAt), time: time)
+                    if written.contains(where: { $0 > 0 }) {
+                        // No `cursorAt`: the cursor drawn here used to be an
+                        // invention of this file's own. The bright head of the
+                        // phrase is now the rain's real drop, which is already
+                        // on screen because it is the thing doing the writing.
                         GridText.letters(active.text, in: &grid, placement: active.placement,
-                                         vertical: vertical, fades: written.fades,
-                                         cursorAt: written.cursor,
+                                         vertical: vertical, fades: written,
+                                         cursorAt: nil,
                                          indexOfCharacter: indexOfCharacter)
                     }
                 } else {
@@ -162,14 +185,17 @@ final class GridTextDirector {
         if let active = activeWord {
             let age = time - active.startedAt
             if config.wordStyle == "letters", config.wordReveal == "cursor" {
-                // The cursor's position is what changes here, so that is what
-                // the signature has to carry.
-                let written = cursorReveal(active.text, age: age)
-                let shown = written.fades.filter { $0 > 0 }.count
-                if shown > 0 || written.cursor != nil {
-                    parts.append("w:\(active.text):\(active.startedAt):"
-                                 + "\(shown):\(written.cursor ?? -1)")
-                }
+                // How many characters the rain has reached is what changes, so
+                // that is what the signature has to carry. It also has to keep
+                // changing while the phrase is *waiting* to be written, or the
+                // grid would stop being rebuilt and the cursor would never be
+                // seen arriving.
+                let reached = active.writtenAt.filter { $0 != nil }.count
+                let fades = rainWritten(ActiveWordView(writtenAt: active.writtenAt,
+                                                       finishedAt: active.finishedAt),
+                                        time: time)
+                let lit = (fades.reduce(0, +) * 8).rounded()
+                parts.append("w:\(active.text):\(active.startedAt):\(reached):\(lit)")
             } else {
                 let fade = (fadeCurve(age: age, hold: config.wordHold,
                                       fade: config.textFade) * 32).rounded()
@@ -201,62 +227,135 @@ final class GridTextDirector {
         return characters
     }
 
-    // MARK: - Writing with a cursor
+    // MARK: - Watching the rain's own cursors
 
-    /// How long a cursor takes to travel the length of a word.
+    /// Where the rain's drops are this frame, one entry per cell, row 0 at the
+    /// top. Handed in by the renderer, which reads it back from the GPU.
     ///
-    /// Tied to the number of characters rather than to the fade setting, so a
-    /// long phrase does not have to be written at a sprint. The fade setting
-    /// still scales it, which is what makes it adjustable at all.
-    private func cursorDuration(_ text: String) -> Double {
-        let characters = Double(max(1, text.trimmingCharacters(in: .whitespaces).count))
-        return max(0.2, config.textFade) * max(1, characters / 6)
+    /// The rain is not simulated here and deliberately not predicted either: a
+    /// CPU port of the shader's `getRainBrightness` was tried and could not be
+    /// made to agree, because `randomFloat` amplifies a last-bit difference in
+    /// `sinf` into an unrelated number. See `RainRenderer.cursorFlags`.
+    private var cursors: [Bool] = []
+    private var cursorColumns = 0
+
+    /// Take in this frame's cursors and light anything they have reached.
+    ///
+    /// Separate from `grid()` and called every frame, because a cursor is in a
+    /// cell for about one frame — sampling this at the rasteriser's tenth of a
+    /// second would miss most arrivals and the phrase would come out full of
+    /// holes.
+    func observe(cursors flags: [Bool], columns: Int, time: Double) {
+        cursors = flags
+        cursorColumns = columns
+        guard config.wordStyle == "letters", config.wordReveal == "cursor",
+              var active = activeWord, active.isWriting else { return }
+        advanceWriting(&active, time: time)
+        activeWord = active
     }
 
-    /// How long a cursor-written word is up altogether: written, held, erased.
-    func cursorTotal(_ text: String) -> Double {
-        cursorDuration(text) * 2 + config.wordHold
+    /// True while a phrase is waiting for the rain or part-written by it.
+    /// The renderer stops throttling the rasteriser while this holds.
+    var isWritingNow: Bool {
+        guard config.wordStyle == "letters", config.wordReveal == "cursor",
+              let active = activeWord else { return false }
+        return active.isWriting
     }
 
-    /// A fade per character, and where the cursor is.
+    private func isCursor(column: Int, row: Int) -> Bool {
+        guard cursorColumns > 0 else { return false }
+        let index = row * cursorColumns + column
+        guard index >= 0, index < cursors.count else { return false }
+        return cursors[index]
+    }
+
+    /// The cell each character of a phrase occupies.
     ///
-    /// The cinematic version: a cursor falls down the column leaving letters
-    /// behind it, the phrase holds, then the cursor falls again and takes them
-    /// away. Timings become approximate once the length of the text is part of
-    /// them, which is the right trade — a phrase written at a readable pace
-    /// matters more than one written in exactly the time it was told to.
-    func cursorReveal(_ text: String, age: Double) -> (fades: [Double], cursor: Int?) {
-        let characters = Array(text.trimmingCharacters(in: .whitespacesAndNewlines))
-        let count = characters.count
-        guard count > 0 else { return ([], nil) }
+    /// Must match `GridText.letters` exactly — it is the same arithmetic, and
+    /// if the two ever disagree the phrase would be written by cursors passing
+    /// through cells the letters are not in.
+    private func cells(for text: String, placement: GridText.Placement,
+                       vertical: Bool) -> [(column: Int, row: Int)] {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let count = trimmed.count
+        guard count > 0 else { return [] }
+        let startColumn = placement.centreColumn - (vertical ? 0 : Double(count - 1) / 2)
+        let startRow = placement.centreRow - (vertical ? Double(count - 1) / 2 : 0)
+        return (0..<count).map { offset in
+            (Int((startColumn + (vertical ? 0 : Double(offset))).rounded()),
+             Int((startRow + (vertical ? Double(offset) : 0)).rounded()))
+        }
+    }
 
-        let travel = cursorDuration(text)
-        var fades = [Double](repeating: 0, count: count)
+    /// Light any character the rain has just reached.
+    ///
+    /// Horizontal phrases and vertical ones need no separate handling: each
+    /// character simply waits for a cursor in its own cell. Down a column that
+    /// is one drop writing in order; across a row it is a different drop per
+    /// column, arriving raggedly, which is what a line of text picked out of
+    /// falling rain actually looks like.
+    private func advanceWriting(_ active: inout ActiveWord, time: Double) {
+        let vertical = config.wordOrientation == "vertical"
+        let positions = cells(for: active.text, placement: active.placement,
+                              vertical: vertical)
+        for (offset, cell) in positions.enumerated() where offset < active.writtenAt.count {
+            guard active.writtenAt[offset] == nil else { continue }
+            if isCursor(column: cell.column, row: cell.row) {
+                active.writtenAt[offset] = time
+            }
+        }
+        if active.writtenAt.allSatisfy({ $0 != nil }), active.finishedAt == nil {
+            active.finishedAt = time
+        }
+    }
 
-        if age < 0 { return (fades, nil) }
+    // MARK: - How a phrase is lit
 
-        if age < travel {
-            // Writing. Everything the cursor has passed is up.
-            let reached = age / travel * Double(count)
-            let cursor = min(count - 1, Int(reached))
-            for i in 0..<count where Double(i) < reached { fades[i] = 1 }
-            return (fades, cursor)
+    /// How lit each character is, from when the rain reached it.
+    ///
+    /// Three phases, and the exit is the one you would not guess. A phrase is
+    /// not erased: once the hold is over the letters are **released back into
+    /// the rain** — they stop being letters and go back to cycling like every
+    /// other cell — and only then does the block fade. The word dissolves into
+    /// the code rather than being deleted from it.
+    func rainWritten(_ active: ActiveWordView, time: Double) -> [Double] {
+        let count = active.writtenAt.count
+        guard count > 0 else { return [] }
+
+        // Still being written: a character is up from the moment the cursor
+        // reached it, ramping over the fade so it does not snap on.
+        guard let finished = active.finishedAt else {
+            return active.writtenAt.map { at in
+                guard let at else { return 0 }
+                let fade = max(0.01, config.textFade)
+                return min(1, (time - at) / fade)
+            }
         }
 
-        if age < travel + config.wordHold {
-            return ([Double](repeating: 1, count: count), nil)
-        }
+        let held = time - finished
+        if held < config.wordHold { return [Double](repeating: 1, count: count) }
 
-        let erasing = age - travel - config.wordHold
-        if erasing < travel {
-            // Erasing, the same way: gone behind the cursor, still there ahead.
-            let reached = erasing / travel * Double(count)
-            let cursor = min(count - 1, Int(reached))
-            for i in 0..<count where Double(i) >= reached { fades[i] = 1 }
-            return (fades, cursor)
-        }
+        // Released. The letters have gone back to being rain, so what fades
+        // out here is only what is left of them.
+        let after = held - config.wordHold
+        let fade = max(0.01, config.textFade)
+        let remaining = max(0, 1 - after / fade)
+        return [Double](repeating: remaining, count: count)
+    }
 
-        return (fades, nil)
+    /// The parts of an active phrase the fade calculation needs. Named so the
+    /// method above can be exercised by tests without a live director.
+    struct ActiveWordView {
+        var writtenAt: [Double?]
+        var finishedAt: Double?
+    }
+
+    /// How long a phrase stays once it has been written.
+    ///
+    /// Only the part after the last character lands is on a clock; getting
+    /// written is the rain's business and takes as long as it takes.
+    func wordLifetime() -> Double {
+        config.wordHold + max(0.01, config.textFade)
     }
 
     // MARK: - Scheduling
@@ -307,9 +406,15 @@ final class GridTextDirector {
         }
     }
 
+    /// How long a phrase occupies its slot.
+    ///
+    /// For a rain-written phrase this only covers the part that is on a clock.
+    /// Waiting for a drop and being written take as long as the rain takes,
+    /// and `updateWord` keeps the phrase alive until it has finished rather
+    /// than retiring it on a timer.
     private func wordTotal(_ text: String) -> Double {
         config.wordStyle == "letters" && config.wordReveal == "cursor"
-            ? cursorTotal(text)
+            ? wordLifetime()
             : config.wordHold + config.textFade * 2
     }
 
@@ -319,9 +424,26 @@ final class GridTextDirector {
         let cycle = total + max(0, config.wordEvery)
 
         if let active = activeWord {
-            if time < active.startedAt + total { return }
-            nextWordAt = active.startedAt + cycle
-            activeWord = nil
+            if config.wordStyle == "letters", config.wordReveal == "cursor" {
+                // A rain-written phrase retires when the rain has finished
+                // with it, not when a timer says so. Until the last character
+                // has been reached there is nothing to count down.
+                guard let finished = active.finishedAt else {
+                    // One exception, or a phrase placed where the rain never
+                    // falls would hold the slot forever.
+                    if time - active.startedAt < GridTextDirector.patience { return }
+                    nextWordAt = time
+                    activeWord = nil
+                    return
+                }
+                if time < finished + wordLifetime() { return }
+                nextWordAt = time + max(0, config.wordEvery)
+                activeWord = nil
+            } else {
+                if time < active.startedAt + total { return }
+                nextWordAt = active.startedAt + cycle
+                activeWord = nil
+            }
         }
 
         // The schedule runs on its own clock rather than starting whenever it
@@ -334,9 +456,13 @@ final class GridTextDirector {
         guard time >= nextWordAt else { return }
 
         let text = words.randomElement() ?? words[0]
+        let count = text.trimmingCharacters(in: .whitespacesAndNewlines).count
         activeWord = ActiveWord(text: text,
                                 placement: placementForWord(text, columns: columns, rows: rows),
-                                startedAt: nextWordAt)
+                                startedAt: nextWordAt,
+                                writtenAt: [Double?](repeating: nil, count: count),
+                                finishedAt: nil,
+                                releasedAt: nil)
     }
 
     private func placementForWord(_ text: String,

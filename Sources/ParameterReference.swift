@@ -258,14 +258,17 @@ enum ParameterReference {
                   summary: "Across, or downward as the film's code falls.",
                   values: "horizontal · vertical", defaultValue: "horizontal"),
             Entry(name: "wordReveal",
-                  summary: "How a word arrives and leaves, in letters style. cursor writes "
-                         + "it a character at a time behind a falling cursor and erases it "
-                         + "the same way, which is how the film does it — the leading "
-                         + "character takes the cursor's colour. fade brings the whole word "
-                         + "up at once, which is easier to read.",
+                  summary: "How a word arrives and leaves, in letters style. cursor hands "
+                         + "the phrase to the rain: it waits for one of the simulation's "
+                         + "own drops and lights each character as that drop falls past "
+                         + "it. Once the hold is over the letters are released back into "
+                         + "the rain — they go back to cycling like any other cell — and "
+                         + "the phrase dissolves into the code rather than being erased. "
+                         + "fade brings the whole word up at once, which is easier to read.",
                   values: "cursor · fade", defaultValue: "cursor",
-                  note: "With cursor, how long a word is up depends on how long it is: the "
-                      + "timings become guidelines."),
+                  note: "With cursor the timings are approximate by design. A phrase "
+                      + "becomes due on schedule but appears when the rain reaches it, and "
+                      + "wordHold is counted from the moment the last character lands."),
             Entry(name: "wordEvery", summary: "Seconds between words.",
                   values: "0 to 3600", defaultValue: "12"),
             Entry(name: "wordHold", summary: "How long each word stays.",
