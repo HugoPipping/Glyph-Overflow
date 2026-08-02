@@ -254,6 +254,7 @@ enum GridText {
                         vertical: Bool,
                         fades: [Double],
                         cursorAt: Int?,
+                        corrupted: [Bool] = [],
                         indexOfCharacter: (Character) -> Int?) {
 
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -278,6 +279,14 @@ enum GridText {
             // falling through the gaps between words.
             if character.isWhitespace {
                 grid[column, row] = Cell(emphasis: Float(min(1, fade)), letter: Cell.blank)
+                continue
+            }
+            // A corrupted cell keeps the phrase's brightness and gives up its
+            // character: `letter: -1` is "draw the rain's own glyph", which
+            // also puts the cell back on the cycle it was taken off. The word
+            // stays visible as a shape while it turns back into code.
+            if offset < corrupted.count, corrupted[offset] {
+                grid[column, row] = Cell(emphasis: Float(min(1, fade)), letter: -1)
                 continue
             }
             guard let index = indexOfCharacter(character), index < Cell.blank else { continue }

@@ -27,8 +27,12 @@ final class GridTextDirector {
         var writtenAt: [Double?]
         /// When the last character landed, which is when the hold begins.
         var finishedAt: Double?
-        /// When the letters were handed back to the rain, after the hold.
-        var releasedAt: Double?
+        /// When each character gives up being a character and goes back to
+        /// cycling matrix glyphs. Shuffled, so the phrase corrupts in no
+        /// particular order rather than sweeping tidily along.
+        var corruptAt: [Double] = []
+        /// Cells a drop has wiped since the corruption finished.
+        var wiped: [Bool] = []
 
         var isWriting: Bool { finishedAt == nil }
     }
@@ -141,17 +145,15 @@ final class GridTextDirector {
                 let vertical = config.wordOrientation == "vertical"
 
                 if config.wordStyle == "letters", config.wordReveal == "cursor" {
-                    let written = rainWritten(
-                        ActiveWordView(writtenAt: active.writtenAt,
-                                       finishedAt: active.finishedAt), time: time)
-                    if written.contains(where: { $0 > 0 }) {
+                    let written = rainWritten(view(of: active), time: time)
+                    if written.fades.contains(where: { $0 > 0 }) {
                         // No `cursorAt`: the cursor drawn here used to be an
                         // invention of this file's own. The bright head of the
                         // phrase is now the rain's real drop, which is already
                         // on screen because it is the thing doing the writing.
                         GridText.letters(active.text, in: &grid, placement: active.placement,
-                                         vertical: vertical, fades: written,
-                                         cursorAt: nil,
+                                         vertical: vertical, fades: written.fades,
+                                         cursorAt: nil, corrupted: written.corrupted,
                                          indexOfCharacter: indexOfCharacter)
                     }
                 } else {
@@ -191,11 +193,11 @@ final class GridTextDirector {
                 // grid would stop being rebuilt and the cursor would never be
                 // seen arriving.
                 let reached = active.writtenAt.filter { $0 != nil }.count
-                let fades = rainWritten(ActiveWordView(writtenAt: active.writtenAt,
-                                                       finishedAt: active.finishedAt),
-                                        time: time)
-                let lit = (fades.reduce(0, +) * 8).rounded()
-                parts.append("w:\(active.text):\(active.startedAt):\(reached):\(lit)")
+                let written = rainWritten(view(of: active), time: time)
+                let lit = (written.fades.reduce(0, +) * 8).rounded()
+                let rotted = written.corrupted.filter { $0 }.count
+                parts.append("w:\(active.text):\(active.startedAt):"
+                             + "\(reached):\(lit):\(rotted)")
             } else {
                 let fade = (fadeCurve(age: age, hold: config.wordHold,
                                       fade: config.textFade) * 32).rounded()
@@ -249,8 +251,12 @@ final class GridTextDirector {
         cursors = flags
         cursorColumns = columns
         guard config.wordStyle == "letters", config.wordReveal == "cursor",
-              var active = activeWord, active.isWriting else { return }
-        advanceWriting(&active, time: time)
+              var active = activeWord else { return }
+        if active.isWriting {
+            advanceWriting(&active, time: time)
+        } else {
+            advanceWiping(&active, time: time)
+        }
         activeWord = active
     }
 
@@ -298,49 +304,119 @@ final class GridTextDirector {
         let vertical = config.wordOrientation == "vertical"
         let positions = cells(for: active.text, placement: active.placement,
                               vertical: vertical)
+        // The letter appears in the cell the cursor has just *left*, not the
+        // one it is in. The drop's head stays the rain's own cursor the whole
+        // way down, and the text follows in its wake — without this there is a
+        // visible flicker as the bright cursor turns into a character.
+        //
+        // One row below, because that is where a cursor is when it has just
+        // passed through this cell: drops fall, and row numbers grow downwards.
         for (offset, cell) in positions.enumerated() where offset < active.writtenAt.count {
             guard active.writtenAt[offset] == nil else { continue }
-            if isCursor(column: cell.column, row: cell.row) {
+            if isCursor(column: cell.column, row: cell.row + 1) {
                 active.writtenAt[offset] = time
             }
         }
         if active.writtenAt.allSatisfy({ $0 != nil }), active.finishedAt == nil {
             active.finishedAt = time
+            // Each letter gets its own moment to go back to code, drawn now so
+            // it does not change from frame to frame. Random rather than
+            // ordered: the rain corrupts what it has already written in no
+            // pattern, and a phrase that decayed left-to-right would read as a
+            // second effect rather than as the code reclaiming it.
+            let start = time + config.wordHold
+            let spread = max(0, config.wordCorrupt)
+            active.corruptAt = active.writtenAt.map { _ in
+                start + (spread > 0 ? Double.random(in: 0...spread) : 0)
+            }
+            active.wiped = [Bool](repeating: false, count: active.writtenAt.count)
         }
     }
 
     // MARK: - How a phrase is lit
 
-    /// How lit each character is, from when the rain reached it.
+    /// How lit each character is, and whether it is still a character at all.
     ///
-    /// Three phases, and the exit is the one you would not guess. A phrase is
-    /// not erased: once the hold is over the letters are **released back into
-    /// the rain** — they stop being letters and go back to cycling like every
-    /// other cell — and only then does the block fade. The word dissolves into
-    /// the code rather than being deleted from it.
-    func rainWritten(_ active: ActiveWordView, time: Double) -> [Double] {
-        let count = active.writtenAt.count
-        guard count > 0 else { return [] }
+    /// Three stages, and the exit is the part worth reading twice.
+    ///
+    /// **Written** — a character lights from the moment the drop passed it.
+    ///
+    /// **Corrupting** — after the hold, each character reaches its own moment
+    /// and stops being a character: `corrupted` goes true, the cell drops back
+    /// to drawing the rain's own glyph and cycling with everything else, while
+    /// keeping the phrase's brightness. The word is still there as a shape, now
+    /// spelled in nonsense. It does not fade during this; a phrase half turned
+    /// back into code is the whole point of the effect.
+    ///
+    /// **Gone** — only once every character has corrupted does the block leave,
+    /// by fading from the top, or by a drop wiping cells as it falls through
+    /// them, or whichever of those happens first.
+    func rainWritten(_ active: ActiveWordView, time: Double)
+        -> (fades: [Double], corrupted: [Bool]) {
 
-        // Still being written: a character is up from the moment the cursor
-        // reached it, ramping over the fade so it does not snap on.
+        let count = active.writtenAt.count
+        guard count > 0 else { return ([], []) }
+        let fadeIn = max(0.01, config.textFade)
+
         guard let finished = active.finishedAt else {
-            return active.writtenAt.map { at in
+            let fades = active.writtenAt.map { at -> Double in
                 guard let at else { return 0 }
-                let fade = max(0.01, config.textFade)
-                return min(1, (time - at) / fade)
+                return min(1, (time - at) / fadeIn)
             }
+            return (fades, [Bool](repeating: false, count: count))
         }
 
-        let held = time - finished
-        if held < config.wordHold { return [Double](repeating: 1, count: count) }
+        let corrupted = (0..<count).map { index -> Bool in
+            guard index < active.corruptAt.count else { return false }
+            return time >= active.corruptAt[index]
+        }
 
-        // Released. The letters have gone back to being rain, so what fades
-        // out here is only what is left of them.
-        let after = held - config.wordHold
-        let fade = max(0.01, config.textFade)
-        let remaining = max(0, 1 - after / fade)
-        return [Double](repeating: remaining, count: count)
+        // Still holding, or still corrupting: full brightness throughout.
+        guard corrupted.allSatisfy({ $0 }) else {
+            return ([Double](repeating: 1, count: count), corrupted)
+        }
+
+        // Everything is code again, so the block may leave.
+        let allCorruptedAt = active.corruptAt.max() ?? finished
+        let since = time - allCorruptedAt
+        let fadeTime = max(0.05, config.wordExitFade)
+        let mode = config.wordExit
+
+        let fades = (0..<count).map { index -> Double in
+            // Wiped by a drop, if that is allowed to end it.
+            if mode != "fade", index < active.wiped.count, active.wiped[index] { return 0 }
+            guard mode != "wiped" else { return 1 }
+
+            // Top-first: each character starts fading a little after the one
+            // before it, so the phrase empties from its head rather than all
+            // at once. The stagger shares the fade time rather than adding to
+            // it, or a long phrase would take far longer than the slider says.
+            let stagger = fadeTime * 0.5 * Double(index) / Double(max(1, count - 1))
+            return max(0, min(1, 1 - (since - stagger) / fadeTime))
+        }
+        return (fades, corrupted)
+    }
+
+    /// A drop falling through a corrupted phrase takes it away.
+    ///
+    /// Only once everything has corrupted — a drop passing through a phrase
+    /// that is still being read should not delete it.
+    private func advanceWiping(_ active: inout ActiveWord, time: Double) {
+        guard config.wordExit != "fade", let _ = active.finishedAt,
+              !active.corruptAt.isEmpty,
+              active.corruptAt.allSatisfy({ time >= $0 }) else { return }
+        let vertical = config.wordOrientation == "vertical"
+        let positions = cells(for: active.text, placement: active.placement, vertical: vertical)
+        for (offset, cell) in positions.enumerated() where offset < active.wiped.count {
+            if !active.wiped[offset], isCursor(column: cell.column, row: cell.row) {
+                active.wiped[offset] = true
+            }
+        }
+    }
+
+    private func view(of active: ActiveWord) -> ActiveWordView {
+        ActiveWordView(writtenAt: active.writtenAt, finishedAt: active.finishedAt,
+                       corruptAt: active.corruptAt, wiped: active.wiped)
     }
 
     /// The parts of an active phrase the fade calculation needs. Named so the
@@ -348,6 +424,8 @@ final class GridTextDirector {
     struct ActiveWordView {
         var writtenAt: [Double?]
         var finishedAt: Double?
+        var corruptAt: [Double] = []
+        var wiped: [Bool] = []
     }
 
     /// How long a phrase stays once it has been written.
@@ -355,7 +433,7 @@ final class GridTextDirector {
     /// Only the part after the last character lands is on a clock; getting
     /// written is the rain's business and takes as long as it takes.
     func wordLifetime() -> Double {
-        config.wordHold + max(0.01, config.textFade)
+        config.wordHold + max(0, config.wordCorrupt) + max(0.05, config.wordExitFade)
     }
 
     // MARK: - Scheduling
@@ -461,8 +539,7 @@ final class GridTextDirector {
                                 placement: placementForWord(text, columns: columns, rows: rows),
                                 startedAt: nextWordAt,
                                 writtenAt: [Double?](repeating: nil, count: count),
-                                finishedAt: nil,
-                                releasedAt: nil)
+                                finishedAt: nil)
     }
 
     private func placementForWord(_ text: String,

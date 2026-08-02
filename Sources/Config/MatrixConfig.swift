@@ -222,6 +222,23 @@ struct MatrixConfig {
     /// erases it the same way, which is how the film does it. "fade" brings
     /// the whole thing up at once, which is easier to read.
     var wordReveal = "cursor"
+    /// How a phrase leaves, once the rain has taken its letters back.
+    ///
+    /// The exit has two stages. First the letters **corrupt**: each one, at its
+    /// own moment, stops being a character and goes back to cycling matrix
+    /// glyphs like any other cell, while keeping the phrase's brightness. Only
+    /// when all of them have gone back to code does the block itself leave —
+    /// by fading from the top, or by being wiped as the next drop falls
+    /// through it.
+    ///
+    /// "either" is whichever of those happens first, which is the cinematic
+    /// answer and the default.
+    var wordExit = "either"
+    /// Seconds for the corruption to spread across the whole phrase.
+    var wordCorrupt: Double = 2
+    /// Seconds for the top-first fade, once everything has corrupted.
+    var wordExitFade: Double = 1.5
+
     /// Seconds between words.
     var wordEvery: Double = 12
     /// How long each stays.

@@ -32,6 +32,9 @@ final class TextOptionsWindow: NSObject, NSWindowDelegate {
     private var wordRevealPopup: NSPopUpButton!
     private var wordEveryField: NSTextField!
     private var wordHoldField: NSTextField!
+    private var wordExitPopup: NSPopUpButton!
+    private var wordCorruptSlider: NSSlider!
+    private var wordExitFadeSlider: NSSlider!
 
     private var legibilitySlider: NSSlider!
     private var fadeField: NSTextField!
@@ -48,6 +51,7 @@ final class TextOptionsWindow: NSObject, NSWindowDelegate {
     private static let placements = ["random", "centre"]
     private static let orientations = ["horizontal", "vertical"]
     private static let reveals = ["cursor", "fade"]
+    private static let exits = ["either", "fade", "wiped"]
     private static let colours = ["palette", "cursor"]
 
     /// Below this many columns there are not enough cells to make a letter out
@@ -73,7 +77,7 @@ final class TextOptionsWindow: NSObject, NSWindowDelegate {
             // Tall enough for every row with room to spare underneath — the
             // panel test measures that, because the first version ran forty
             // points off the bottom edge.
-            contentRect: NSRect(x: 0, y: 0, width: 560, height: 866),
+            contentRect: NSRect(x: 0, y: 0, width: 560, height: 966),
             styleMask: [.titled, .closable],
             backing: .buffered,
             defer: false)
@@ -92,10 +96,10 @@ final class TextOptionsWindow: NSObject, NSWindowDelegate {
     // MARK: - Layout
 
     private func build() {
-        let content = NSView(frame: NSRect(x: 0, y: 0, width: 560, height: 866))
+        let content = NSView(frame: NSRect(x: 0, y: 0, width: 560, height: 966))
         window.contentView = content
 
-        var y: CGFloat = 866 - 40
+        var y: CGFloat = 966 - 40
         let labelX: CGFloat = 20
         let labelWidth: CGFloat = 150
         let controlX: CGFloat = 180
@@ -229,6 +233,15 @@ final class TextOptionsWindow: NSObject, NSWindowDelegate {
             + "reveal the clock starts when the last character lands, not when the phrase "
             + "became due."
 
+        wordCorruptSlider = slider("Corrupt over (s)", "wordCorruptSlider", min: 0, max: 8)
+        wordCorruptSlider.toolTip = "After the hold, each character stops being a character "
+            + "and goes back to cycling matrix glyphs, at its own moment inside this "
+            + "window. The phrase keeps its brightness while it turns back into code."
+        wordExitPopup = popup("Then leaves by", TextOptionsWindow.exits, "wordExitPopup")
+        wordExitPopup.toolTip = "fade empties the phrase from the top. wiped waits for a "
+            + "drop to fall through it. either is whichever happens first."
+        wordExitFadeSlider = slider("Fade out (s)", "wordExitFadeSlider", min: 0.05, max: 8)
+
         y -= 8
 
         // MARK: Both
@@ -296,6 +309,16 @@ final class TextOptionsWindow: NSObject, NSWindowDelegate {
     wordSizeSlider.doubleValue = config.wordSize
         wordEveryField.stringValue = format(config.wordEvery)
         wordHoldField.stringValue = format(config.wordHold)
+        wordCorruptSlider.doubleValue = config.wordCorrupt
+        wordExitPopup.selectItem(withTitle:
+            TextOptionsWindow.exits.contains(config.wordExit) ? config.wordExit : "either")
+        wordExitFadeSlider.doubleValue = config.wordExitFade
+        // The exit only exists for rain-written phrases; a faded word just fades.
+        let rainWritten = config.wordStyle == "letters" && config.wordReveal == "cursor"
+        let exitControls: [NSControl] = [wordCorruptSlider, wordExitPopup, wordExitFadeSlider]
+        for control in exitControls { control.isEnabled = config.showWords && rainWritten }
+        wordExitFadeSlider.isEnabled = config.showWords && rainWritten
+            && config.wordExit != "wiped"
 
         legibilitySlider.doubleValue = config.textLegibility
         fadeField.stringValue = format(config.textFade)
@@ -365,6 +388,13 @@ final class TextOptionsWindow: NSObject, NSWindowDelegate {
             settings.set("wordEvery", number(wordEveryField, default: 12))
         case wordHoldField:
             settings.set("wordHold", number(wordHoldField, default: 5))
+        case wordCorruptSlider:
+            settings.set("wordCorrupt", String(format: "%.2f", wordCorruptSlider.doubleValue))
+        case wordExitPopup:
+            settings.set("wordExit", value(wordExitPopup, default: "either"))
+        case wordExitFadeSlider:
+            settings.set("wordExitFade",
+                         String(format: "%.2f", wordExitFadeSlider.doubleValue))
 
         case legibilitySlider:
             settings.set("textLegibility",

@@ -1499,6 +1499,11 @@ final class RainRenderer {
         return (texture.width, texture.height, flags)
     }
 
+    /// True while a phrase is on screen in any state. For tests and probes.
+    var debugPhraseIsUp: Bool {
+        (writtenGrid?.cells.contains { $0.emphasis > 0.01 }) ?? false
+    }
+
     // MARK: - Cursor readback
     //
     // Where the rain's own drops are, handed to the text director so that a

@@ -387,11 +387,99 @@ check("every character is up once the drop has passed",
       litAlong.last == 4, "\(litAlong.last ?? -1) of 4")
 check("and the phrase is no longer mid-write", !cursorDirector.isWritingNow)
 
-// It holds, then is released back into the rain and fades.
-check("it holds after being written", lit(gridNow(t + 2), threshold: 0.9) == 4)
-check("it is released once the hold is over",
-      lit(gridNow(t + 4 + 0.6), threshold: 0.01) == 0,
-      "\(lit(gridNow(t + 4 + 0.6), threshold: 0.01)) cells still lit")
+// The exit has three stages: hold, corrupt, go.
+//
+// Corrupting means each letter stops being a letter and goes back to cycling
+// matrix glyphs — `letter == -1` — while keeping the phrase's brightness. The
+// word stays visible as a shape while it turns back into code.
+
+func stillCharacters(_ g: GridText.Grid) -> Int {
+    g.cells.filter { $0.emphasis > 0.01 && $0.letter >= 0 && $0.letter != GridText.Cell.blank }
+        .count
+}
+func corruptedCells(_ g: GridText.Grid) -> Int {
+    g.cells.filter { $0.emphasis > 0.01 && $0.letter == -1 }.count
+}
+
+check("it holds as text after being written",
+      stillCharacters(gridNow(t + 2)) == 4 && corruptedCells(gridNow(t + 2)) == 0,
+      "\(stillCharacters(gridNow(t + 2))) characters, "
+        + "\(corruptedCells(gridNow(t + 2))) corrupted")
+
+// wordHold is 4 and wordCorrupt defaults to 2, so somewhere after the hold
+// every character has gone back to code while the block is still fully lit.
+//
+// Scanned from the moment writing ended rather than from a computed instant.
+// Each letter corrupts at its own random time, and the hold is measured from
+// when the *last* character landed — which is somewhere inside the sweep
+// above, not at `t`. Anchoring to `t` made this pass or fail by luck; it took
+// a run that failed with the code correct to notice.
+let corruptionWindow = (0...240).map { step -> (Int, Int, Int) in
+    let g = gridNow(t + Double(step) * 0.05)
+    return (stillCharacters(g), corruptedCells(g), lit(g, threshold: 0.9))
+}
+check("every letter turns back into a matrix glyph",
+      corruptionWindow.contains { $0.0 == 0 && $0.1 == 4 },
+      "best was \(corruptionWindow.max { $0.1 < $1.1 } ?? (0, 0, 0))")
+check("and the phrase is still fully lit while it is corrupt",
+      corruptionWindow.contains { $0.0 == 0 && $0.1 == 4 && $0.2 == 4 })
+
+// Corruption is scattered, not a tidy sweep: somewhere in the window the
+// phrase is part letters and part code. Read from the same single pass above —
+// the director is stateful, so a second scan would be sampling a phrase that
+// has already gone.
+check("it corrupts a letter at a time rather than all at once",
+      corruptionWindow.contains { $0.0 > 0 && $0.1 > 0 },
+      "letters/corrupted/lit over the window: \(corruptionWindow)")
+
+// Only then does the block leave, over wordExitFade.
+check("it is gone once the fade is over",
+      corruptionWindow.last?.2 == 0 && corruptionWindow.last?.0 == 0,
+      "ended at \(corruptionWindow.last ?? (0, 0, 0))")
+
+// The other way out: a drop falls through a corrupted phrase and wipes it.
+var wipeConfig = cursorConfig
+wipeConfig.wordExit = "wiped"
+wipeConfig.wordCorrupt = 0.5
+// Long enough that the fade can never be what ends it, and long enough that
+// the phrase is not retired and replaced underneath the test.
+wipeConfig.wordExitFade = 120
+let wipeDirector = GridTextDirector(config: wipeConfig, now: { moment(12, 0) })
+func wipeGrid(_ time: Double) -> GridText.Grid {
+    wipeDirector.grid(columns: gridSize, rows: gridSize, time: time,
+                      screenAspect: 1.6, indexOfCharacter: index)
+}
+var wt = 0.0
+for row in 0..<gridSize {
+    wt += 0.05
+    wipeDirector.observe(cursors: rainAcross(row: row), columns: gridSize, time: wt)
+    _ = wipeGrid(wt)
+}
+check("a wiped phrase is written the same way", corruptedCells(wipeGrid(wt)) == 0
+        && stillCharacters(wipeGrid(wt)) == 4)
+
+// Hold, corrupt, and then send a drop through it. Stepped until everything has
+// corrupted rather than jumping to a computed time, for the same reason.
+var corrupt = wt
+var fullyCorrupt = false
+for _ in 0..<300 {
+    corrupt += 0.05
+    if corruptedCells(wipeGrid(corrupt)) == 4 { fullyCorrupt = true; break }
+}
+check("it corrupts before any drop can take it", fullyCorrupt)
+check("and a drop passing through it before that leaves it alone",
+      { wipeDirector.observe(cursors: rainAcross(row: 0), columns: gridSize, time: wt + 1)
+        return lit(wipeGrid(wt + 1), threshold: 0.9) == 4 }())
+
+var wipeTime = corrupt
+for row in 0..<gridSize {
+    wipeTime += 0.05
+    wipeDirector.observe(cursors: rainAcross(row: row), columns: gridSize, time: wipeTime)
+    _ = wipeGrid(wipeTime)
+}
+check("a drop through a corrupted phrase wipes it away",
+      lit(wipeGrid(wipeTime), threshold: 0.01) == 0,
+      "\(lit(wipeGrid(wipeTime), threshold: 0.01)) cells still lit")
 
 // A phrase placed where no rain ever falls must not hold its slot for ever.
 var patient = MatrixConfig()

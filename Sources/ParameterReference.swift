@@ -269,6 +269,23 @@ enum ParameterReference {
                   note: "With cursor the timings are approximate by design. A phrase "
                       + "becomes due on schedule but appears when the rain reaches it, and "
                       + "wordHold is counted from the moment the last character lands."),
+            Entry(name: "wordExit",
+                  summary: "How a phrase leaves, once the rain has taken its letters back. "
+                         + "fade empties it from the top; wiped waits for a drop to fall "
+                         + "through it and carry it off; either is whichever happens first.",
+                  values: "either · fade · wiped", defaultValue: "either"),
+            Entry(name: "wordCorrupt",
+                  summary: "Seconds for the corruption to spread. After the hold, each "
+                         + "character stops being a character and goes back to cycling "
+                         + "matrix glyphs — at its own random moment inside this window, so "
+                         + "the phrase turns back into code in no particular order. It "
+                         + "keeps its brightness throughout; only the glyphs change.",
+                  values: "0 to 30 seconds", defaultValue: "2",
+                  note: "0 turns the whole phrase back to code at once."),
+            Entry(name: "wordExitFade",
+                  summary: "Seconds for the top-first fade, once every character has "
+                         + "corrupted. Ignored when wordExit is wiped.",
+                  values: "0.05 to 30 seconds", defaultValue: "1.5"),
             Entry(name: "wordEvery", summary: "Seconds between words.",
                   values: "0 to 3600", defaultValue: "12"),
             Entry(name: "wordHold", summary: "How long each word stays.",
