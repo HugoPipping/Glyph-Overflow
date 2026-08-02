@@ -484,6 +484,73 @@ if let without = renderFrame(wordRain, width: 960, height: 600),
     print("✗ a word: produced no image")
 }
 
+// The clock and the phrases each keep their own look, which means every cell
+// has to carry which of the two put it there — a flag in the written-text
+// texture's spare channel. Get that wrong and both are drawn with whichever
+// setting happens to be first.
+//
+// Legibility is what this asks about, because it is the one that shows: at 1 a
+// cell is lit whether or not rain is falling through it, at 0 it only surfaces
+// where the rain already is. Turn it up for one and down for the other, then
+// swap, and each region has to follow its own setting rather than both moving
+// together.
+let bothRain = "numColumns=40&skipIntro=true&wordEvery=0&wordHold=30"
+    + "&words=WAKE UP&wordStyle=letters&wordPlacement=centre&wordReveal=fade"
+    + "&clock=true&clockStyle=letters&clockPosition=top&clockSize=0.3"
+let clockBand = 0.04...0.16
+let wordBand = 0.44...0.58
+checks += 1
+if let clockLoud = renderFrame(bothRain + "&clockLegibility=1&wordLegibility=0",
+                               width: 960, height: 600),
+   let wordsLoud = renderFrame(bothRain + "&clockLegibility=0&wordLegibility=1",
+                               width: 960, height: 600),
+   let clockWhenLoud = brightPixels(clockLoud, x: middle, y: clockBand),
+   let clockWhenQuiet = brightPixels(wordsLoud, x: middle, y: clockBand),
+   let wordsWhenLoud = brightPixels(wordsLoud, x: middle, y: wordBand),
+   let wordsWhenQuiet = brightPixels(clockLoud, x: middle, y: wordBand) {
+    let clockFollows = clockWhenLoud > clockWhenQuiet + 100
+    let wordsFollow = wordsWhenLoud > wordsWhenQuiet + 100
+    if clockFollows && wordsFollow {
+        print("✓ \("each keeps its own look".padding(toLength: 26, withPad: " ", startingAt: 0))"
+              + "clock \(clockWhenQuiet)→\(clockWhenLoud), "
+              + "phrases \(wordsWhenQuiet)→\(wordsWhenLoud)")
+    } else {
+        failures += 1
+        print("✗ the two share a look: clock \(clockWhenQuiet)→\(clockWhenLoud), "
+              + "phrases \(wordsWhenQuiet)→\(wordsWhenLoud)")
+    }
+} else {
+    failures += 1
+    print("✗ two looks at once: produced no image")
+}
+
+// And their typefaces. Two faces mean two atlases, since an atlas is built for
+// one face at one scale. Changing the clock's must change the clock and leave
+// the phrases exactly as they were — if both were drawn from one atlas the two
+// frames would be identical.
+let legible = "&clockLegibility=1&wordLegibility=1&wordFont=Helvetica"
+checks += 1
+if let heavy = renderFrame(bothRain + legible + "&clockFont=Impact",
+                           width: 960, height: 600),
+   let light = renderFrame(bothRain + legible + "&clockFont=Times New Roman",
+                           width: 960, height: 600),
+   let heavyClock = brightPixels(heavy, x: middle, y: clockBand),
+   let lightClock = brightPixels(light, x: middle, y: clockBand),
+   let heavyWords = brightPixels(heavy, x: middle, y: wordBand),
+   let lightWords = brightPixels(light, x: middle, y: wordBand) {
+    if heavyClock > lightClock + 100, heavyWords == lightWords, heavyWords > 200 {
+        print("✓ \("and its own typeface".padding(toLength: 26, withPad: " ", startingAt: 0))"
+              + "clock \(lightClock) → \(heavyClock) lit, phrases unmoved at \(heavyWords)")
+    } else {
+        failures += 1
+        print("✗ the two share an atlas: clock \(lightClock) vs \(heavyClock), "
+              + "phrases \(lightWords) vs \(heavyWords)")
+    }
+} else {
+    failures += 1
+    print("✗ two typefaces: produced no image")
+}
+
 // Nothing configured must cost nothing and change nothing.
 render("no text asked for", plainRain, standard)
 

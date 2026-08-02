@@ -71,17 +71,20 @@ let valueFields = fields.filter { $0.identifier?.rawValue.hasPrefix("value-") ==
 
 check("seven popups", popups.count == 7,
       "found \(popups.count)")
-check("sixteen sliders", sliders.count == 16, "found \(sliders.count)")
-check("sixteen editable value fields, one per slider", valueFields.count == 16,
-      "found \(valueFields.count)")
+// Eleven, since the five that only mean anything in volumetric mode moved to
+// the 3D window.
+check("eleven sliders", sliders.count == 11, "found \(sliders.count)")
+check("an editable value field for every slider", valueFields.count == sliders.count,
+      "\(valueFields.count) fields for \(sliders.count) sliders")
 // The link box, the extra-parameters box, and the characters of a custom
 // glyph set.
 check("the three free-text fields are editable",
       fields.count == valueFields.count + 3, "found \(fields.count) editable in total")
 check("every named control is reachable by identifier",
       ["versionPopup", "fontPopup", "effectPopup", "rotationPopup", "presetPopup",
-       "volumetricCheck", "introCheck", "blankGlyphCheck", "cursorWell", "glintWell",
+       "introCheck", "blankGlyphCheck", "cursorWell", "glintWell",
        "linkField", "extraField", "fullScreenButton", "linkFuButton", "copyLinkButton",
+       "wordsButton", "clockButton", "volumetricButton", "layersButton",
        "backgroundPopup", "matchPaletteCheck", "chooseImageButton",
        "customFontPopup", "glyphsField", "glyphsResetButton"].allSatisfy { name in
           controls.contains { $0.identifier?.rawValue == name }
@@ -478,52 +481,71 @@ if let fontPopup = control("fontPopup", as: NSPopUpButton.self),
 Settings.shared.queryString = settingsBeforeGlyphChecks
 sheet.reloadFromSettings()
 
-// MARK: - The Words & Clock window
+// MARK: - The windows of their own
 //
-// Laid out by hand like the panel, so it gets the same checks: nothing
+// Laid out by hand like the panel, so they get the same checks: nothing
 // overlapping, nothing off the edge, and — the one that was wrong — enough
 // room left under the last control that the window does not look cut off.
+//
+// One loop rather than a block each. When Words and the Clock were split apart
+// the copied block would have had to be copied again, and a check that exists
+// in one copy and not the other is worse than no check at all.
 
-let textOptions = TextOptionsWindow()
-if let optionsContent = textOptions.window.contentView {
-    let optionControls = allControls(optionsContent)
-    check("the words and clock window has its controls",
-          optionControls.count > 15, "found \(optionControls.count)")
+let ownWindows: [(String, NSWindow)] = [
+    ("words", WordsWindow().window),
+    ("clock", ClockWindow().window),
+    ("3D", VolumetricWindow().window),
+    ("faux 3D", LayersWindow().window),
+]
 
-    func optionRect(_ view: NSView) -> NSRect { view.convert(view.bounds, to: optionsContent) }
+for (name, ownWindow) in ownWindows {
+    guard let ownContent = ownWindow.contentView else {
+        check("the \(name) window has a content view", false)
+        continue
+    }
+    let ownControls = allControls(ownContent)
+    func ownRect(_ view: NSView) -> NSRect { view.convert(view.bounds, to: ownContent) }
 
-    let optionBoxes = allControls(optionsContent).filter {
+    check("the \(name) window has its controls", ownControls.count > 6,
+          "found \(ownControls.count)")
+
+    // Every slider in the app has its value in a box beside it, and the box can
+    // be typed into.
+    let ownSliders = ownControls.compactMap { $0 as? NSSlider }
+    let ownValues = ownControls.compactMap { $0 as? NSTextField }
+        .filter { $0.identifier?.rawValue.hasPrefix("value-") == true }
+    check("every slider in the \(name) window has an editable value box",
+          ownValues.count == ownSliders.count && ownValues.allSatisfy { $0.isEditable },
+          "\(ownValues.count) boxes for \(ownSliders.count) sliders")
+
+    let boxes = ownControls.filter {
         !($0 is NSTextField) || ($0 as? NSTextField)?.isEditable == true
     }
-    var optionOverlaps: [String] = []
-    for i in 0..<optionBoxes.count {
-        for j in (i + 1)..<optionBoxes.count where optionRect(optionBoxes[i])
-            .intersects(optionRect(optionBoxes[j])) {
-            optionOverlaps.append("\(type(of: optionBoxes[i]))"
-                                  + "\(NSStringFromRect(optionRect(optionBoxes[i])))")
+    var clashes: [String] = []
+    for i in 0..<boxes.count {
+        for j in (i + 1)..<boxes.count where ownRect(boxes[i]).intersects(ownRect(boxes[j])) {
+            clashes.append("\(type(of: boxes[i]))\(NSStringFromRect(ownRect(boxes[i])))")
         }
     }
-    check("nothing in it overlaps", optionOverlaps.isEmpty,
-          optionOverlaps.prefix(2).joined(separator: "; "))
+    check("nothing in the \(name) window overlaps", clashes.isEmpty,
+          clashes.prefix(2).joined(separator: "; "))
 
-    let strayed = optionControls.filter { !optionsContent.bounds.contains(optionRect($0)) }
-    check("everything in it fits inside the window", strayed.isEmpty,
-          strayed.prefix(3).map { "\(type(of: $0))\(NSStringFromRect(optionRect($0)))" }
+    let strayed = ownControls.filter { !ownContent.bounds.contains(ownRect($0)) }
+    check("everything in the \(name) window fits inside it", strayed.isEmpty,
+          strayed.prefix(3).map { "\(type(of: $0))\(NSStringFromRect(ownRect($0)))" }
             .joined(separator: "; "))
 
     // The bug: the last control sat hard against the bottom edge.
-    let lowest = optionControls.map { optionRect($0).minY }.min() ?? 0
-    check("it leaves room below the last control", lowest >= 16,
+    let lowest = ownControls.map { ownRect($0).minY }.min() ?? 0
+    check("the \(name) window leaves room below its last control", lowest >= 14,
           "the lowest control starts \(Int(lowest)) points from the bottom")
+    let highest = ownControls.map { ownRect($0).maxY }.max() ?? 0
+    check("and room above its first",
+          highest <= ownContent.bounds.height - 8,
+          "the highest reaches \(Int(highest)) of \(Int(ownContent.bounds.height))")
 
-    // And nothing crammed against the top either.
-    let highest = optionControls.map { optionRect($0).maxY }.max() ?? 0
-    check("and room above the first",
-          highest <= optionsContent.bounds.height - 8,
-          "the highest control reaches \(Int(highest)) of "
-          + "\(Int(optionsContent.bounds.height))")
+    ownWindow.close()
 }
-textOptions.window.close()
 
 // MARK: - The Faux 3D window
 

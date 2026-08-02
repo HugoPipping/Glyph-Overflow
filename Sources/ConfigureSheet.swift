@@ -44,7 +44,6 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
     private var clickAtPointerCheck: NSButton!
     private var effectPopup: NSPopUpButton!
     private var rotationPopup: NSPopUpButton!
-    private var volumetricCheck: NSButton!
     private var introCheck: NSButton!
     private var blankGlyphCheck: NSButton!
     private var linkField: NSTextField!
@@ -94,23 +93,10 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
                    read: { $0.bloomStrength }),
         SliderSpec(key: "raindropLength", title: "Raindrop length", min: 0.1, max: 3, decimals: 2,
                    read: { $0.raindropLength }),
-        SliderSpec(key: "density", title: "Density (3D only)", min: 0.25, max: 4, decimals: 2,
-                   read: { $0.density }),
-        SliderSpec(key: "forwardSpeed", title: "Approach speed (3D)", min: 0, max: 1, decimals: 3,
-                   read: { $0.forwardSpeed },
-                   toStored: { String(format: "%.3f", $0) }),
         // Stored in degrees, held in the config as radians.
         SliderSpec(key: "slant", title: "Slant (degrees)", min: -45, max: 45, decimals: 0,
                    read: { $0.slant * 180 / .pi },
                    toStored: { String(Int($0.rounded())) }),
-
-        // Depth of field. Only volumetric mode has depths to focus between.
-        SliderSpec(key: "dofStrength", title: "Defocus (3D)", min: 0, max: 1, decimals: 2,
-                   read: { $0.dofStrength }),
-        SliderSpec(key: "focalDepth", title: "Focus distance (3D)", min: 0, max: 1, decimals: 2,
-                   read: { $0.focalDepth }),
-        SliderSpec(key: "focalRange", title: "Focus depth (3D)", min: 0.01, max: 1, decimals: 2,
-                   read: { $0.focalRange }),
 
         SliderSpec(key: "clickRippleSpeed", title: "Ripple speed", min: 0.1, max: 5, decimals: 2,
                    read: { $0.clickRippleSpeed }),
@@ -275,16 +261,10 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
         effectPopup.identifier = .init("effectPopup")
         rotationPopup.identifier = .init("rotationPopup")
 
-        volumetricCheck = NSButton(checkboxWithTitle: "3D (volumetric)",
-                                   target: self, action: #selector(controlChanged(_:)))
-        volumetricCheck.identifier = .init("volumetricCheck")
-        volumetricCheck.frame = NSRect(x: cx, y: y, width: 130, height: 22)
-        content.addSubview(volumetricCheck)
-
         introCheck = NSButton(checkboxWithTitle: "Intro sweep",
                               target: self, action: #selector(controlChanged(_:)))
         introCheck.identifier = .init("introCheck")
-        introCheck.frame = NSRect(x: cx + 130, y: y, width: 100, height: 22)
+        introCheck.frame = NSRect(x: cx, y: y, width: 130, height: 22)
         content.addSubview(introCheck)
         y -= 24
 
@@ -506,23 +486,30 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
         linkFuBlurb.textColor = .tertiaryLabelColor
         content.addSubview(linkFuBlurb)
 
-        // Words and the clock live in their own window: nearly twenty controls
-        // that belong together, and no room left here for them.
-        let textOptions = NSButton(title: "Words & Clock…", target: self,
-                                   action: #selector(showTextOptions(_:)))
-        textOptions.frame = NSRect(x: px + 150, y: y + 24, width: pw - 150, height: 26)
-        textOptions.bezelStyle = .rounded
-        textOptions.identifier = .init("textOptionsButton")
-        textOptions.toolTip = "What the rain says: a clock, and words woven into it"
-        content.addSubview(textOptions)
-
-        let layersButton = NSButton(title: "Faux 3D…", target: self,
-                                    action: #selector(showLayers(_:)))
-        layersButton.frame = NSRect(x: px + 150, y: y - 6, width: pw - 150, height: 26)
-        layersButton.bezelStyle = .rounded
-        layersButton.identifier = .init("layersButton")
-        layersButton.toolTip = "Sheets of rain behind and in front of the main one"
-        content.addSubview(layersButton)
+        // Four windows of their own. Words and the clock used to share one, and
+        // shared their look with it — one typeface and one legibility between
+        // them, which only works while they are doing the same job.
+        func windowButton(_ title: String, _ identifier: String, _ selector: Selector,
+                          _ tip: String, column: CGFloat, row: CGFloat) {
+            let button = NSButton(title: title, target: self, action: selector)
+            let width = (pw - 150) / 2 - 4
+            button.frame = NSRect(x: px + 150 + column * (width + 8),
+                                  y: y + 24 - row * 30, width: width, height: 26)
+            button.bezelStyle = .rounded
+            button.identifier = .init(identifier)
+            button.toolTip = tip
+            content.addSubview(button)
+        }
+        windowButton("Words…", "wordsButton", #selector(showWords(_:)),
+                     "Phrases woven into the rain", column: 0, row: 0)
+        windowButton("Clock…", "clockButton", #selector(showClock(_:)),
+                     "A clock made of rain", column: 1, row: 0)
+        windowButton("3D…", "volumetricButton", #selector(showVolumetric(_:)),
+                     "Volumetric rain, and the depth of field that goes with it",
+                     column: 0, row: 1)
+        windowButton("Faux 3D…", "layersButton", #selector(showLayers(_:)),
+                     "Sheets of rain behind and in front of the main one",
+                     column: 1, row: 1)
 
         y -= 44
 
@@ -607,8 +594,16 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
         LinkFuWindow.show()
     }
 
-    @objc private func showTextOptions(_ sender: Any) {
-        TextOptionsWindow.show()
+    @objc private func showWords(_ sender: Any) {
+        WordsWindow.show()
+    }
+
+    @objc private func showClock(_ sender: Any) {
+        ClockWindow.show()
+    }
+
+    @objc private func showVolumetric(_ sender: Any) {
+        VolumetricWindow.show()
     }
 
     @objc private func showLayers(_ sender: Any) {
@@ -698,7 +693,6 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
         rotationPopup.selectItem(withTitle:
             ConfigureSheet.rotations.contains(rotation) ? rotation : "0")
 
-        volumetricCheck.state = config.volumetric ? .on : .off
         introCheck.state = config.skipIntro ? .off : .on
         blankGlyphCheck.state = config.skipBlankGlyphs ? .on : .off
         clickRippleCheck.state = config.clickRipples ? .on : .off
@@ -811,14 +805,6 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
         } else if sender == rotationPopup {
             let value = rotationPopup.titleOfSelectedItem
             settings.set("glyphRotation", value == "0" ? nil : value)
-        } else if sender == volumetricCheck {
-            settings.set("volumetric", volumetricCheck.state == .on ? "true" : "false")
-            // The faux 3D sheets are the other kind of depth; switching this
-            // on puts them away rather than drawing both.
-            if volumetricCheck.state == .on {
-                settings.set("layers", nil)
-                settings.set("frontLayer", nil)
-            }
         } else if sender == introCheck {
             settings.set("skipIntro", introCheck.state == .on ? "false" : "true")
         } else if sender == blankGlyphCheck {

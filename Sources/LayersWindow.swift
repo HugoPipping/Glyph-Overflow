@@ -24,12 +24,12 @@ final class LayersWindow: NSObject, NSWindowDelegate {
     /// One row of controls, and the setting each writes to.
     private struct Row {
         let key: String
-        let slider: NSSlider
-        let readout: NSTextField
-        let decimals: Int
+        let control: ValueSlider
+        /// What a scale multiple works out to in columns — worth saying, since
+        /// the number itself is a multiple of something set elsewhere.
+        let columnsLabel: NSTextField?
     }
     private var rows: [Row] = []
-    private var sizeReadouts: [String: NSTextField] = [:]
 
     @discardableResult
     static func show() -> LayersWindow {
@@ -111,20 +111,21 @@ final class LayersWindow: NSObject, NSWindowDelegate {
         func slider(_ title: String, key: String, min: Double, max: Double,
                     decimals: Int = 2) {
             label(title)
-            let s = NSSlider(value: min, minValue: min, maxValue: max,
-                             target: self, action: #selector(changed(_:)))
-            s.frame = NSRect(x: controlX, y: y - 2, width: 300, height: 22)
-            s.identifier = .init(key)
-            content.addSubview(s)
+            let control = ValueSlider(key: key, min: min, max: max, decimals: decimals)
+                { [weak self] key, value in self?.sliderChanged(key, value) }
+            control.place(in: content, x: controlX, y: y, width: 300)
 
-            let readout = NSTextField(labelWithString: "")
-            readout.frame = NSRect(x: controlX + 310, y: y - 2, width: 110, height: 20)
-            readout.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
-            readout.textColor = .secondaryLabelColor
-            content.addSubview(readout)
+            var columnsLabel: NSTextField?
+            if key.hasSuffix("Scale") {
+                let label = NSTextField(labelWithString: "")
+                label.frame = NSRect(x: controlX + 310, y: y - 2, width: 110, height: 20)
+                label.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+                label.textColor = .secondaryLabelColor
+                content.addSubview(label)
+                columnsLabel = label
+            }
 
-            rows.append(Row(key: key, slider: s, readout: readout, decimals: decimals))
-            if key.hasSuffix("Scale") { sizeReadouts[key] = readout }
+            rows.append(Row(key: key, control: control, columnsLabel: columnsLabel))
             y -= 28
         }
 
@@ -163,20 +164,16 @@ final class LayersWindow: NSObject, NSWindowDelegate {
 
         for row in rows {
             let value = LayersWindow.value(of: row.key, in: config)
-            row.slider.doubleValue = value
-            if row.key.hasSuffix("Scale") {
-                let columns = Int((Double(config.numColumns) * value).rounded())
-                row.readout.stringValue = String(format: "×%.2f — %d columns", value, columns)
-            } else {
-                row.readout.stringValue = String(format: "×%.\(row.decimals)f", value)
-            }
+            row.control.value = value
+            let columns = Int((Double(config.numColumns) * value).rounded())
+            row.columnsLabel?.stringValue = String(format: "%d columns", columns)
             // A sheet nobody has switched on should not look adjustable.
             let enabled: Bool
             if row.key.hasPrefix("layer1") { enabled = config.layers >= 1 }
             else if row.key.hasPrefix("layer2") { enabled = config.layers >= 2 }
             else { enabled = config.frontLayer }
-            row.slider.isEnabled = enabled
-            row.readout.textColor = enabled ? .secondaryLabelColor : .tertiaryLabelColor
+            row.control.isEnabled = enabled
+            row.columnsLabel?.textColor = enabled ? .secondaryLabelColor : .tertiaryLabelColor
         }
 
         warningLabel.stringValue = config.hasExtraLayers && settings.value("volumetric") != nil
@@ -213,6 +210,13 @@ final class LayersWindow: NSObject, NSWindowDelegate {
 
     // MARK: - Actions
 
+    private func sliderChanged(_ key: String, _ value: Double) {
+        settings.set(key, String(format: "%.2f", value))
+        // Two kinds of depth at once is neither.
+        reload()
+        NotificationCenter.default.post(name: Settings.didChange, object: nil)
+    }
+
     @objc private func changed(_ sender: NSControl) {
         if sender === countPopup {
             let count = countPopup.indexOfSelectedItem
@@ -225,7 +229,7 @@ final class LayersWindow: NSObject, NSWindowDelegate {
             if frontCheck.state == .on { settings.set("volumetric", nil) }
         } else if let key = sender.identifier?.rawValue,
                   let row = rows.first(where: { $0.key == key }) {
-            settings.set(key, String(format: "%.2f", row.slider.doubleValue))
+            settings.set(key, String(format: "%.2f", row.control.value))
         }
         reload()
     }

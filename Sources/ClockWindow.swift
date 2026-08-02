@@ -1,0 +1,231 @@
+import AppKit
+
+/// The clock, in a window of its own.
+///
+/// Split from the phrases rather than sharing one window with them. The two
+/// were sharing their look as well as their window — one typeface, one
+/// legibility, one colour between them — and that only works while they are
+/// doing the same job. They usually are not: a clock drawn large as a shape
+/// wants to be legible in a way that would make written phrases shout.
+final class ClockWindow: NSObject, NSWindowDelegate {
+
+    let window: NSWindow
+    private static var current: ClockWindow?
+    private let settings = Settings.shared
+
+    private var form: FormLayout!
+    private var showCheck: NSButton!
+    private var stylePopup: NSPopUpButton!
+    private var check24: NSButton!
+    private var secondsCheck: NSButton!
+    private var dateCheck: NSButton!
+    private var positionPopup: NSPopUpButton!
+    private var sizeSlider: ValueSlider!
+    private var everyField: NSTextField!
+    private var holdField: NSTextField!
+
+    private var legibilitySlider: ValueSlider!
+    private var fadeSlider: ValueSlider!
+    private var fontPopup: NSPopUpButton!
+    private var boldCheck: NSButton!
+    private var colorPopup: NSPopUpButton!
+    private var warningLabel: NSTextField!
+
+    static let defaultFontItem = "(default — \(MatrixConfig.defaultTextFont))"
+    static let styles = ["shape", "letters"]
+    static let positions = ["centre", "top", "bottom", "random"]
+    static let colours = ["palette", "cursor"]
+
+    /// Below this many columns there are not enough cells to make a letter out
+    /// of, and shape style turns to mush. Measured by eye, then checked in the
+    /// render tests.
+    static let columnsNeededForShape = 40
+
+    @discardableResult
+    static func show() -> ClockWindow {
+        if let existing = current {
+            existing.reload()
+            existing.window.makeKeyAndOrderFront(nil)
+            return existing
+        }
+        let options = ClockWindow()
+        current = options
+        options.window.makeKeyAndOrderFront(nil)
+        return options
+    }
+
+    override init() {
+        window = EditableSheetWindow(
+            // Tall enough for every row with room to spare underneath — the
+            // panel test measures that, because the first version of the window
+            // this was split from ran forty points off the bottom edge.
+            contentRect: NSRect(x: 0, y: 0, width: 560, height: 560),
+            styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        window.title = "Clock"
+        super.init()
+        window.delegate = self
+        build()
+        reload()
+        window.center()
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        if ClockWindow.current === self { ClockWindow.current = nil }
+    }
+
+    private func build() {
+        form = FormLayout(width: 560, height: 560, target: self,
+                          action: #selector(changed(_:))) { [weak self] key, value in
+            self?.sliderChanged(key, value)
+        }
+        window.contentView = form.content
+
+        form.heading("A clock made of rain")
+        showCheck = form.check("Show the time", "clockCheck")
+        stylePopup = form.popup("Style", ClockWindow.styles, "clockStylePopup")
+        stylePopup.toolTip = "shape draws the time large, picked out of the rain. "
+            + "letters writes it at the rain's own scale, one character per cell."
+
+        check24 = form.check("24-hour", "clock24Check", width: 100, sameRow: true)
+        secondsCheck = form.check("Seconds", "clockSecondsCheck", width: 100,
+                                  sameRow: true, offset: 105)
+        dateCheck = form.check("Date", "clockDateCheck", width: 100, offset: 210)
+
+        positionPopup = form.popup("Position", ClockWindow.positions, "clockPositionPopup")
+        sizeSlider = form.slider("Size", "clockSize", min: 0.05, max: 0.8)
+        everyField = form.numberField("Show every (s)", "clockEveryField")
+        everyField.toolTip = "0 keeps the clock on screen, which is usually what a "
+            + "clock is for."
+        holdField = form.numberField("Stay for (s)", "clockHoldField")
+
+        form.gap()
+        form.heading("How it looks")
+        form.note("The clock keeps its own typeface, legibility and colour, "
+                  + "separate from the phrases'.")
+
+        legibilitySlider = form.slider("Legibility", "clockLegibility", min: 0, max: 1)
+        legibilitySlider.toolTip = "At the left, the clock only shows where rain happens "
+            + "to be falling through it. At the right it is lit whether or not anything "
+            + "is there."
+        fadeSlider = form.slider("Fade (s)", "clockFade", min: 0.05, max: 8)
+        fadeSlider.toolTip = "Shape style only. In letters style the clock fades over the "
+            + "rain's own trail, which has no setting."
+        fontPopup = form.popup("Typeface",
+                               [ClockWindow.defaultFontItem] + FontOutlines.installedFamilies(),
+                               "clockFontPopup")
+        boldCheck = form.check("Bold", "clockBoldCheck")
+        boldCheck.toolTip = "Uses the family's own bold face. A family without one is left "
+            + "as it is."
+        colorPopup = form.popup("Colour", ClockWindow.colours, "clockColorPopup")
+        colorPopup.toolTip = "palette takes the rain's own colours; cursor uses the cursor "
+            + "colour, usually white, which makes the clock stand out."
+
+        warningLabel = NSTextField(labelWithString: "")
+        warningLabel.font = .systemFont(ofSize: 11)
+        warningLabel.textColor = NSColor.systemOrange
+        warningLabel.frame = NSRect(x: form.labelX, y: 20, width: 520, height: 32)
+        warningLabel.maximumNumberOfLines = 2
+        form.content.addSubview(warningLabel)
+    }
+
+    func reload() {
+        let config = settings.effectiveConfig
+        showCheck.state = config.clock ? .on : .off
+        stylePopup.selectItem(withTitle:
+            ClockWindow.styles.contains(config.clockStyle) ? config.clockStyle : "shape")
+        check24.state = config.clock24 ? .on : .off
+        secondsCheck.state = config.clockSeconds ? .on : .off
+        dateCheck.state = config.clockDate ? .on : .off
+        positionPopup.selectItem(withTitle:
+            ClockWindow.positions.contains(config.clockPosition)
+                ? config.clockPosition : "centre")
+        sizeSlider.value = config.clockSize
+        everyField.stringValue = ClockWindow.format(config.clockEvery)
+        holdField.stringValue = ClockWindow.format(config.clockHold)
+
+        legibilitySlider.value = config.clockLegibility
+        fadeSlider.value = config.clockFade
+        fontPopup.selectItem(withTitle: config.clockFont.isEmpty
+                             ? ClockWindow.defaultFontItem : config.clockFont)
+        if fontPopup.indexOfSelectedItem < 0 { fontPopup.selectItem(at: 0) }
+        boldCheck.state = config.clockBold ? .on : .off
+        colorPopup.selectItem(withTitle:
+            ClockWindow.colours.contains(config.clockColorSource)
+                ? config.clockColorSource : "palette")
+
+        // Shape style needs the grid to be fine enough to make a letter out of,
+        // and there is nothing about the control itself that says so.
+        sizeSlider.isEnabled = config.clock && config.clockStyle == "shape"
+        // The fade is only a setting in shape style: glyph-space text takes the
+        // rain's own trail.
+        fadeSlider.isEnabled = config.clock && config.clockStyle == "shape"
+        for control in [stylePopup, positionPopup, fontPopup, colorPopup] as [NSControl] {
+            control.isEnabled = config.clock
+        }
+        for control in [check24, secondsCheck, dateCheck, boldCheck] as [NSControl] {
+            control.isEnabled = config.clock
+        }
+        legibilitySlider.isEnabled = config.clock
+
+        if config.clock, config.clockStyle == "shape",
+           config.numColumns < ClockWindow.columnsNeededForShape {
+            warningLabel.stringValue = "Only \(config.numColumns) columns: shape style needs "
+                + "about \(ClockWindow.columnsNeededForShape) to make a readable letter. "
+                + "Raise Columns in the settings panel, or use letters style."
+        } else {
+            warningLabel.stringValue = ""
+        }
+    }
+
+    static func format(_ value: Double) -> String {
+        value == value.rounded() ? String(Int(value)) : String(format: "%.1f", value)
+    }
+
+    private func sliderChanged(_ key: String, _ value: Double) {
+        settings.set(key, String(format: "%.2f", value))
+        reload()
+    }
+
+    @objc private func changed(_ sender: NSControl) {
+        switch sender {
+        case showCheck:
+            settings.set("clock", showCheck.state == .on ? "true" : nil)
+        case stylePopup:
+            settings.set("clockStyle", pick(stylePopup, default: "shape"))
+        case check24:
+            settings.set("clock24", check24.state == .on ? nil : "false")
+        case secondsCheck:
+            settings.set("clockSeconds", secondsCheck.state == .on ? "true" : nil)
+        case dateCheck:
+            settings.set("clockDate", dateCheck.state == .on ? "true" : nil)
+        case positionPopup:
+            settings.set("clockPosition", pick(positionPopup, default: "centre"))
+        case everyField:
+            settings.set("clockEvery", number(everyField, default: 0))
+        case holdField:
+            settings.set("clockHold", number(holdField, default: 10))
+        case fontPopup:
+            let title = fontPopup.titleOfSelectedItem ?? ""
+            settings.set("clockFont", fontPopup.indexOfSelectedItem == 0 ? nil : title)
+        case boldCheck:
+            settings.set("clockBold", boldCheck.state == .on ? "true" : nil)
+        case colorPopup:
+            settings.set("clockColor", pick(colorPopup, default: "palette"))
+        default:
+            break
+        }
+        reload()
+    }
+
+    private func pick(_ popup: NSPopUpButton, default fallback: String) -> String? {
+        let title = popup.titleOfSelectedItem ?? fallback
+        return title == fallback ? nil : title
+    }
+
+    /// Blank or unreadable means "back to the default", which is friendlier
+    /// than refusing to accept what was typed.
+    private func number(_ field: NSTextField, default fallback: Double) -> String? {
+        guard let parsed = ConfigParams.jsParseFloat(field.stringValue) else { return nil }
+        return parsed == fallback ? nil : ClockWindow.format(parsed)
+    }
+}

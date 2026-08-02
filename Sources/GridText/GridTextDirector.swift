@@ -167,11 +167,20 @@ final class GridTextDirector {
     /// the bottom quarter of the grid exists but is below the bottom edge.
     /// Text has to be placed inside that band or it is written where nobody
     /// can see it — a vertical phrase would simply run off the bottom.
+    /// The clock and the phrases have their own atlases when their typefaces
+    /// differ, so each brings its own character-to-cell map. One map is passed
+    /// when they share a face, which is the usual case.
     func grid(columns: Int, rows: Int, visibleRows: Int? = nil, time: Double,
               screenAspect: Float,
+              indexOfClockCharacter: ((Character) -> Int?)? = nil,
               indexOfCharacter: (Character) -> Int?) -> GridText.Grid {
 
         var grid = GridText.Grid(columns: columns, rows: rows)
+        // Written out rather than `?? indexOfCharacter`: the fallback would
+        // have to escape a non-escaping parameter to be stored in an optional.
+        func clockIndex(_ character: Character) -> Int? {
+            indexOfClockCharacter.map { $0(character) } ?? indexOfCharacter(character)
+        }
         // The grid is as tall as it is; only placement is confined.
         let onScreen = min(rows, max(1, visibleRows ?? rows))
         // Shape style is sized as a fraction of the *grid*, so a shape asked to
@@ -183,23 +192,31 @@ final class GridTextDirector {
         if config.clock {
             let fade = clockFade(at: time)
             if fade > 0 {
+                // Drawn on its own and then stamped, so every cell the clock
+                // claims is marked as the clock's before the phrases arrive.
+                var clock = GridText.Grid(columns: columns, rows: rows)
                 let placement = placementForClock(columns: columns, rows: onScreen,
                                                   heightScale: heightScale, time: time)
                 if config.clockStyle == "letters" {
                     var row = placement.centreRow
                     for line in clockLines() {
-                        GridText.letters(line.text, in: &grid,
+                        GridText.letters(line.text, in: &clock,
                                          placement: .init(centreColumn: placement.centreColumn,
                                                           centreRow: row),
                                          vertical: false, fade: fade,
-                                         indexOfCharacter: indexOfCharacter)
+                                         indexOfCharacter: clockIndex)
                         row += 2
                     }
                 } else {
-                    GridText.shape(lines: clockLines(), in: &grid, fontNamed: config.resolvedTextFont,
+                    GridText.shape(lines: clockLines(), in: &clock,
+                                   fontNamed: config.resolvedClockFont,
                                    heightFraction: config.clockSize, placement: placement,
                                    screenAspect: screenAspect, fade: fade)
                 }
+                for index in clock.cells.indices where clock.cells[index].emphasis > 0 {
+                    clock.cells[index].fromClock = true
+                }
+                grid.merge(clock)
             }
         }
 
@@ -222,7 +239,7 @@ final class GridTextDirector {
                                  indexOfCharacter: indexOfCharacter)
             } else {
                 let fade = fadeCurve(age: time - phrase.dueAt, hold: config.wordHold,
-                                     fade: fadeSeconds(style: config.wordStyle))
+                                     fade: fadeSeconds(style: config.wordStyle, shapeFade: config.wordFade))
                 guard fade > 0 else { continue }
                 draw(phrase.text, style: config.wordStyle, size: config.wordSize,
                      placement: phrase.placement, vertical: phrase.vertical,
@@ -261,7 +278,7 @@ final class GridTextDirector {
                 parts.append("w:\(phrase.text):\(phrase.dueAt):\(reached):\(lit):\(rotted)")
             } else {
                 let fade = (fadeCurve(age: time - phrase.dueAt, hold: config.wordHold,
-                                      fade: fadeSeconds(style: config.wordStyle)) * 32).rounded()
+                                      fade: fadeSeconds(style: config.wordStyle, shapeFade: config.wordFade)) * 32).rounded()
                 if fade > 0 { parts.append("w:\(phrase.text):\(phrase.dueAt):\(fade)") }
             }
         }
@@ -278,20 +295,29 @@ final class GridTextDirector {
         return parts.joined(separator: "|")
     }
 
-    /// Every character anything might need to draw, so the message atlas can
-    /// be built once with all of them in it.
-    func requiredCharacters() -> String {
-        var characters = ""
-        if config.clock {
-            // Every digit, not just the ones the clock happens to show now.
-            characters += "0123456789:APM "
-            if config.clockDate {
-                characters += "MonTueWedThuFriSatSunJanFebMarAprMayJunJulAugSepOctNovDec"
-                characters += "0123456789 "
-            }
+    /// Every character the clock might need to draw.
+    ///
+    /// Separate from the phrases' because the two can be set in different
+    /// typefaces, and a face gets an atlas of its own.
+    func clockCharacters() -> String {
+        guard config.clock else { return "" }
+        // Every digit, not just the ones the clock happens to show now.
+        var characters = "0123456789:APM "
+        if config.clockDate {
+            characters += "MonTueWedThuFriSatSunJanFebMarAprMayJunJulAugSepOctNovDec"
+            characters += "0123456789 "
         }
-        characters += phrases.joined()
         return characters
+    }
+
+    /// Every character the phrases might need to draw.
+    func wordCharacters() -> String {
+        phrases.joined()
+    }
+
+    /// Both together, for when one atlas serves them.
+    func requiredCharacters() -> String {
+        clockCharacters() + wordCharacters()
     }
 
     // MARK: - Watching the rain's own cursors
@@ -596,8 +622,8 @@ final class GridTextDirector {
     /// lives and dies at the rain's own rate; anything else reads as something
     /// laid over the top. Shape style is not written by the rain and keeps its
     /// slider.
-    private func fadeSeconds(style: String) -> Double {
-        style == "letters" ? config.rainTrailSeconds : max(0.01, config.textFade)
+    private func fadeSeconds(style: String, shapeFade: Double) -> Double {
+        style == "letters" ? config.rainTrailSeconds : max(0.01, shapeFade)
     }
 
     // MARK: - Scheduling
@@ -620,7 +646,7 @@ final class GridTextDirector {
         let cycle = max(1, config.clockEvery)
         let phase = time.truncatingRemainder(dividingBy: cycle)
         return fadeCurve(age: phase, hold: config.clockHold,
-                         fade: fadeSeconds(style: config.clockStyle))
+                         fade: fadeSeconds(style: config.clockStyle, shapeFade: config.clockFade))
     }
 
     private func placementForClock(columns: Int, rows: Int, heightScale: Double,
@@ -665,7 +691,7 @@ final class GridTextDirector {
         // would give different answers. If the schedule has fallen a long way
         // behind — nothing asked for a while — start from now rather than
         // playing catch-up through a phrase that is already over.
-        let stale = config.wordHold + fadeSeconds(style: config.wordStyle) * 2
+        let stale = config.wordHold + fadeSeconds(style: config.wordStyle, shapeFade: config.wordFade) * 2
         let due = (time - nextDueAt) < stale ? nextDueAt : time
         start(nextText(from: words), columns: columns, rows: rows,
               heightScale: heightScale, due: due)
@@ -675,7 +701,7 @@ final class GridTextDirector {
     private func hasLeft(_ phrase: ActivePhrase, time: Double) -> Bool {
         guard isRainWritten else {
             return time >= phrase.dueAt + config.wordHold
-                + fadeSeconds(style: config.wordStyle) * 2
+                + fadeSeconds(style: config.wordStyle, shapeFade: config.wordFade) * 2
         }
         guard phrase.finishedAt != nil else { return false }
         if rainWritten(view(of: phrase), time: time).fades.allSatisfy({ $0 <= 0 }) { return true }
@@ -731,7 +757,7 @@ final class GridTextDirector {
             // Nothing is waiting for the rain, so the display timer starts with
             // the fade-in, exactly as it did before any of this existed.
             phrase.anchoredAt = due
-            startDisplayTimer(&phrase, at: due + fadeSeconds(style: config.wordStyle))
+            startDisplayTimer(&phrase, at: due + fadeSeconds(style: config.wordStyle, shapeFade: config.wordFade))
         }
         active.append(phrase)
     }
@@ -797,7 +823,7 @@ final class GridTextDirector {
             GridText.letters(text, in: &grid, placement: placement, vertical: vertical,
                              fade: fade, indexOfCharacter: indexOfCharacter)
         } else {
-            GridText.shape(text, in: &grid, fontNamed: config.resolvedTextFont,
+            GridText.shape(text, in: &grid, fontNamed: config.resolvedWordFont,
                            heightFraction: size, placement: placement,
                            screenAspect: screenAspect, fade: fade)
         }

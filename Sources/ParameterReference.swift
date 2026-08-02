@@ -312,27 +312,75 @@ enum ParameterReference {
                       + "when the last character lands, since it can take a long while to "
                       + "fill in and should not spend its stay half-written."),
 
-            Entry(name: "textLegibility",
-                  summary: "How hard the text insists on being read. At 0 it only shows "
+            Entry(name: "clockLegibility",
+                  summary: "How hard the clock insists on being read. At 0 it only shows "
                          + "where rain happens to be falling through it — the hidden "
                          + "message look. At 1 it is lit whether or not any rain is there.",
                   values: "0 to 1", defaultValue: "0.5"),
-            Entry(name: "textFade", summary: "Seconds of fade at each end of an appearance.",
-                  values: "0.05 to 10", defaultValue: "0.8"),
-            Entry(name: "textFont",
-                  summary: "Typeface for the text. Empty uses the default, which is a "
+            Entry(name: "clockFade",
+                  summary: "Seconds of fade at each end of an appearance. Shape style "
+                         + "only.",
+                  values: "0.05 to 10", defaultValue: "0.8",
+                  note: "In letters style there is nothing to set: the clock fades over "
+                      + "the rain's own trail, the time a cell takes to go dark once a "
+                      + "drop has passed it."),
+            Entry(name: "clockFont",
+                  summary: "Typeface for the clock. Empty uses the default, which is a "
                          + "moderate sans — the whole alphabet shares one baseline and "
                          + "one scale, so extremes of height or weight cost legibility.",
                   values: "any installed family",
                   defaultValue: MatrixConfig.defaultTextFont),
-            Entry(name: "textBold",
-                  summary: "Draws the text in the family's own bold face. A family "
+            Entry(name: "clockBold",
+                  summary: "Draws the clock in the family's own bold face. A family "
                          + "without one is left as it is. Very heavy faces can close up "
                          + "the holes in a, e and g at the atlas's cell size.",
                   values: "true · false", defaultValue: "false"),
-            Entry(name: "textColor",
+            Entry(name: "clockColor",
                   summary: "palette takes the rain's own colours; cursor uses the cursor "
-                         + "colour, usually white, which makes the text stand out.",
+                         + "colour, usually white, which makes the clock stand out.",
+                  values: "palette · cursor", defaultValue: "palette"),
+
+            Entry(name: "wordLegibility",
+                  summary: "The same, for phrases. Kept apart from the clock's because "
+                         + "the two are usually doing different jobs at once — a clock "
+                         + "drawn large as a shape while phrases are written at the "
+                         + "rain's own scale — and one setting cannot suit both.",
+                  values: "0 to 1", defaultValue: "0.5"),
+            Entry(name: "wordFade",
+                  summary: "Seconds of fade at each end of an appearance. Shape style "
+                         + "only.",
+                  values: "0.05 to 10", defaultValue: "0.8",
+                  note: "In letters style there is nothing to set: a phrase lights the "
+                      + "instant the drop leaves the cell and fades over the rain's own "
+                      + "trail."),
+            Entry(name: "wordFont",
+                  summary: "Typeface for phrases. When this differs from clockFont each "
+                         + "gets an atlas of its own; when they match, one is built and "
+                         + "shared.",
+                  values: "any installed family",
+                  defaultValue: MatrixConfig.defaultTextFont),
+            Entry(name: "wordBold",
+                  summary: "Draws phrases in the family's own bold face.",
+                  values: "true · false", defaultValue: "false"),
+            Entry(name: "wordColor",
+                  summary: "palette takes the rain's own colours; cursor uses the cursor "
+                         + "colour, usually white.",
+                  values: "palette · cursor", defaultValue: "palette"),
+
+            Entry(name: "textLegibility",
+                  summary: "Sets clockLegibility and wordLegibility together. From when "
+                         + "the clock and the phrases shared one look; kept so that links "
+                         + "written before the split still do what they said.",
+                  values: "0 to 1", defaultValue: "0.5"),
+            Entry(name: "textFade", summary: "Sets clockFade and wordFade together.",
+                  values: "0.05 to 10", defaultValue: "0.8"),
+            Entry(name: "textFont", summary: "Sets clockFont and wordFont together.",
+                  values: "any installed family",
+                  defaultValue: MatrixConfig.defaultTextFont),
+            Entry(name: "textBold", summary: "Sets clockBold and wordBold together.",
+                  values: "true · false", defaultValue: "false"),
+            Entry(name: "textColor",
+                  summary: "Sets clockColor and wordColor together.",
                   values: "palette · cursor", defaultValue: "palette"),
         ]),
 

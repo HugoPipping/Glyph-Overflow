@@ -1,0 +1,188 @@
+import AppKit
+
+/// A slider with its value in a box beside it, which can also be typed into.
+///
+/// The box is editable rather than a read-out, and deliberately accepts values
+/// outside the slider's range: the slider is a convenience for finding a value
+/// by feel, not a statement about what is allowed. Type 40 into a control that
+/// only slides to 8 and the 40 is kept — the knob simply pins itself.
+///
+/// The two halves are one control as far as the rest of the panel is concerned:
+/// whichever the user touches, `onChange` gets the same number and the other
+/// half catches up.
+final class ValueSlider: NSObject {
+
+    let slider: NSSlider
+    let field: NSTextField
+    let key: String
+    let decimals: Int
+    private let onChange: (String, Double) -> Void
+
+    init(key: String, min: Double, max: Double, decimals: Int = 2,
+         onChange: @escaping (String, Double) -> Void) {
+        self.key = key
+        self.decimals = decimals
+        self.onChange = onChange
+        slider = NSSlider(value: min, minValue: min, maxValue: max,
+                          target: nil, action: nil)
+        slider.identifier = .init(key)
+        field = NSTextField(string: "")
+        field.identifier = .init("value-\(key)")
+        field.alignment = .right
+        field.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+        field.isEditable = true
+        field.isBordered = true
+        field.bezelStyle = .roundedBezel
+        field.toolTip = "Type an exact value. Values outside the slider's range are allowed."
+        super.init()
+        slider.target = self
+        slider.action = #selector(slid(_:))
+        field.target = self
+        field.action = #selector(typed(_:))
+    }
+
+    /// Places both halves on one row and returns the height used.
+    @discardableResult
+    func place(in view: NSView, x: CGFloat, y: CGFloat, width: CGFloat) -> CGFloat {
+        slider.frame = NSRect(x: x, y: y - 2, width: width - 78, height: 22)
+        field.frame = NSRect(x: x + width - 68, y: y - 3, width: 62, height: 22)
+        view.addSubview(slider)
+        view.addSubview(field)
+        return 30
+    }
+
+    var value: Double {
+        get { slider.doubleValue }
+        set {
+            slider.doubleValue = newValue
+            field.stringValue = ValueSlider.format(newValue, decimals: decimals)
+        }
+    }
+
+    var isEnabled: Bool {
+        get { slider.isEnabled }
+        set { slider.isEnabled = newValue; field.isEnabled = newValue }
+    }
+
+    var toolTip: String? {
+        get { slider.toolTip }
+        set { slider.toolTip = newValue }
+    }
+
+    @objc private func slid(_ sender: NSSlider) {
+        field.stringValue = ValueSlider.format(sender.doubleValue, decimals: decimals)
+        onChange(key, sender.doubleValue)
+    }
+
+    @objc private func typed(_ sender: NSTextField) {
+        guard let asked = ConfigParams.jsParseFloat(sender.stringValue) else {
+            // Unparseable: put the current value back rather than storing junk.
+            sender.stringValue = ValueSlider.format(slider.doubleValue, decimals: decimals)
+            return
+        }
+        slider.doubleValue = asked            // NSSlider pins to its own range
+        sender.stringValue = ValueSlider.format(asked, decimals: decimals)
+        onChange(key, asked)
+    }
+
+    static func format(_ value: Double, decimals: Int) -> String {
+        decimals <= 0 ? String(Int(value.rounded()))
+                      : String(format: "%.\(decimals)f", value)
+    }
+}
+
+/// Lays a settings window out top to bottom.
+///
+/// Every one of these windows is the same shape — a right-aligned label, a
+/// control, one row after another — so the arithmetic lives here rather than
+/// four times over. It keeps a cursor and moves it down; nothing else.
+final class FormLayout {
+
+    let content: NSView
+    private(set) var y: CGFloat
+    private let target: AnyObject
+    private let action: Selector
+    private let onSlider: (String, Double) -> Void
+
+    let labelX: CGFloat = 20
+    let labelWidth: CGFloat = 150
+    let controlX: CGFloat = 180
+    let controlWidth: CGFloat = 340
+
+    init(width: CGFloat, height: CGFloat, target: AnyObject, action: Selector,
+         onSlider: @escaping (String, Double) -> Void) {
+        content = NSView(frame: NSRect(x: 0, y: 0, width: width, height: height))
+        y = height - 40
+        self.target = target
+        self.action = action
+        self.onSlider = onSlider
+    }
+
+    func heading(_ text: String) {
+        let label = NSTextField(labelWithString: text)
+        label.font = .boldSystemFont(ofSize: 13)
+        label.frame = NSRect(x: labelX, y: y, width: 400, height: 20)
+        content.addSubview(label)
+        y -= 28
+    }
+
+    func note(_ text: String) {
+        let label = NSTextField(labelWithString: text)
+        label.font = .systemFont(ofSize: 10)
+        label.textColor = .tertiaryLabelColor
+        label.frame = NSRect(x: labelX, y: y, width: 500, height: 14)
+        content.addSubview(label)
+        y -= 20
+    }
+
+    func label(_ text: String) {
+        let field = NSTextField(labelWithString: text)
+        field.alignment = .right
+        field.frame = NSRect(x: labelX, y: y, width: labelWidth, height: 20)
+        content.addSubview(field)
+    }
+
+    func gap(_ amount: CGFloat = 8) { y -= amount }
+
+    func popup(_ title: String, _ items: [String], _ identifier: String) -> NSPopUpButton {
+        label(title)
+        let p = NSPopUpButton(frame: NSRect(x: controlX, y: y - 3, width: 180, height: 26))
+        p.addItems(withTitles: items)
+        p.target = target
+        p.action = action
+        p.identifier = .init(identifier)
+        content.addSubview(p)
+        y -= 32
+        return p
+    }
+
+    func check(_ title: String, _ identifier: String, width: CGFloat = 180,
+               sameRow: Bool = false, offset: CGFloat = 0) -> NSButton {
+        let button = NSButton(checkboxWithTitle: title, target: target, action: action)
+        button.identifier = .init(identifier)
+        button.frame = NSRect(x: controlX + offset, y: y, width: width, height: 22)
+        content.addSubview(button)
+        if !sameRow { y -= 26 }
+        return button
+    }
+
+    func slider(_ title: String, _ key: String,
+                min: Double, max: Double, decimals: Int = 2) -> ValueSlider {
+        label(title)
+        let s = ValueSlider(key: key, min: min, max: max, decimals: decimals,
+                            onChange: onSlider)
+        y -= s.place(in: content, x: controlX, y: y, width: controlWidth)
+        return s
+    }
+
+    func numberField(_ title: String, _ identifier: String) -> NSTextField {
+        label(title)
+        let field = NSTextField(frame: NSRect(x: controlX, y: y - 3, width: 80, height: 24))
+        field.identifier = .init(identifier)
+        field.target = target
+        field.action = action
+        content.addSubview(field)
+        y -= 30
+        return field
+    }
+}

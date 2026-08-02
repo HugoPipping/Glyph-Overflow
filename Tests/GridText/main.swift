@@ -325,7 +325,7 @@ var fading = MatrixConfig()
 fading.clock = true
 fading.clockEvery = 20
 fading.clockHold = 5
-fading.textFade = 1
+fading.clockFade = 1
 let fadingDirector = GridTextDirector(config: fading, now: { moment(12, 0) })
 let atStart = lit(fadingDirector.grid(columns: 60, rows: 60, time: 0.5, screenAspect: 1.6,
                                       indexOfCharacter: index), threshold: 0.9)
@@ -359,7 +359,6 @@ cursorConfig.wordPlacement = "centre"
 // still reading the first one.
 cursorConfig.wordEvery = 600
 cursorConfig.wordHold = 4
-cursorConfig.textFade = 0.5
 
 let gridSize = 40
 let cursorDirector = GridTextDirector(config: cursorConfig, now: { moment(12, 0) })
@@ -645,7 +644,6 @@ rowConfig.wordExit = "fade"
 // A trail of one second, so a character part-way through its fade can be
 // caught between the one already gone and the one not yet corrupted.
 rowConfig.fallSpeed = 1.0
-rowConfig.textFade = 0.5
 
 let rowDirector = GridTextDirector(config: rowConfig, now: { moment(12, 0) })
 func rowGrid(_ time: Double) -> GridText.Grid {
@@ -752,7 +750,6 @@ pumpConfig.wordEvery = 3
 pumpConfig.wordHold = 2
 pumpConfig.wordCorrupt = 1
 pumpConfig.fallSpeed = 2.0
-pumpConfig.textFade = 0.5
 let pumpDirector = GridTextDirector(config: pumpConfig, now: { moment(12, 0) })
 var lastSignature = ""
 var appearances = 0

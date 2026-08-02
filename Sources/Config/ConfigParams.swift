@@ -217,13 +217,45 @@ enum ConfigParams {
         t["wordEvery"] = number("wordEvery", lo: 0, hi: 3600) { c, v in c.wordEvery = v }
         t["wordHold"] = number("wordHold", lo: 0.5, hi: 3600) { c, v in c.wordHold = v }
 
-        t["textLegibility"] = number("textLegibility", lo: 0, hi: 1) { c, v in
-            c.textLegibility = v
+        t["clockLegibility"] = number("clockLegibility", lo: 0, hi: 1) { c, v in
+            c.clockLegibility = v
         }
-        t["textFade"] = number("textFade", lo: 0.05, hi: 10) { c, v in c.textFade = v }
-        t["textFont"] = text("textFont") { c, v in c.textFont = v }
-        t["textBold"] = flag("textBold") { c, v in c.textBold = v }
-        t["textColor"] = text("textColorSource") { c, v in c.textColorSource = v }
+        t["clockFade"] = number("clockFade", lo: 0.05, hi: 10) { c, v in c.clockFade = v }
+        t["clockFont"] = text("clockFont") { c, v in c.clockFont = v }
+        t["clockBold"] = flag("clockBold") { c, v in c.clockBold = v }
+        t["clockColor"] = text("clockColorSource") { c, v in c.clockColorSource = v }
+
+        t["wordLegibility"] = number("wordLegibility", lo: 0, hi: 1) { c, v in
+            c.wordLegibility = v
+        }
+        t["wordFade"] = number("wordFade", lo: 0.05, hi: 10) { c, v in c.wordFade = v }
+        t["wordFont"] = text("wordFont") { c, v in c.wordFont = v }
+        t["wordBold"] = flag("wordBold") { c, v in c.wordBold = v }
+        t["wordColor"] = text("wordColorSource") { c, v in c.wordColorSource = v }
+
+        // The five names from when words and the clock shared one look. Kept
+        // so that links written before the split still work, and they set both
+        // sides — which is what they meant when there was only one.
+        t["textLegibility"] = number("textLegibility", lo: 0, hi: 1) { c, v in
+            c.clockLegibility = v
+            c.wordLegibility = v
+        }
+        t["textFade"] = number("textFade", lo: 0.05, hi: 10) { c, v in
+            c.clockFade = v
+            c.wordFade = v
+        }
+        t["textFont"] = text("textFont") { c, v in
+            c.clockFont = v
+            c.wordFont = v
+        }
+        t["textBold"] = flag("textBold") { c, v in
+            c.clockBold = v
+            c.wordBold = v
+        }
+        t["textColor"] = text("textColorSource") { c, v in
+            c.clockColorSource = v
+            c.wordColorSource = v
+        }
 
         // Glyphs from an installed font. Not in the original.
         t["fontFamily"] = text("customFontName") { c, v in c.customFontName = v }
@@ -307,6 +339,8 @@ enum ConfigParams {
         "words", "showWords", "wordStyle", "wordSize", "wordPlacement",
         "wordOrientation", "wordOrder", "wordReveal", "wordExit", "wordCorrupt",
         "wordEvery", "wordHold",
+        "clockLegibility", "clockFade", "clockFont", "clockBold", "clockColor",
+        "wordLegibility", "wordFade", "wordFont", "wordBold", "wordColor",
         "textLegibility", "textFade", "textFont", "textBold", "textColor",
         "layers", "frontLayer",
         "layer1Scale", "layer1Brightness", "layer1FallSpeed", "layer1Drops",

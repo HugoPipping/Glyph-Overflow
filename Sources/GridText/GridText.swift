@@ -34,6 +34,10 @@ enum GridText {
         /// The leading edge of a word being written or erased. Drawn in the
         /// cursor's colour, whatever the text is otherwise set to.
         var isCursor = false
+        /// Which of the two put this cell here. The clock and the phrases have
+        /// their own typeface, legibility and colour, so every cell has to say
+        /// which set of those it belongs to — one grid, two looks.
+        var fromClock = false
 
         /// A cell inside a word but showing no character — the spaces between
         /// its words. Held blank rather than left to the rain, so a phrase

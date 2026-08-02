@@ -277,32 +277,50 @@ struct MatrixConfig {
     /// column and the line can take a while to fill in.
     var wordHold: Double = 5
 
-    /// How hard the text insists on being read: at 0 it only shows where rain
+    // MARK: How each of the two looks
+    //
+    // Words and the clock keep their own copy of all of this rather than
+    // sharing one. They are usually doing different jobs at the same time — a
+    // clock drawn large as a shape while phrases are written at the rain's own
+    // scale — and a setting that suits one then cannot suit the other. The
+    // older shared names (`textLegibility` and the rest) are still accepted as
+    // parameters and set both, so existing links keep working.
+
+    /// How hard the clock insists on being read: at 0 it only shows where rain
     /// happens to be falling, at 1 it is lit whether or not anything is there.
-    var textLegibility: Double = 0.5
-    /// Seconds of fade at each end of an appearance.
-    var textFade: Double = 0.8
-    /// Typeface for the text. Empty means the default below.
-    var textFont = ""
-    /// Draw the text in the family's bold face.
+    var clockLegibility: Double = 0.5
+    /// Seconds of fade at each end of an appearance. Shape style only —
+    /// glyph-space text fades over `rainTrailSeconds` instead.
+    var clockFade: Double = 0.8
+    /// Typeface for the clock. Empty means `defaultTextFont`.
+    var clockFont = ""
+    /// Draw the clock in the family's bold face.
     ///
     /// Worth knowing: bold is not free in an MSDF. Heavy strokes at the atlas's
     /// cell size start to close their own counters — the holes in a, e and g —
     /// so a very heavy family may need a larger cell rather than this flag.
-    var textBold = false
+    var clockBold = false
+    /// "palette" takes the rain's own colours; "cursor" uses the cursor colour,
+    /// which is usually white and makes the clock stand out.
+    var clockColorSource = "palette"
 
-    /// What `textFont` falls back to.
+    /// The same five, for phrases.
+    var wordLegibility: Double = 0.5
+    var wordFade: Double = 0.8
+    var wordFont = ""
+    var wordBold = false
+    var wordColorSource = "palette"
+
+    /// What `clockFont` and `wordFont` fall back to.
     ///
     /// A shared baseline and a single scale mean the whole alphabet has to fit
     /// one band, so the default wants moderate ascenders and an open lowercase.
     /// Placeholder until the specimen is identified.
-    /// (`resolvedTextFont`, which turns this plus `textBold` into a concrete
-    /// face, lives beside `FontOutlines` — the config layer is built on its own
-    /// for the parity test and cannot see the font code.)
+    /// (`resolvedClockFont` and `resolvedWordFont`, which turn these plus the
+    /// bold flags into concrete faces, live beside `FontOutlines` — the config
+    /// layer is built on its own for the parity test and cannot see the font
+    /// code.)
     static let defaultTextFont = "Optima"
-    /// "palette" takes the rain's own colours; "cursor" uses the cursor colour,
-    /// which is usually white and makes the text stand out.
-    var textColorSource = "palette"
 
     // MARK: Glyphs from any font
     //

@@ -9,7 +9,7 @@ import simd
 /// **The field order here must match `struct RainUniforms` in Rain.metal
 /// exactly.** Scalars come first in an even count so the `SIMD2` block starts
 /// 8-byte aligned, then vectors, then the matrix, then flags as `UInt32`.
-/// Expected stride is 272 bytes; the renderer asserts it at startup, because
+/// Expected stride is 304 bytes; the renderer asserts it at startup, because
 /// a silent mismatch here shows up as inexplicably corrupted rendering.
 struct RainUniforms {
     var numColumns: Float = 0
@@ -50,7 +50,13 @@ struct RainUniforms {
     var dofStrength: Float = 0
     var focalDepth: Float = 0.65
     var focalRange: Float = 0.2
-    var textLegibility: Float = 0.5
+    var wordLegibility: Float = 0.5
+    var clockLegibility: Float = 0.5
+    /// Splitting one legibility into two made the scalar count odd, and the
+    /// count has to stay even for the `SIMD2` block below to start 8-byte
+    /// aligned. Spelled out on both sides rather than left to each compiler's
+    /// padding to arrive at the same answer by itself.
+    var legibilityPad: Float = 0
 
     var layerBrightness: Float = 1
     var layerBlur: Float = 0
@@ -65,6 +71,8 @@ struct RainUniforms {
     var glintMSDFSize = SIMD2<Float>(512, 512)
     var messageGridSize = SIMD2<Float>(8, 8)
     var messageMSDFSize = SIMD2<Float>(512, 512)
+    var clockGridSize = SIMD2<Float>(8, 8)
+    var clockMSDFSize = SIMD2<Float>(512, 512)
 
     var glyphTransform = matrix_identity_float2x2
 
@@ -78,7 +86,8 @@ struct RainUniforms {
     var hasThunder: UInt32 = 0
     var hasBaseTexture: UInt32 = 0
     var hasGlintTexture: UInt32 = 0
-    var textUsesCursorColor: UInt32 = 0
+    var wordUsesCursorColor: UInt32 = 0
+    var clockUsesCursorColor: UInt32 = 0
     var pad1: UInt32 = 0
 }
 
@@ -316,9 +325,16 @@ final class RainRenderer {
     // Words and a clock written into the grid. The director decides what the
     // rain is saying; the texture is how the shaders hear about it.
     private let textDirector: GridTextDirector
+    /// The phrases' atlas, and the clock's.
+    ///
+    /// Two, because the two can be set in different typefaces and an atlas is
+    /// built for one face. When the faces match — the usual case — both point
+    /// at the same texture and nothing extra is built or uploaded.
     private let messageMSDF: MTLTexture
-    /// Character → cell in the message atlas.
+    private let clockMSDF: MTLTexture
+    /// Character → cell, one map per atlas.
     private let messageIndex: [Character: Int]
+    private let clockIndex: [Character: Int]
     private var writtenTextTexture: MTLTexture?
     private var writtenGrid: GridText.Grid?
     /// Rebuilt only when what it says changes — once a second for a clock,
@@ -326,6 +342,7 @@ final class RainRenderer {
     private var writtenAt: Double = -1
     private var writtenSignature = ""
     private var messageGrid = SIMD2<Float>(8, 8)
+    private var clockGrid = SIMD2<Float>(8, 8)
 
     /// The blurred copy of the picture, built once and kept. Nil until the
     /// first frame, and while the blur is off — at zero blur the full
@@ -355,8 +372,8 @@ final class RainRenderer {
     init?(layer: CAMetalLayer?, config: MatrixConfig) {
         // Catch struct-layout drift before it becomes a rendering mystery.
         let stride = MemoryLayout<RainUniforms>.stride
-        guard stride == 272 else {
-            RainRenderer.fail("RainUniforms stride is \(stride), expected 272 — "
+        guard stride == 304 else {
+            RainRenderer.fail("RainUniforms stride is \(stride), expected 304 — "
                               + "Swift and Metal struct layouts have diverged")
             return nil
         }
@@ -474,25 +491,63 @@ final class RainRenderer {
         // Built from the same generator as a custom glyph set, so it is cached
         // on disk and costs nothing after the first time.
         textDirector = GridTextDirector(config: config)
+
+        /// One atlas for one face. Returns nil when there is nothing to draw.
+        func atlas(face: String, characters: String)
+            -> (texture: MTLTexture, grid: SIMD2<Float>, index: [Character: Int])? {
+            guard !characters.isEmpty else { return nil }
+            guard let set = try? CustomGlyphSet.resolve(fontNamed: face,
+                                                        characters: characters),
+                  let texture = try? TextureLoader.loadImage(atPath: set.atlasURL.path,
+                                                             device: device)
+            else {
+                RainRenderer.fail("could not build a message glyph set")
+                return nil
+            }
+            var map: [Character: Int] = [:]
+            for (i, character) in set.characters.enumerated() { map[character] = i }
+            return (texture, SIMD2(Float(set.definition.glyphTextureGridSize.0),
+                                   Float(set.definition.glyphTextureGridSize.1)), map)
+        }
+
         var builtIndex: [Character: Int] = [:]
         var builtAtlas: MTLTexture?
+        var builtClockIndex: [Character: Int] = [:]
+        var builtClockAtlas: MTLTexture?
         if !textDirector.isIdle {
-            let wanted = textDirector.requiredCharacters()
-            if let set = try? CustomGlyphSet.resolve(
-                fontNamed: config.resolvedTextFont,
-                characters: wanted),
-               let texture = try? TextureLoader.loadImage(atPath: set.atlasURL.path,
-                                                          device: device) {
-                builtAtlas = texture
-                messageGrid = SIMD2(Float(set.definition.glyphTextureGridSize.0),
-                                    Float(set.definition.glyphTextureGridSize.1))
-                for (i, character) in set.characters.enumerated() { builtIndex[character] = i }
+            let wordFace = config.resolvedWordFont
+            let clockFace = config.resolvedClockFont
+            if wordFace == clockFace {
+                // The same face serves both, so build it once and let the two
+                // share it — no second texture, no second upload.
+                if let one = atlas(face: wordFace,
+                                   characters: textDirector.requiredCharacters()) {
+                    builtAtlas = one.texture
+                    messageGrid = one.grid
+                    builtIndex = one.index
+                    builtClockAtlas = one.texture
+                    clockGrid = one.grid
+                    builtClockIndex = one.index
+                }
             } else {
-                RainRenderer.fail("could not build a message glyph set")
+                if let words = atlas(face: wordFace,
+                                     characters: textDirector.wordCharacters()) {
+                    builtAtlas = words.texture
+                    messageGrid = words.grid
+                    builtIndex = words.index
+                }
+                if let clock = atlas(face: clockFace,
+                                     characters: textDirector.clockCharacters()) {
+                    builtClockAtlas = clock.texture
+                    clockGrid = clock.grid
+                    builtClockIndex = clock.index
+                }
             }
         }
         messageIndex = builtIndex
         messageMSDF = builtAtlas ?? placeholder
+        clockIndex = builtClockIndex
+        clockMSDF = builtClockAtlas ?? builtAtlas ?? placeholder
 
         endEffect = EndEffect(configEffect: config.effect)
         stripeTexture = TextureLoader.make1DTexture(
@@ -770,10 +825,14 @@ final class RainRenderer {
         uniforms.rippleSpeed = Float(c.rippleSpeed)
         uniforms.rippleThickness = Float(c.rippleThickness)
 
-        uniforms.textLegibility = Float(c.textLegibility)
-        uniforms.textUsesCursorColor = c.textColorSource == "cursor" ? 1 : 0
+        uniforms.wordLegibility = Float(c.wordLegibility)
+        uniforms.clockLegibility = Float(c.clockLegibility)
+        uniforms.wordUsesCursorColor = c.wordColorSource == "cursor" ? 1 : 0
+        uniforms.clockUsesCursorColor = c.clockColorSource == "cursor" ? 1 : 0
         uniforms.messageGridSize = messageGrid
         uniforms.messageMSDFSize = SIMD2(Float(messageMSDF.width), Float(messageMSDF.height))
+        uniforms.clockGridSize = clockGrid
+        uniforms.clockMSDFSize = SIMD2(Float(clockMSDF.width), Float(clockMSDF.height))
 
         uniforms.dofStrength = Float(c.dofStrength)
         uniforms.focalDepth = Float(c.focalDepth)
@@ -916,8 +975,9 @@ final class RainRenderer {
 
         let grid = textDirector.grid(columns: numColumns, rows: numRows,
                                      visibleRows: visibleRows,
-                                     time: now, screenAspect: aspect) { character in
-            messageIndex[character]
+                                     time: now, screenAspect: aspect,
+                                     indexOfClockCharacter: { self.clockIndex[$0] }) {
+            character in messageIndex[character]
         }
         guard grid.cells != writtenGrid?.cells else { return }
         writtenGrid = grid
@@ -943,7 +1003,10 @@ final class RainRenderer {
             bytes[index * 4 + 1] = cell.letter >= 0 && cell.letter < 255
                 ? UInt8(cell.letter + 1) : 0
             bytes[index * 4 + 2] = cell.isCursor ? 255 : 0
-            bytes[index * 4 + 3] = 255
+            // Which of the two put this cell here. The clock and the phrases
+            // have their own typeface, legibility and colour, so the shader has
+            // to be told per cell which set to use.
+            bytes[index * 4 + 3] = cell.fromClock ? 255 : 0
         }
         bytes.withUnsafeBytes { raw in
             texture.replace(region: MTLRegionMake2D(0, 0, numColumns, numRows),
@@ -1320,6 +1383,7 @@ final class RainRenderer {
                 encoder.setFragmentTexture(baseTexture, index: 5)
                 encoder.setFragmentTexture(glintTexture, index: 6)
                 encoder.setFragmentTexture(messageMSDF, index: 7)
+                encoder.setFragmentTexture(clockMSDF, index: 8)
 
                 let quads = layer.isMain ? numQuadRows * numQuadColumns : 1
                 encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: quads * 6)

@@ -310,8 +310,11 @@ extension MatrixConfig {
     /// shapes drawn on the GPU. Lives here rather than on the config itself
     /// because the config layer is compiled alone for the parity test, with no
     /// CoreText in scope.
-    var resolvedTextFont: String {
-        let family = textFont.isEmpty ? MatrixConfig.defaultTextFont : textFont
-        return textBold ? FontOutlines.boldFace(of: family) : family
+    var resolvedClockFont: String { Self.face(clockFont, bold: clockBold) }
+    var resolvedWordFont: String { Self.face(wordFont, bold: wordBold) }
+
+    private static func face(_ family: String, bold: Bool) -> String {
+        let named = family.isEmpty ? MatrixConfig.defaultTextFont : family
+        return bold ? FontOutlines.boldFace(of: named) : named
     }
 }

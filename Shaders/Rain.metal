@@ -73,7 +73,9 @@ struct RainUniforms {
     float dofStrength;
     float focalDepth;
     float focalRange;
-    float textLegibility;  // how hard written text insists on being read
+    float wordLegibility;  // how hard written text insists on being read
+    float clockLegibility;
+    float legibilityPad;   // keeps the scalar count even; see RainUniforms.swift
 
     float layerBrightness;  // this sheet of rain, relative to the main one
     float layerBlur;        // and how far out of focus it is
@@ -88,6 +90,8 @@ struct RainUniforms {
     float2 glintMSDFSize;
     float2 messageGridSize;   // the message atlas, in glyph cells
     float2 messageMSDFSize;
+    float2 clockGridSize;     // the clock's own atlas, when it has one
+    float2 clockMSDFSize;
 
     float2x2 glyphTransform;
 
@@ -101,7 +105,8 @@ struct RainUniforms {
     uint hasThunder;
     uint hasBaseTexture;
     uint hasGlintTexture;
-    uint textUsesCursorColor;
+    uint wordUsesCursorColor;
+    uint clockUsesCursorColor;
     uint _pad1;
 };
 
@@ -241,6 +246,25 @@ fragment float4 raindropFragment(ComputeVaryings in [[stage_in]],
     return float4(brightness, cursor ? 1.0 : 0.0, activated ? 1.0 : 0.0, introProgress);
 }
 
+// What `symbolState.b` says a cell is. Two things share the one channel — what
+// kind of cell it is, and which of the two put it there — because the state
+// textures have no spare one and a fifth texture for a flag is not worth it.
+//
+//   0  the rain's own glyph
+//   1  a letter of a phrase        2  a blank inside a phrase
+//   3  a letter of the clock       4  a blank inside the clock
+constant float kindRain = 0.0;
+constant float kindWordLetter = 1.0;
+constant float kindWordBlank = 2.0;
+constant float kindClockLetter = 3.0;
+constant float kindClockBlank = 4.0;
+
+static inline bool cellIsWritten(float kind) { return kind > 0.5; }
+static inline bool cellIsBlank(float kind) {
+    return (kind > 1.5 && kind < 2.5) || kind > 3.5;
+}
+static inline bool cellIsClock(float kind) { return kind > 2.5; }
+
 // MARK: - Symbol pass
 // R: glyph index   G: age
 
@@ -302,21 +326,25 @@ fragment float4 symbolFragment(ComputeVaryings in [[stage_in]],
     float emphasis = written.r;
     float letter = round(written.g * 255.0) - 1.0;
     float cursor = written.b;
+    // A carries which of the two wrote this cell, so the fragment can give it
+    // that one's atlas, legibility and colour.
+    bool fromClock = written.a > 0.5;
 
     // 254 means a space inside a phrase: part of the word, drawing nothing.
     // Leaving those cells to the rain puts code falling through the gaps
     // between words, which is not what a written phrase looks like.
     if (letter == 254.0) {
-        return float4(0.0, 0.0, 2.0, emphasis);
+        return float4(0.0, 0.0, fromClock ? kindClockBlank : kindWordBlank, emphasis);
     }
 
     if (letter >= 0.0) {
         // A cell showing a letter stops cycling: a word that keeps changing
         // its own characters is not a word.
-        return float4(letter, cursor, 1.0, emphasis);
+        return float4(letter, cursor, fromClock ? kindClockLetter : kindWordLetter,
+                      emphasis);
     }
 
-    return float4(symbol, age, 0.0, emphasis);
+    return float4(symbol, age, kindRain, emphasis);
 }
 
 // MARK: - Effect pass
@@ -657,8 +685,8 @@ static inline float2 getSymbol(float2 uv, float index,
                                texture2d<float> glyphMSDF,
                                texture2d<float> glintMSDF,
                                texture2d<float> messageMSDF,
-                               bool fromMessage,
-                               bool blankCell,
+                               texture2d<float> clockMSDF,
+                               float kind,
                                float defocus) {
     float2 gridUV = uv * float2(u.numColumns, u.numRows);
 
@@ -674,15 +702,22 @@ static inline float2 getSymbol(float2 uv, float index,
     uv += 0.5;
 
     // A blank cell inside a phrase draws nothing at all.
-    if (blankCell) { return float2(0.0); }
+    if (cellIsBlank(kind)) { return float2(0.0); }
 
     // A written letter comes from its own atlas, so the rain can keep the
-    // film's glyphs while the message is in a typeface anyone can read.
-    if (fromMessage) {
-        float2 cell = getSymbolUV(index, u.messageGridSize);
-        float coverage = blurredCoverage(messageMSDF, uv, cell, u.messageGridSize,
-                                         u.messageMSDFSize, u.msdfPxRange, defocus,
-                                         cellStep / u.messageGridSize);
+    // film's glyphs while the message is in a typeface anyone can read. The
+    // clock has an atlas of its own when its typeface differs from the
+    // phrases'; when they match, both of these are the same texture.
+    if (cellIsWritten(kind)) {
+        bool fromClock = cellIsClock(kind);
+        float2 grid = fromClock ? u.clockGridSize : u.messageGridSize;
+        float2 size = fromClock ? u.clockMSDFSize : u.messageMSDFSize;
+        float2 cell = getSymbolUV(index, grid);
+        float coverage = fromClock
+            ? blurredCoverage(clockMSDF, uv, cell, grid, size, u.msdfPxRange,
+                              defocus, cellStep / grid)
+            : blurredCoverage(messageMSDF, uv, cell, grid, size, u.msdfPxRange,
+                              defocus, cellStep / grid);
         return float2(coverage, 0.0);
     }
 
@@ -699,7 +734,7 @@ static inline float2 getSymbol(float2 uv, float index,
     return symbol;
 }
 static inline float3 getBrightness(float4 raindrop, float4 effect,
-                                   float emphasis, bool writtenCursor,
+                                   float emphasis, bool writtenCursor, bool fromClock,
                                    float quadDepth, float2 uv,
                                    constant RainUniforms &u,
                                    texture2d<float> baseTexture,
@@ -743,7 +778,11 @@ static inline float3 getBrightness(float4 raindrop, float4 effect,
     // larger of the two is what makes the text hold its own against the dark.
     if (emphasis > 0.0) {
         float revealed = base * (1.0 + emphasis);
-        float held = emphasis * u.textLegibility * 1.25;
+        // The clock and the phrases keep their own legibility: one is often
+        // drawn large as a shape while the other is written at the rain's own
+        // scale, and a setting that suits one cannot suit the other.
+        float legibility = fromClock ? u.clockLegibility : u.wordLegibility;
+        float held = emphasis * legibility * 1.25;
         base = max(revealed, held);
         glint = max(glint * (1.0 + emphasis), held);
     }
@@ -756,8 +795,9 @@ static inline float3 getBrightness(float4 raindrop, float4 effect,
     // The cursor writing a word takes the cursor's colour whatever the text
     // is otherwise set to: that leading character is the whole point of the
     // effect, and it is the rain's own cursor by any other name.
+    uint usesCursorColor = fromClock ? u.clockUsesCursorColor : u.wordUsesCursorColor;
     bool asCursor = isCursor || writtenCursor
-        || (emphasis > 0.5 && u.textUsesCursorColor != 0);
+        || (emphasis > 0.5 && usesCursorColor != 0);
     float2 pair = (asCursor ? float2(0.0, 1.0) : float2(1.0, 0.0)) * base;
     // Written cells are exempt from the "has this column been activated yet"
     // gate: text asked to be shown, and the intro sweep is no reason to
@@ -775,7 +815,8 @@ fragment float4 rainFragment(RainVaryings in [[stage_in]],
                              texture2d<float> glintMSDF [[texture(4)]],
                              texture2d<float> baseTexture [[texture(5)]],
                              texture2d<float> glintTexture [[texture(6)]],
-                             texture2d<float> messageMSDF [[texture(7)]]) {
+                             texture2d<float> messageMSDF [[texture(7)]],
+                             texture2d<float> clockMSDF [[texture(8)]]) {
     float2 uv = getUV(in.uv, u);
 
     bool vol = u.volumetric != 0;
@@ -788,8 +829,10 @@ fragment float4 rainFragment(RainVaryings in [[stage_in]],
     float defocus = max(defocusAmount(in.depth, u), u.layerBlur);
 
     float emphasis = symbolData.a;
-    bool writtenCursor = symbolData.b > 0.5 && symbolData.b < 1.5 && symbolData.g > 0.5;
+    float kind = symbolData.b;
+    bool writtenCursor = cellIsWritten(kind) && !cellIsBlank(kind) && symbolData.g > 0.5;
     float3 brightness = getBrightness(raindropData, effectData, emphasis, writtenCursor,
+                                      cellIsClock(kind),
                                       in.depth, uv, u, baseTexture, glintTexture);
 
     // A defocused glyph spreads the same light over a wider area, so it also
@@ -797,9 +840,8 @@ fragment float4 rainFragment(RainVaryings in [[stage_in]],
     // rather than as out-of-focus ones.
     brightness *= 1.0 - defocus * 0.55;
 
-    bool blankCell = symbolData.b > 1.5;
-    float2 symbol = getSymbol(uv, symbolData.r, u, glyphMSDF, glintMSDF, messageMSDF,
-                              symbolData.b > 0.5 && !blankCell, blankCell, defocus);
+    float2 symbol = getSymbol(uv, symbolData.r, u, glyphMSDF, glintMSDF,
+                              messageMSDF, clockMSDF, kind, defocus);
 
     if (u.showDebugView != 0) {
         float3 debug = float3(
