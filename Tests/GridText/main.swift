@@ -332,7 +332,11 @@ cursorConfig.wordStyle = "letters"
 cursorConfig.wordOrientation = "vertical"
 cursorConfig.wordReveal = "cursor"
 cursorConfig.wordPlacement = "centre"
-cursorConfig.wordEvery = 0
+// A long gap. The gap timer now starts when the display timer runs out rather
+// than when the phrase leaves, so with a gap of zero a second phrase would be
+// laid over the first — at the same centred cells — while these checks are
+// still reading the first one.
+cursorConfig.wordEvery = 600
 cursorConfig.wordHold = 4
 cursorConfig.textFade = 0.5
 
@@ -481,7 +485,11 @@ check("a drop through a corrupted phrase wipes it away",
       lit(wipeGrid(wipeTime), threshold: 0.01) == 0,
       "\(lit(wipeGrid(wipeTime), threshold: 0.01)) cells still lit")
 
-// A phrase placed where no rain ever falls must not hold its slot for ever.
+// A phrase waits for its rain as long as it takes. There used to be a patience
+// timer that gave up the slot after twenty-five seconds; it existed because a
+// vertical phrase's column was picked in advance and could be a dead one. The
+// column is now whichever drop turns up first, so there is nothing to give up
+// on, and a phrase that waited its turn should get it however long that takes.
 var patient = MatrixConfig()
 patient.words = "WAKE"
 patient.wordStyle = "letters"
@@ -491,11 +499,227 @@ let patientDirector = GridTextDirector(config: patient, now: { moment(12, 0) })
 patientDirector.observe(cursors: rain(cursorAt: nil), columns: gridSize, time: 0)
 _ = patientDirector.grid(columns: gridSize, rows: gridSize, time: 0,
                          screenAspect: 1.6, indexOfCharacter: index)
-check("a phrase in a dead column gives up its slot eventually",
-      { _ = patientDirector.grid(columns: gridSize, rows: gridSize,
-                                 time: GridTextDirector.patience + 1,
+check("a phrase with no rain to write it keeps waiting",
+      { _ = patientDirector.grid(columns: gridSize, rows: gridSize, time: 600,
                                  screenAspect: 1.6, indexOfCharacter: index)
-        return !patientDirector.isWritingNow }())
+        return patientDirector.isWritingNow }())
+
+// MARK: - Never starting mid-word
+//
+// The bug this replaced: any drop crossing a vertical phrase lit the characters
+// it happened to pass, so a phrase could appear with its beginning missing and
+// stay that way until some later drop filled the gap in. Nothing may be drawn
+// until a drop reaches the phrase's first cell, and after that each character
+// can only light once the one above it has — which is the same thing as saying
+// that one drop, falling, writes the phrase in order.
+
+let midDirector = GridTextDirector(config: cursorConfig, now: { moment(12, 0) })
+func midGrid(_ time: Double) -> GridText.Grid {
+    midDirector.grid(columns: gridSize, rows: gridSize, time: time,
+                     screenAspect: 1.6, indexOfCharacter: index)
+}
+_ = midGrid(0)
+
+// Centre placement on a forty-row grid puts "WAKE" on rows 19 to 22. Start the
+// sweep below the top of it, so every character but the first is passed over.
+var mt = 0.0
+for row in 21..<gridSize {
+    mt += 0.05
+    midDirector.observe(cursors: rainAcross(row: row), columns: gridSize, time: mt)
+    _ = midGrid(mt)
+}
+check("a drop through the middle of a vertical phrase writes none of it",
+      lit(midGrid(mt), threshold: 0.01) == 0,
+      "\(lit(midGrid(mt), threshold: 0.01)) cells lit")
+
+for row in 0..<gridSize {
+    mt += 0.05
+    midDirector.observe(cursors: rainAcross(row: row), columns: gridSize, time: mt)
+    _ = midGrid(mt)
+}
+check("and a drop from the top writes all of it",
+      lit(midGrid(mt), threshold: 0.01) == 4,
+      "\(lit(midGrid(mt), threshold: 0.01)) of 4")
+
+// Placed at random, the column is not chosen in advance either: the phrase goes
+// down whichever column the rain reaches first at the height it picked.
+var freeConfig = cursorConfig
+freeConfig.wordPlacement = "random"
+let freeDirector = GridTextDirector(config: freeConfig, now: { moment(12, 0) })
+func freeGrid(_ time: Double) -> GridText.Grid {
+    freeDirector.grid(columns: gridSize, rows: gridSize, time: time,
+                      screenAspect: 1.6, indexOfCharacter: index)
+}
+_ = freeGrid(0)
+
+// One drop, down column seven, and nothing anywhere else.
+var ft = 0.0
+var wroteColumns: Set<Int> = []
+sweep: for _ in 0..<3 {
+    for row in 0..<gridSize {
+        ft += 0.05
+        freeDirector.observe(cursors: rain(cursorAt: (7, row)), columns: gridSize, time: ft)
+        let g = freeGrid(ft)
+        let lit = g.cells.indices.filter { g.cells[$0].emphasis > 0.01 }
+        if lit.count == 4 {
+            wroteColumns = Set(lit.map { $0 % gridSize })
+            break sweep
+        }
+    }
+}
+check("a vertical phrase placed at random uses whichever column the rain reaches first",
+      wroteColumns == [7], "wrote in columns \(wroteColumns.sorted())")
+
+// MARK: - A horizontal phrase is not a block
+//
+// Its characters wait for a drop down their own column, so they arrive
+// separately and raggedly. Two things follow. The display timer cannot start
+// until the last of them lands, or a long line would spend its stay
+// half-written. And they leave separately too, each fading from the moment it
+// corrupts, rather than the whole block going once every character has.
+
+var rowConfig = MatrixConfig()
+rowConfig.words = "WAKE"
+rowConfig.wordStyle = "letters"
+rowConfig.wordOrientation = "horizontal"
+rowConfig.wordReveal = "cursor"
+rowConfig.wordPlacement = "centre"
+rowConfig.wordEvery = 600
+rowConfig.wordHold = 4
+rowConfig.wordCorrupt = 1
+rowConfig.wordExitFade = 1
+rowConfig.wordExit = "fade"
+rowConfig.textFade = 0.5
+
+let rowDirector = GridTextDirector(config: rowConfig, now: { moment(12, 0) })
+func rowGrid(_ time: Double) -> GridText.Grid {
+    rowDirector.grid(columns: gridSize, rows: gridSize, time: time,
+                     screenAspect: 1.6, indexOfCharacter: index)
+}
+_ = rowGrid(0)
+
+// Centred on a forty-column grid, "WAKE" sits in columns 19 to 22 on row 20.
+// One column a second, so the arrivals are far apart in time.
+var rt = 0.0
+for column in [19, 20, 21] {
+    rt += 1.0
+    rowDirector.observe(cursors: rain(cursorAt: (column, 21)), columns: gridSize, time: rt)
+    _ = rowGrid(rt)
+}
+// Read a moment later than the last arrival: a character ramps up over the
+// fade, so at the instant it lands it is not lit yet.
+check("a horizontal phrase fills in a column at a time",
+      stillCharacters(rowGrid(rt + 0.4)) == 3,
+      "\(stillCharacters(rowGrid(rt + 0.4))) of 4")
+
+rt += 1.0
+rowDirector.observe(cursors: rain(cursorAt: (22, 21)), columns: gridSize, time: rt)
+_ = rowGrid(rt)
+check("and is only complete when the last column lands",
+      stillCharacters(rowGrid(rt + 0.4)) == 4)
+
+// The hold is four seconds. Had it started with the first character — three
+// seconds earlier — the phrase would be corrupting by now.
+// Asks that it is still *letters*, not merely that nothing has corrupted:
+// a phrase that had already been and gone would read as uncorrupted too.
+check("its display timer starts at the last character, not the first",
+      stillCharacters(rowGrid(rt + 3.5)) == 4 && corruptedCells(rowGrid(rt + 3.5)) == 0,
+      "\(stillCharacters(rowGrid(rt + 3.5))) letters, "
+        + "\(corruptedCells(rowGrid(rt + 3.5))) corrupt")
+check("and it does corrupt once that timer has run",
+      { (0...60).contains { corruptedCells(rowGrid(rt + 4 + Double($0) * 0.05)) > 0 } }())
+
+// How the two directions leave, read straight from the maths rather than from a
+// scan: each character's corruption moment is drawn at random, so a scan could
+// only ever say "probably".
+let exitDirector = GridTextDirector(config: rowConfig, now: { moment(12, 0) })
+let staggered: [Double] = [1, 2, 3, 4]
+let acrossView = GridTextDirector.ActiveWordView(
+    vertical: false, writtenAt: [0, 0, 0, 0], finishedAt: 0,
+    corruptAt: staggered, wiped: [Bool](repeating: false, count: 4))
+let across = exitDirector.rainWritten(acrossView, time: 2.5).fades
+check("a horizontal phrase leaves one character at a time",
+      across[0] == 0 && across[1] > 0 && across[1] < 1 && across[2] == 1 && across[3] == 1,
+      "\(across)")
+
+let downView = GridTextDirector.ActiveWordView(
+    vertical: true, writtenAt: [0, 0, 0, 0], finishedAt: 0,
+    corruptAt: staggered, wiped: [Bool](repeating: false, count: 4))
+check("a vertical one waits for all of itself, then leaves as a block",
+      exitDirector.rainWritten(downView, time: 2.5).fades.allSatisfy { $0 == 1 },
+      "\(exitDirector.rainWritten(downView, time: 2.5).fades)")
+
+// MARK: - Which phrase comes next
+//
+// In turn by default: a list is written in an order, and reading it in that
+// order is usually what was meant by writing it that way.
+
+var orderConfig = MatrixConfig()
+orderConfig.words = "ONE|THREE"
+orderConfig.wordStyle = "letters"
+orderConfig.wordReveal = "fade"
+orderConfig.wordEvery = 10
+orderConfig.wordHold = 2
+orderConfig.textFade = 0.5
+let orderDirector = GridTextDirector(config: orderConfig, now: { moment(12, 0) })
+func orderLength(_ time: Double) -> Int {
+    orderDirector.grid(columns: 60, rows: 60, time: time, screenAspect: 1.6,
+                       indexOfCharacter: index)
+        .cells.filter { $0.letter >= 0 }.count
+}
+// Due at 0, the display timer runs out at 2.5, so the gap puts the next one at
+// 12.5 and the one after that at 25.
+let order = [orderLength(1), orderLength(13), orderLength(26)]
+check("phrases take turns down the list, and start again at the top",
+      order == [3, 5, 3], "lengths \(order)")
+
+var shuffled = orderConfig
+shuffled.wordOrder = "random"
+check("random order is an option", shuffled.wordOrder == "random")
+
+// The renderer only rebuilds the grid when `signature` changes, so anything the
+// schedule has to do — retiring a phrase that has gone, starting the next one —
+// has to be visible there or grid() is never called to do it. Driven here the
+// way the renderer drives it: ask the signature every frame, and only build the
+// grid when the answer is different.
+// Cursor reveal, because that is the path at risk: a phrase written by the rain
+// keeps a term in the signature whether it is drawn or not, so a phrase that
+// has faded away but not yet been retired can hold the signature still — and a
+// still signature means grid() is never called to retire it.
+var pumpConfig = MatrixConfig()
+pumpConfig.words = "ONE|THREE"
+pumpConfig.wordStyle = "letters"
+pumpConfig.wordOrientation = "vertical"
+pumpConfig.wordReveal = "cursor"
+pumpConfig.wordPlacement = "centre"
+pumpConfig.wordEvery = 3
+pumpConfig.wordHold = 2
+pumpConfig.wordCorrupt = 1
+pumpConfig.wordExitFade = 1
+pumpConfig.textFade = 0.5
+let pumpDirector = GridTextDirector(config: pumpConfig, now: { moment(12, 0) })
+var lastSignature = ""
+var appearances = 0
+var wasUp = false
+for step in 0...3600 {
+    let t = Double(step) / 60
+    // A line of drops falling steadily down the grid, over and over, so there
+    // is always rain along to write the next phrase.
+    pumpDirector.observe(cursors: rainAcross(row: (step / 2) % gridSize),
+                         columns: gridSize, time: t)
+    let signature = pumpDirector.signature(time: t)
+    guard signature != lastSignature else { continue }
+    lastSignature = signature
+    let g = pumpDirector.grid(columns: gridSize, rows: gridSize, time: t,
+                              screenAspect: 1.6, indexOfCharacter: index)
+    let up = g.cells.contains { $0.emphasis > 0.01 }
+    if up, !wasUp { appearances += 1 }
+    wasUp = up
+}
+// A minute, and a phrase roughly every seven seconds. A schedule that stalled
+// on the first one would show exactly one appearance.
+check("the schedule keeps going when only the signature drives it",
+      appearances >= 5, "\(appearances) phrases in a minute")
 
 // MARK: - The phrases toggle
 //

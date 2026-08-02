@@ -256,7 +256,17 @@ enum ParameterReference {
                   values: "random · centre", defaultValue: "random"),
             Entry(name: "wordOrientation",
                   summary: "Across, or downward as the film's code falls.",
-                  values: "horizontal · vertical", defaultValue: "horizontal"),
+                  values: "horizontal · vertical", defaultValue: "horizontal",
+                  note: "The two are written differently, and have to be. A vertical "
+                      + "phrase is one drop's work: it waits for a drop to reach its first "
+                      + "cell and is then written in order as that drop falls through it, "
+                      + "so it can never appear with its beginning missing. A horizontal "
+                      + "one is as many drops as it has characters, each waiting for its "
+                      + "own column, so it fills in raggedly."),
+            Entry(name: "wordOrder",
+                  summary: "Which phrase comes next: the next line of the list, or one "
+                         + "picked at random.",
+                  values: "sequential · random", defaultValue: "sequential"),
             Entry(name: "wordReveal",
                   summary: "How a word arrives and leaves, in letters style. cursor hands "
                          + "the phrase to the rain: it waits for one of the simulation's "
@@ -266,9 +276,9 @@ enum ParameterReference {
                          + "the phrase dissolves into the code rather than being erased. "
                          + "fade brings the whole word up at once, which is easier to read.",
                   values: "cursor · fade", defaultValue: "cursor",
-                  note: "With cursor the timings are approximate by design. A phrase "
-                      + "becomes due on schedule but appears when the rain reaches it, and "
-                      + "wordHold is counted from the moment the last character lands."),
+                  note: "With cursor the timings are approximate by design: a phrase "
+                      + "becomes due on schedule but appears when the rain reaches it, "
+                      + "however long that takes."),
             Entry(name: "wordExit",
                   summary: "How a phrase leaves, once the rain has taken its letters back. "
                          + "fade empties it from the top; wiped waits for a drop to fall "
@@ -283,13 +293,26 @@ enum ParameterReference {
                   values: "0 to 30 seconds", defaultValue: "2",
                   note: "0 turns the whole phrase back to code at once."),
             Entry(name: "wordExitFade",
-                  summary: "Seconds for the top-first fade, once every character has "
-                         + "corrupted. Ignored when wordExit is wiped.",
-                  values: "0.05 to 30 seconds", defaultValue: "1.5"),
-            Entry(name: "wordEvery", summary: "Seconds between words.",
-                  values: "0 to 3600", defaultValue: "12"),
-            Entry(name: "wordHold", summary: "How long each word stays.",
-                  values: "seconds", defaultValue: "5"),
+                  summary: "Seconds for the fade out. Ignored when wordExit is wiped.",
+                  values: "0.05 to 30 seconds", defaultValue: "1.5",
+                  note: "A vertical phrase leaves as a block, from the top down, once "
+                      + "every one of its characters has corrupted. A horizontal one was "
+                      + "never a block — its characters arrived separately — so each one "
+                      + "fades from the moment it corrupts."),
+            Entry(name: "wordEvery",
+                  summary: "The gap: seconds from one phrase's stay running out to the "
+                         + "next becoming due.",
+                  values: "0 to 3600", defaultValue: "12",
+                  note: "Counted from the end of the stay, not from the phrase leaving, so "
+                      + "one still corrupting and fading does not hold up its successor. "
+                      + "The two can overlap."),
+            Entry(name: "wordHold",
+                  summary: "How long a phrase stays before it starts coming apart.",
+                  values: "seconds", defaultValue: "5",
+                  note: "A vertical phrase starts counting when the writing starts — one "
+                      + "drop writes the whole thing in a moment. A horizontal one starts "
+                      + "when the last character lands, since it can take a long while to "
+                      + "fill in and should not spend its stay half-written."),
 
             Entry(name: "textLegibility",
                   summary: "How hard the text insists on being read. At 0 it only shows "

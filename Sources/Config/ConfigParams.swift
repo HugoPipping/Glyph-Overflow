@@ -210,6 +210,7 @@ enum ConfigParams {
         t["wordSize"] = number("wordSize", lo: 0.05, hi: 1) { c, v in c.wordSize = v }
         t["wordPlacement"] = text("wordPlacement") { c, v in c.wordPlacement = v }
         t["wordOrientation"] = text("wordOrientation") { c, v in c.wordOrientation = v }
+        t["wordOrder"] = text("wordOrder") { c, v in c.wordOrder = v }
         t["wordReveal"] = text("wordReveal") { c, v in c.wordReveal = v }
         t["wordExit"] = text("wordExit") { c, v in c.wordExit = v }
         t["wordCorrupt"] = number("wordCorrupt", lo: 0, hi: 30) { c, v in c.wordCorrupt = v }
@@ -307,7 +308,8 @@ enum ConfigParams {
         "clock", "clockStyle", "clock24", "clockSeconds", "clockDate", "clockSize",
         "clockPosition", "clockEvery", "clockHold",
         "words", "showWords", "wordStyle", "wordSize", "wordPlacement",
-        "wordOrientation", "wordReveal", "wordExit", "wordCorrupt", "wordExitFade",
+        "wordOrientation", "wordOrder", "wordReveal", "wordExit",
+        "wordCorrupt", "wordExitFade",
         "wordEvery", "wordHold",
         "textLegibility", "textFade", "textFont", "textBold", "textColor",
         "layers", "frontLayer",

@@ -27,6 +27,7 @@ final class TextOptionsWindow: NSObject, NSWindowDelegate {
     private var showWordsCheck: NSButton!
     private var wordStylePopup: NSPopUpButton!
     private var wordOrientationPopup: NSPopUpButton!
+    private var wordOrderPopup: NSPopUpButton!
     private var wordPlacementPopup: NSPopUpButton!
     private var wordSizeSlider: NSSlider!
     private var wordRevealPopup: NSPopUpButton!
@@ -50,6 +51,7 @@ final class TextOptionsWindow: NSObject, NSWindowDelegate {
     private static let positions = ["centre", "top", "bottom", "random"]
     private static let placements = ["random", "centre"]
     private static let orientations = ["horizontal", "vertical"]
+    private static let orders = ["sequential", "random"]
     private static let reveals = ["cursor", "fade"]
     private static let exits = ["either", "fade", "wiped"]
     private static let colours = ["palette", "cursor"]
@@ -77,7 +79,7 @@ final class TextOptionsWindow: NSObject, NSWindowDelegate {
             // Tall enough for every row with room to spare underneath — the
             // panel test measures that, because the first version ran forty
             // points off the bottom edge.
-            contentRect: NSRect(x: 0, y: 0, width: 560, height: 966),
+            contentRect: NSRect(x: 0, y: 0, width: 560, height: 996),
             styleMask: [.titled, .closable],
             backing: .buffered,
             defer: false)
@@ -96,10 +98,10 @@ final class TextOptionsWindow: NSObject, NSWindowDelegate {
     // MARK: - Layout
 
     private func build() {
-        let content = NSView(frame: NSRect(x: 0, y: 0, width: 560, height: 966))
+        let content = NSView(frame: NSRect(x: 0, y: 0, width: 560, height: 996))
         window.contentView = content
 
-        var y: CGFloat = 966 - 40
+        var y: CGFloat = 996 - 40
         let labelX: CGFloat = 20
         let labelWidth: CGFloat = 150
         let controlX: CGFloat = 180
@@ -217,6 +219,9 @@ final class TextOptionsWindow: NSObject, NSWindowDelegate {
         wordStylePopup = popup("Style", TextOptionsWindow.styles, "wordStylePopup")
         wordOrientationPopup = popup("Direction", TextOptionsWindow.orientations,
                                      "wordOrientationPopup")
+        wordOrderPopup = popup("Order", TextOptionsWindow.orders, "wordOrderPopup")
+        wordOrderPopup.toolTip = "sequential takes the next line of the list each time. "
+            + "random picks one."
         wordPlacementPopup = popup("Placement", TextOptionsWindow.placements,
                                    "wordPlacementPopup")
         wordRevealPopup = popup("Arrives by", TextOptionsWindow.reveals, "wordRevealPopup")
@@ -226,12 +231,13 @@ final class TextOptionsWindow: NSObject, NSWindowDelegate {
             + "easier to read and exactly timed. Letters style only."
         wordSizeSlider = slider("Size", "wordSizeSlider", min: 0.05, max: 0.8)
         wordEveryField = numberField("One every (s)", "wordEveryField")
-        wordEveryField.toolTip = "How often a phrase becomes due. With cursor reveal it "
-            + "then waits for the rain, so this is a floor rather than an interval."
+        wordEveryField.toolTip = "The gap: counted from the end of the last phrase's stay, "
+            + "not from it leaving. With cursor reveal the next phrase then waits for the "
+            + "rain, so this is a floor rather than an interval."
         wordHoldField = numberField("Stay for (s)", "wordHoldField")
-        wordHoldField.toolTip = "How long a phrase stays once it is complete. With cursor "
-            + "reveal the clock starts when the last character lands, not when the phrase "
-            + "became due."
+        wordHoldField.toolTip = "How long a phrase stays before it starts coming apart. "
+            + "Vertical phrases start counting when the writing starts; horizontal ones "
+            + "when the last character lands, since they fill in a column at a time."
 
         wordCorruptSlider = slider("Corrupt over (s)", "wordCorruptSlider", min: 0, max: 8)
         wordCorruptSlider.toolTip = "After the hold, each character stops being a character "
@@ -296,6 +302,10 @@ final class TextOptionsWindow: NSObject, NSWindowDelegate {
         wordOrientationPopup.selectItem(withTitle:
             TextOptionsWindow.orientations.contains(config.wordOrientation)
                 ? config.wordOrientation : "horizontal")
+        wordOrderPopup.selectItem(withTitle:
+            TextOptionsWindow.orders.contains(config.wordOrder)
+                ? config.wordOrder : "sequential")
+        wordOrderPopup.isEnabled = config.showWords
         wordPlacementPopup.selectItem(withTitle:
             TextOptionsWindow.placements.contains(config.wordPlacement)
                 ? config.wordPlacement : "random")
@@ -380,6 +390,8 @@ final class TextOptionsWindow: NSObject, NSWindowDelegate {
             settings.set("wordOrientation", value(wordOrientationPopup, default: "horizontal"))
         case wordRevealPopup:
             settings.set("wordReveal", value(wordRevealPopup, default: "cursor"))
+        case wordOrderPopup:
+            settings.set("wordOrder", value(wordOrderPopup, default: "sequential"))
         case wordPlacementPopup:
             settings.set("wordPlacement", value(wordPlacementPopup, default: "random"))
         case wordSizeSlider:

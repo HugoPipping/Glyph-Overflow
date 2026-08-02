@@ -216,6 +216,11 @@ struct MatrixConfig {
     var wordPlacement = "random"
     /// "horizontal" · "vertical" — down a column, as the film's code falls.
     var wordOrientation = "horizontal"
+    /// "sequential" · "random" — which phrase comes next.
+    ///
+    /// In turn by default: a list is written in an order, and reading it in
+    /// that order is usually what was meant by writing it that way.
+    var wordOrder = "sequential"
     /// How a word arrives and leaves, in letters style.
     ///
     /// "cursor" writes it a character at a time behind a falling cursor and
@@ -239,9 +244,17 @@ struct MatrixConfig {
     /// Seconds for the top-first fade, once everything has corrupted.
     var wordExitFade: Double = 1.5
 
-    /// Seconds between words.
+    /// **The gap timer.** Seconds from one phrase's display timer running out
+    /// to the next phrase becoming due — not from the last one leaving, so a
+    /// phrase still corrupting and fading does not hold up its successor.
     var wordEvery: Double = 12
-    /// How long each stays.
+    /// **The display timer.** How long a phrase stands before it is allowed to
+    /// start coming apart.
+    ///
+    /// A vertical phrase starts it when the writing starts: one drop writes the
+    /// whole thing in a moment. A horizontal one starts it when the last
+    /// character lands, because its characters wait for a drop down their own
+    /// column and the line can take a while to fill in.
     var wordHold: Double = 5
 
     /// How hard the text insists on being read: at 0 it only shows where rain
