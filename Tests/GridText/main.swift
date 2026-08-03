@@ -763,12 +763,20 @@ check("with the date carried on down the same column below the time",
 check("every one of them is the clock's, not a message's",
       claimed.allSatisfy { written.cells[$0].fromClock })
 
-// It keeps time where it stands rather than waiting to be written again.
-let later = vDirector.grid(columns: gridSize, rows: gridSize, time: vt + 90,
-                           screenAspect: 1.6, indexOfCharacter: index)
-check("and it stays put rather than being written afresh",
-      later.cells.filter { $0.emphasis > 0.01 }.count == 17,
-      "\(later.cells.filter { $0.emphasis > 0.01 }.count) cells")
+// And then it lives a message's life: it stands for its while, corrupts back
+// into code a cell at a time, and goes.
+let clockLife = (0...500).map { step -> (letters: Int, corrupt: Int, lit: Int) in
+    let g = vGrid(vt + Double(step) * 0.05)
+    return (stillCharacters(g), corruptedCells(g), lit(g, threshold: 0.01))
+}
+check("it holds as a clock after being written",
+      clockLife.first?.letters ?? 0 > 10, "\(clockLife.first?.letters ?? -1) characters")
+check("then goes back to code a cell at a time",
+      clockLife.contains { $0.letters > 0 && $0.corrupt > 0 },
+      "best mixed frame \(clockLife.max { $0.corrupt < $1.corrupt } ?? (0, 0, 0))")
+check("and leaves, the way a message does",
+      clockLife.contains { $0.lit == 0 },
+      "least lit was \(clockLife.map { $0.lit }.min() ?? -1)")
 
 // MARK: - The older spellings still work
 //

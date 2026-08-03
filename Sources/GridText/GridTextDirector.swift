@@ -133,9 +133,19 @@ final class GridTextDirector {
         var anchoredAt: Double?
         /// When the last cell landed, and the clock became a clock.
         var finishedAt: Double?
+        /// The rest of a message's life, which the clock now lives too: it
+        /// stands for its while, corrupts back into code a cell at a time, and
+        /// leaves — by fading from the top or by a drop carrying it off. Then
+        /// it is written somewhere again. See `rainWritten`, which does the
+        /// arithmetic for both.
+        var displayEndsAt: Double?
+        var corruptAt: [Double] = []
+        var wiped: [Bool] = []
         var isWriting: Bool { finishedAt == nil }
     }
     private var writtenClock: WrittenClock?
+    /// When the clock may next look for rain.
+    private var clockDueAt: Double = 0
 
     /// True when the clock is written into the rain rather than drawn over it.
     private var clockIsWritten: Bool {
@@ -187,13 +197,15 @@ final class GridTextDirector {
         let vertical = config.clockOrientation == "vertical"
         let atRandom = config.clockPosition == "random"
         if let clock = writtenClock {
-            let movesOn = vertical && atRandom && config.clockEvery > 0
-                && clock.finishedAt.map { time >= $0 + config.clockEvery } ?? false
             // `clock.vertical != vertical` catches the setting being changed
             // underneath a clock that is already up.
-            guard movesOn || clock.vertical != vertical else { return }
+            let gone = clock.finishedAt != nil
+                && rainWritten(view(ofClock: clock), time: time).fades.allSatisfy { $0 <= 0 }
+            guard gone || clock.vertical != vertical else { return }
             writtenClock = nil
+            clockDueAt = time + max(0, config.clockEvery)
         }
+        guard time >= clockDueAt else { return }
 
         let placement = placementForClock(in: seen, heightScale: heightScale, time: time)
         let count = clockLayout(at: placement, vertical: vertical).count
@@ -260,28 +272,69 @@ final class GridTextDirector {
         let landed = layout.enumerated().allSatisfy { offset, cell in
             clock.writtenAt[offset] != nil || cell.character.isWhitespace
         }
-        if landed { clock.finishedAt = time }
+        if landed {
+            clock.finishedAt = time
+            // The same three stages a message has, and the same settings drive
+            // them: it stands for `clockHold`, then each cell reaches its own
+            // moment and goes back to code, then the block leaves.
+            clock.displayEndsAt = time + max(0, config.clockHold)
+            let start = max(clock.displayEndsAt ?? time, time)
+            let spread = max(0, config.messageCorrupt)
+            clock.corruptAt = clock.writtenAt.map { _ in
+                start + (spread > 0 ? Double.random(in: 0...spread) : 0)
+            }
+            clock.wiped = [Bool](repeating: false, count: clock.writtenAt.count)
+        }
         writtenClock = clock
     }
 
-    /// Draws the clock as far as the rain has got with it.
-    private func drawWrittenClock(into clock: inout GridText.Grid,
+    /// A drop through a corrupted clock takes it away, exactly as it would a
+    /// message.
+    private func advanceClockWiping(time: Double) {
+        guard config.messageExit != "fade", var clock = writtenClock,
+              clock.finishedAt != nil, !clock.corruptAt.isEmpty,
+              clock.corruptAt.allSatisfy({ time >= $0 }) else { return }
+        let layout = clockLayout(at: clock.placement, vertical: clock.vertical)
+        for (offset, cell) in layout.enumerated() where offset < clock.wiped.count {
+            if !clock.wiped[offset], isCursor(column: cell.column, row: cell.row) {
+                clock.wiped[offset] = true
+            }
+        }
+        writtenClock = clock
+    }
+
+    private func view(ofClock clock: WrittenClock) -> ActiveWordView {
+        ActiveWordView(vertical: clock.vertical, writtenAt: clock.writtenAt,
+                       finishedAt: clock.finishedAt, corruptAt: clock.corruptAt,
+                       wiped: clock.wiped)
+    }
+
+    /// Draws the clock as far as the rain has got with it, and as far into
+    /// leaving as it has gone.
+    private func drawWrittenClock(into clock: inout GridText.Grid, time: Double,
                                   indexOfCharacter: (Character) -> Int?) {
         guard let state = writtenClock else { return }
         let layout = clockLayout(at: state.placement, vertical: state.vertical)
+        let written = rainWritten(view(ofClock: state), time: time)
         for (offset, cell) in layout.enumerated() {
             // Once the block is up, cells that appear later — a date growing a
             // digit — belong to it too rather than waiting for their own drop.
-            let up = state.finishedAt != nil
-                || (offset < state.writtenAt.count && state.writtenAt[offset] != nil)
-            guard up else { continue }
+            let fade = offset < written.fades.count ? written.fades[offset]
+                : (state.finishedAt != nil ? 1 : 0)
+            guard fade > 0 else { continue }
             guard cell.column >= 0, cell.column < clock.columns,
                   cell.row >= 0, cell.row < clock.rows else { continue }
-            if cell.character.isWhitespace {
-                clock[cell.column, cell.row] = GridText.Cell(emphasis: 1,
+            let corrupted = offset < written.corrupted.count && written.corrupted[offset]
+            if corrupted {
+                // Back to the rain's own glyph, at the clock's brightness.
+                clock[cell.column, cell.row] = GridText.Cell(emphasis: Float(min(1, fade)),
+                                                             letter: -1)
+            } else if cell.character.isWhitespace {
+                clock[cell.column, cell.row] = GridText.Cell(emphasis: Float(min(1, fade)),
                                                              letter: GridText.Cell.blank)
             } else if let index = indexOfCharacter(cell.character) {
-                clock[cell.column, cell.row] = GridText.Cell(emphasis: 1, letter: index)
+                clock[cell.column, cell.row] = GridText.Cell(emphasis: Float(min(1, fade)),
+                                                             letter: index)
             }
         }
     }
@@ -418,7 +471,7 @@ final class GridTextDirector {
                     // glyphs are.
                     updateWrittenClock(in: seen, gridRows: rows,
                                        heightScale: heightScale, time: time)
-                    drawWrittenClock(into: &clock, indexOfCharacter: clockIndex)
+                    drawWrittenClock(into: &clock, time: time, indexOfCharacter: clockIndex)
                 } else {
                     GridText.shape(lines: clockLines(), in: &clock,
                                    fontNamed: config.resolvedClockFont,
@@ -474,11 +527,20 @@ final class GridTextDirector {
         var parts: [String] = []
         if config.clock {
             if clockIsWritten {
-                // How much of it the rain has reached is what changes while it
-                // is arriving; after that the time itself is enough.
-                let reached = writtenClock?.writtenAt.filter { $0 != nil }.count ?? 0
-                let up = writtenClock?.finishedAt != nil
-                parts.append("c:\(clockText()):\(clockLines().count):\(reached):\(up)")
+                // How much of it the rain has reached while it is arriving, and
+                // how much light is left in it while it is leaving. Both have
+                // to show here: the grid is only rebuilt when this changes, so
+                // anything the clock is in the middle of doing has to be
+                // visible in it or it would stop halfway.
+                if let state = writtenClock {
+                    let reached = state.writtenAt.filter { $0 != nil }.count
+                    let written = rainWritten(view(ofClock: state), time: time)
+                    let lit = (written.fades.reduce(0, +) * 8).rounded()
+                    let rotted = written.corrupted.filter { $0 }.count
+                    parts.append("c:\(clockText()):\(reached):\(lit):\(rotted)")
+                } else if time >= clockDueAt {
+                    parts.append("c:due")
+                }
             } else {
                 let fade = (clockFade(at: time) * 32).rounded()
                 if fade > 0 { parts.append("c:\(clockText()):\(fade)") }
@@ -560,6 +622,7 @@ final class GridTextDirector {
         cursors = flags
         cursorColumns = columns
         advanceWrittenClock(time: time)
+        advanceClockWiping(time: time)
         guard isRainWritten else { return }
         // Copied out, changed, put back — rather than passing `&active[index]`
         // straight in. Deciding where a phrase may be written means reading the

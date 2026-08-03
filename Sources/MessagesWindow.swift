@@ -195,10 +195,13 @@ final class MessagesWindow: NSObject, NSWindowDelegate, NSTextViewDelegate {
 
         let on = config.showMessages
         let rainWritten = config.messageStyle == "letters" && config.messageReveal == "cursor"
-        for control in [stylePopup, orientationPopup, orderPopup, placementPopup,
+        for control in [stylePopup, orderPopup, placementPopup,
                         everyField, holdField, fontPopup, colorPopup] as [NSControl] {
             control.isEnabled = on
         }
+        // A shape is drawn as a shape: there is no writing to run downward, so
+        // there is no direction to choose.
+        orientationPopup.isEnabled = on && config.messageStyle == "letters"
         boldCheck.isEnabled = on
         revealPopup.isEnabled = on && config.messageStyle == "letters"
         sizeSlider.isEnabled = on && config.messageStyle == "shape"
