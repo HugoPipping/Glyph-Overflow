@@ -156,7 +156,11 @@ final class GridTextDirector {
         if config.clockDate {
             let dateFormatter = DateFormatter()
             dateFormatter.locale = Locale(identifier: "en_US_POSIX")
-            dateFormatter.dateFormat = "EEE d MMM"
+            // Numerals only, European order. A clock made of code has no
+            // business spelling "Mar", and month names would drag most of the
+            // alphabet into an atlas that otherwise needs ten digits and two
+            // marks.
+            dateFormatter.dateFormat = "d.M.yyyy"
             lines.append((dateFormatter.string(from: now()), 0.42))
         }
         return lines
@@ -322,10 +326,7 @@ final class GridTextDirector {
         guard config.clock else { return "" }
         // Every digit, not just the ones the clock happens to show now.
         var characters = "0123456789:APM "
-        if config.clockDate {
-            characters += "MonTueWedThuFriSatSunJanFebMarAprMayJunJulAugSepOctNovDec"
-            characters += "0123456789 "
-        }
+        if config.clockDate { characters += "." }
         return characters
     }
 

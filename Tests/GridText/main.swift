@@ -240,9 +240,16 @@ check("seconds", director(seconds, at: moment(9, 8, 7)).clockText() == "09:08:07
 var dated = config
 dated.clockDate = true
 let lines = director(dated, at: moment(9, 0)).clockLines()
-check("the date is a second, smaller line",
-      lines.count == 2 && lines[1].scale < 0.6 && lines[1].text.contains("Aug"),
+// Numerals only, European order, no leading zeros — a clock made of code has
+// no business spelling "Mar", and month names would drag most of the alphabet
+// into an atlas that otherwise needs ten digits and two marks.
+check("the date is a second, smaller line, in numerals",
+      lines.count == 2 && lines[1].scale < 0.6 && lines[1].text == "1.8.2026",
       "got \(lines.map { $0.text })")
+check("and the atlas is not asked for month names",
+      !director(dated, at: moment(9, 0)).clockCharacters().contains("M")
+        || !director(dated, at: moment(9, 0)).clockCharacters().contains("Jan"),
+      "\(director(dated, at: moment(9, 0)).clockCharacters())")
 
 // Every digit has to be in the atlas, not just the ones showing now.
 let needed = director(seconds, at: moment(9, 8, 7)).requiredCharacters()
@@ -737,6 +744,32 @@ check("a link written before the rename still says the same thing",
       "old: \(fromOld.messages)/\(fromOld.messageEvery)/\(fromOld.messageFont)")
 check("and every old name has a new one to point at",
       ConfigParams.renamed.count == 17, "\(ConfigParams.renamed.count) names")
+
+// A configuration saved before the rename holds *both* spellings the moment
+// anything is changed, and one of them has to win. The parameters used to be
+// applied in alphabetical order, which put messageCorrupt before wordCorrupt
+// and messageLegibility before textLegibility — so the old value overwrote the
+// new one every time and the slider snapped back on every drag. It read as a
+// frozen control rather than as a link disagreeing with itself.
+let contradictory = ConfigParams.build(link:
+    "wordCorrupt=2&messageCorrupt=5&textLegibility=0.1&messageLegibility=0.9"
+    + "&wordHold=3&messageHold=8").config
+check("when both spellings are present the modern one wins",
+      contradictory.messageCorrupt == 5 && contradictory.messageLegibility == 0.9
+        && contradictory.messageHold == 8,
+      "corrupt \(contradictory.messageCorrupt), legibility "
+        + "\(contradictory.messageLegibility), hold \(contradictory.messageHold)")
+
+// And changing anything settles the whole set on today's names, so the two
+// spellings cannot go on arguing.
+let upgraded = ConfigParams.upgrade(ConfigParams.parameters(
+    from: "wordCorrupt=2&textLegibility=0.1&wordFont=Impact"))
+check("touching the settings upgrades the older names",
+      upgraded["wordCorrupt"] == nil && upgraded["textLegibility"] == nil
+        && upgraded["messageCorrupt"] == "2" && upgraded["messageFont"] == "Impact",
+      "\(upgraded.sorted { $0.key < $1.key })")
+check("and a name that meant two things still means both",
+      upgraded["clockLegibility"] == "0.1" && upgraded["messageLegibility"] == "0.1")
 
 // MARK: - Spaces are part of the message
 //

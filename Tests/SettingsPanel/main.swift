@@ -494,6 +494,10 @@ sheet.reloadFromSettings()
 // the copied block would have had to be copied again, and a check that exists
 // in one copy and not the other is worse than no check at all.
 
+// Driving the controls writes real settings, so the configuration these checks
+// arrived with is put back afterwards.
+let settingsBeforeWindowChecks = Settings.shared.queryString
+
 let ownWindows: [(String, NSWindow)] = [
     ("messages", MessagesWindow().window),
     ("clock", ClockWindow().window),
@@ -515,6 +519,21 @@ for (name, ownWindow) in ownWindows {
     // Every slider in the app has its value in a box beside it, and the box can
     // be typed into.
     let ownSliders = ownControls.compactMap { $0 as? NSSlider }
+    // A slider that moves and then springs back is not a slider. This drives
+    // each one the way a drag does and asks that the value it wrote is the
+    // value that comes back — which is how a configuration holding two
+    // spellings of the same setting was found, one of them silently winning.
+    var stuck: [String] = []
+    for slider in ownSliders where slider.isEnabled {
+        guard let key = slider.identifier?.rawValue else { continue }
+        let wanted = slider.minValue + (slider.maxValue - slider.minValue) * 0.375
+        slider.doubleValue = wanted
+        fire(slider)
+        let stored = ConfigParams.jsParseFloat(Settings.shared.value(key) ?? "")
+        if stored == nil || abs(stored! - wanted) > 0.02 { stuck.append(key) }
+    }
+    check("every slider in the \(name) window keeps what it is set to",
+          stuck.isEmpty, "would not move: \(stuck.joined(separator: ", "))")
     let ownValues = ownControls.compactMap { $0 as? NSTextField }
         .filter { $0.identifier?.rawValue.hasPrefix("value-") == true }
     check("every slider in the \(name) window has an editable value box",
@@ -549,6 +568,7 @@ for (name, ownWindow) in ownWindows {
 
     ownWindow.close()
 }
+Settings.shared.queryString = settingsBeforeWindowChecks
 
 // MARK: - The Faux 3D window
 

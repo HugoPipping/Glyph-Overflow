@@ -333,6 +333,42 @@ enum ConfigParams {
     /// skips: the reference says what a setting does, and saying it twice
     /// under two spellings would make the list longer without making it
     /// clearer.
+    /// Older names that set more than one of today's settings at once, from
+    /// when the clock and the messages shared their look.
+    static let sharedTextNames: [String: [String]] = [
+        "textLegibility": ["clockLegibility", "messageLegibility"],
+        "textFade": ["clockFade", "messageFade"],
+        "textFont": ["clockFont", "messageFont"],
+        "textBold": ["clockBold", "messageBold"],
+        "textColor": ["clockColor", "messageColor"],
+    ]
+
+    /// Every name that is a spelling of something with a newer name.
+    static var legacyNames: Set<String> {
+        Set(renamed.keys).union(sharedTextNames.keys)
+    }
+
+    /// Rewrites any older name into the modern one it means, and drops it.
+    ///
+    /// Applied whenever a setting is changed, so a configuration written before
+    /// a rename upgrades itself the first time it is touched rather than
+    /// carrying two spellings of the same thing around for ever. A modern name
+    /// already present wins — it is the more specific statement of intent.
+    static func upgrade(_ params: [String: String]) -> [String: String] {
+        var upgraded = params
+        for (old, new) in renamed {
+            guard let value = upgraded.removeValue(forKey: old) else { continue }
+            if upgraded[new] == nil { upgraded[new] = value }
+        }
+        for (old, targets) in sharedTextNames {
+            guard let value = upgraded.removeValue(forKey: old) else { continue }
+            for target in targets where upgraded[target] == nil {
+                upgraded[target] = value
+            }
+        }
+        return upgraded
+    }
+
     static let renamed: [String: String] = [
         "words": "messages",
         "showWords": "showMessages",
@@ -440,7 +476,20 @@ enum ConfigParams {
         var appliers: [(inout MatrixConfig) -> Void] = []
         var setKeys = Set<String>()
 
-        for (name, raw) in params.sorted(by: { $0.key < $1.key }) {
+        // Older spellings first, so a modern name always has the last word.
+        //
+        // This was a real bug, and a quiet one. The sort used to be by name
+        // alone, which put messageCorrupt before wordCorrupt and
+        // messageLegibility before textLegibility — so a setting saved under
+        // its old name overwrote the new one every time, and the slider for it
+        // snapped back to the old value on every drag. It looked like a frozen
+        // control, not like a link disagreeing with itself.
+        let byPrecedence = { (a: (key: String, value: String), b: (key: String, value: String)) -> Bool in
+            let oldA = ConfigParams.legacyNames.contains(a.key)
+            let oldB = ConfigParams.legacyNames.contains(b.key)
+            return oldA == oldB ? a.key < b.key : oldA
+        }
+        for (name, raw) in params.sorted(by: byPrecedence) {
             guard let spec = specs[name] else {
                 result.unknown.append(name)
                 continue

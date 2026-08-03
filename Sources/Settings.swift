@@ -212,7 +212,12 @@ final class Settings {
     }
 
     func set(_ name: String, _ value: String?) {
-        var params = parameters
+        // Upgraded on the way past. A configuration saved before a rename holds
+        // both spellings the moment anything is changed, and two spellings of
+        // one setting is a configuration that contradicts itself — which showed
+        // up as controls that would not move. Touching anything now settles the
+        // whole set on today's names, keeping what the old ones meant.
+        var params = ConfigParams.upgrade(parameters)
         if let value, !value.isEmpty {
             params[name] = value
         } else {
