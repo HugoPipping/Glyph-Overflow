@@ -19,6 +19,7 @@ final class ClockWindow: NSObject, NSWindowDelegate {
     private var check24: NSButton!
     private var secondsCheck: NSButton!
     private var dateCheck: NSButton!
+    private var orientationPopup: NSPopUpButton!
     private var positionPopup: NSPopUpButton!
     private var sizeSlider: ValueSlider!
     private var everyField: NSTextField!
@@ -37,6 +38,7 @@ final class ClockWindow: NSObject, NSWindowDelegate {
     static let defaultFontItem = "(default — \(MatrixConfig.defaultTextFont))"
     static let styles = ["shape", "letters"]
     static let positions = ["centre", "top", "bottom", "random"]
+    static let orientations = ["horizontal", "vertical"]
     static let colours = ["palette", "cursor"]
 
     /// Below this many columns there are not enough cells to make a letter out
@@ -94,11 +96,18 @@ final class ClockWindow: NSObject, NSWindowDelegate {
                                   sameRow: true, offset: 105)
         dateCheck = form.check("Date", "clockDateCheck", width: 100, offset: 210)
 
+        orientationPopup = form.popup("Direction", ClockWindow.orientations,
+                                      "clockOrientationPopup")
+        orientationPopup.toolTip = "Vertical runs the time down a column, with the date "
+            + "carrying on below it in the same column. In letters style it is written by "
+            + "one of the rain's own drops, the way a message is."
         positionPopup = form.popup("Position", ClockWindow.positions, "clockPositionPopup")
         sizeSlider = form.slider("Size", "clockSize", min: 0.05, max: 0.8)
         everyField = form.numberField("Show every (s)", "clockEveryField")
         everyField.toolTip = "0 keeps the clock on screen, which is usually what a "
-            + "clock is for."
+            + "clock is for. In letters style the clock is written once and then keeps "
+            + "time where it stands \u{2014} except a vertical one placed at random, which "
+            + "gives up its column after this many seconds and is written somewhere else."
         holdField = form.numberField("Stay for (s)", "clockHoldField")
 
         form.gap()
@@ -142,6 +151,10 @@ final class ClockWindow: NSObject, NSWindowDelegate {
         check24.state = config.clock24 ? .on : .off
         secondsCheck.state = config.clockSeconds ? .on : .off
         dateCheck.state = config.clockDate ? .on : .off
+        orientationPopup.selectItem(withTitle:
+            ClockWindow.orientations.contains(config.clockOrientation)
+                ? config.clockOrientation : "horizontal")
+        orientationPopup.isEnabled = config.clock && config.clockStyle == "letters"
         positionPopup.selectItem(withTitle:
             ClockWindow.positions.contains(config.clockPosition)
                 ? config.clockPosition : "centre")
@@ -209,6 +222,8 @@ final class ClockWindow: NSObject, NSWindowDelegate {
             settings.set("clockSeconds", secondsCheck.state == .on ? "true" : nil)
         case dateCheck:
             settings.set("clockDate", dateCheck.state == .on ? "true" : nil)
+        case orientationPopup:
+            settings.set("clockOrientation", pick(orientationPopup, default: "horizontal"))
         case positionPopup:
             settings.set("clockPosition", pick(positionPopup, default: "centre"))
         case everyField:

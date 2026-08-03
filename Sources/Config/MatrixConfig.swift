@@ -193,6 +193,12 @@ struct MatrixConfig {
     var clockDate = false
     /// Cap height as a share of the grid's height, in shape style.
     var clockSize: Double = 0.3
+    /// "horizontal" · "vertical" — down a column, as the code falls.
+    ///
+    /// In letters style a vertical clock is written by one of the rain's own
+    /// drops, the way a message is, and the date carries on down the same
+    /// column beneath the time.
+    var clockOrientation = "horizontal"
     /// "centre" · "top" · "bottom" · "random"
     var clockPosition = "centre"
     /// Seconds between appearances. 0 keeps it on screen, which is what a

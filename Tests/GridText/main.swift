@@ -128,7 +128,9 @@ if let box = bounds(long, threshold: 0.2) {
 print("")
 print("— text written one character per cell —")
 
-let alphabet = Array("0123456789: ABCDEFGHIJKLMNOPQRSTUVWXYZ")
+// The full stop is on the end so the indices before it stay put. The clock's
+// own atlas has one, and a date without its separators is not a date.
+let alphabet = Array("0123456789: ABCDEFGHIJKLMNOPQRSTUVWXYZ.")
 func index(of character: Character) -> Int? { alphabet.firstIndex(of: character) }
 
 var letters = GridText.Grid(columns: 40, rows: 40)
@@ -719,6 +721,54 @@ let downView = GridTextDirector.ActiveWordView(
 check("a vertical one waits for all of itself, then leaves as a block",
       exitDirector.rainWritten(downView, time: 2.5).fades.allSatisfy { $0 == 1 },
       "\(exitDirector.rainWritten(downView, time: 2.5).fades)")
+
+// MARK: - A clock the rain writes
+//
+// In letters style the clock arrives the way a message does — it waits for one
+// of the rain's own drops and is written in its wake — and after that it is not
+// rewritten: the digits change where they stand. A clock that had to wait for
+// rain every minute would spend most of its life telling you nothing.
+
+var vClock = MatrixConfig()
+vClock.clock = true
+vClock.clockStyle = "letters"
+vClock.clockOrientation = "vertical"
+vClock.clockPosition = "centre"
+vClock.clockDate = true
+vClock.clockSeconds = true
+let vDirector = GridTextDirector(config: vClock, now: { moment(9, 5, 7) })
+func vGrid(_ time: Double) -> GridText.Grid {
+    vDirector.grid(columns: gridSize, rows: gridSize, time: time,
+                   screenAspect: 1.6, indexOfCharacter: index)
+}
+vDirector.observe(cursors: rain(cursorAt: nil), columns: gridSize, time: 0)
+_ = vGrid(0)
+check("a written clock shows nothing until a drop comes by",
+      lit(vGrid(1), threshold: 0.01) == 0, "\(lit(vGrid(1), threshold: 0.01)) cells")
+
+var vt = 1.0
+for row in 0..<gridSize {
+    vt += 0.05
+    vDirector.observe(cursors: rainAcross(row: row), columns: gridSize, time: vt)
+    _ = vGrid(vt)
+}
+let written = vGrid(vt)
+let claimed = written.cells.indices.filter { written.cells[$0].emphasis > 0.01 }
+check("and is written down a single column once one has",
+      Set(claimed.map { $0 % gridSize }).count == 1,
+      "columns \(Set(claimed.map { $0 % gridSize }).sorted())")
+// "09:05:07" and "5.8.2026" with a blank between them: seventeen cells.
+check("with the date carried on down the same column below the time",
+      claimed.count == 17, "\(claimed.count) cells")
+check("every one of them is the clock's, not a message's",
+      claimed.allSatisfy { written.cells[$0].fromClock })
+
+// It keeps time where it stands rather than waiting to be written again.
+let later = vDirector.grid(columns: gridSize, rows: gridSize, time: vt + 90,
+                           screenAspect: 1.6, indexOfCharacter: index)
+check("and it stays put rather than being written afresh",
+      later.cells.filter { $0.emphasis > 0.01 }.count == 17,
+      "\(later.cells.filter { $0.emphasis > 0.01 }.count) cells")
 
 // MARK: - The older spellings still work
 //

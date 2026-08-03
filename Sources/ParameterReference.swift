@@ -234,6 +234,12 @@ enum ParameterReference {
             Entry(name: "clockSize",
                   summary: "How tall the time is, as a share of the screen.",
                   values: "0.05 to 1", defaultValue: "0.3"),
+            Entry(name: "clockOrientation",
+                  summary: "Across, or downward as the code falls. Vertical runs the time "
+                         + "down a column and carries the date on down the same column "
+                         + "below it.",
+                  values: "horizontal · vertical", defaultValue: "horizontal",
+                  note: "Letters style only; a shape is drawn as a shape either way."),
             Entry(name: "clockPosition", summary: "Where it sits.",
                   values: "centre · top · bottom · random", defaultValue: "centre"),
             Entry(name: "clockEvery",
