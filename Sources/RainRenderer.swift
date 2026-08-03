@@ -510,6 +510,26 @@ final class RainRenderer {
                                    Float(set.definition.glyphTextureGridSize.1)), map)
         }
 
+        /// The clock's own alphabet, cut out of the matrix code's glyphs and
+        /// shipped as an atlas rather than built from a typeface. Twelve cells,
+        /// in a fixed order, so the map is the order.
+        func codeAtlas() -> (texture: MTLTexture, grid: SIMD2<Float>, index: [Character: Int])? {
+            guard let texture = try? TextureLoader.loadFont(MatrixConfig.clockCodeFont,
+                                                            device: device)
+            else {
+                RainRenderer.fail("could not load the clock's own glyphs")
+                return nil
+            }
+            var map: [Character: Int] = [:]
+            for (i, character) in MatrixConfig.clockCodeCharacters.enumerated() {
+                map[character] = i
+            }
+            return (texture,
+                    SIMD2(Float(MatrixConfig.clockCodeGrid.columns),
+                          Float(MatrixConfig.clockCodeGrid.rows)),
+                    map)
+        }
+
         var builtIndex: [Character: Int] = [:]
         var builtAtlas: MTLTexture?
         var builtClockIndex: [Character: Int] = [:]
@@ -517,7 +537,21 @@ final class RainRenderer {
         if !textDirector.isIdle {
             let wordFace = config.resolvedMessageFont
             let clockFace = config.resolvedClockFont
-            if wordFace == clockFace {
+            if config.clockUsesCode {
+                // The clock is set in the rain's own code; the messages still
+                // need a typeface of their own.
+                if let code = codeAtlas() {
+                    builtClockAtlas = code.texture
+                    clockGrid = code.grid
+                    builtClockIndex = code.index
+                }
+                if let words = atlas(face: wordFace,
+                                     characters: textDirector.messageCharacters()) {
+                    builtAtlas = words.texture
+                    messageGrid = words.grid
+                    builtIndex = words.index
+                }
+            } else if wordFace == clockFace {
                 // The same face serves both, so build it once and let the two
                 // share it — no second texture, no second upload.
                 if let one = atlas(face: wordFace,

@@ -310,6 +310,10 @@ extension MatrixConfig {
     /// shapes drawn on the GPU. Lives here rather than on the config itself
     /// because the config layer is compiled alone for the parity test, with no
     /// CoreText in scope.
+    /// True when the clock is set in the rain's own code rather than a
+    /// typeface — which is what an empty `clockFont` now means.
+    var clockUsesCode: Bool { clockFont.isEmpty }
+
     var resolvedClockFont: String { Self.face(clockFont, bold: clockBold) }
     var resolvedMessageFont: String { Self.face(messageFont, bold: messageBold) }
 

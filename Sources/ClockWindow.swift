@@ -31,6 +31,9 @@ final class ClockWindow: NSObject, NSWindowDelegate {
     private var colorPopup: NSPopUpButton!
     private var warningLabel: NSTextField!
 
+    /// The clock's default is not a typeface at all: it is the rain's own code,
+    /// cut down to the twelve marks a clock needs.
+    static let codeFontItem = "(the rain's own code)"
     static let defaultFontItem = "(default — \(MatrixConfig.defaultTextFont))"
     static let styles = ["shape", "letters"]
     static let positions = ["centre", "top", "bottom", "random"]
@@ -111,11 +114,14 @@ final class ClockWindow: NSObject, NSWindowDelegate {
         fadeSlider.toolTip = "Shape style only. In letters style the clock fades over the "
             + "rain's own trail, which has no setting."
         fontPopup = form.popup("Typeface",
-                               [ClockWindow.defaultFontItem] + FontOutlines.installedFamilies(),
+                               [ClockWindow.codeFontItem] + FontOutlines.installedFamilies(),
                                "clockFontPopup")
+        fontPopup.toolTip = "The rain's own code has exactly the twelve marks a clock "
+            + "needs — ten digits, a colon and a full stop — taken from the film's font "
+            + "and turned the right way round. Any other typeface is used as it is."
         boldCheck = form.check("Bold", "clockBoldCheck")
         boldCheck.toolTip = "Uses the family's own bold face. A family without one is left "
-            + "as it is."
+            + "as it is. Nothing to do with the rain's own code, which has one weight."
         colorPopup = form.popup("Colour", ClockWindow.colours, "clockColorPopup")
         colorPopup.toolTip = "palette takes the rain's own colours; cursor uses the cursor "
             + "colour, usually white, which makes the clock stand out."
@@ -146,7 +152,7 @@ final class ClockWindow: NSObject, NSWindowDelegate {
         legibilitySlider.value = config.clockLegibility
         fadeSlider.value = config.clockFade
         fontPopup.selectItem(withTitle: config.clockFont.isEmpty
-                             ? ClockWindow.defaultFontItem : config.clockFont)
+                             ? ClockWindow.codeFontItem : config.clockFont)
         if fontPopup.indexOfSelectedItem < 0 { fontPopup.selectItem(at: 0) }
         boldCheck.state = config.clockBold ? .on : .off
         colorPopup.selectItem(withTitle:
@@ -162,9 +168,14 @@ final class ClockWindow: NSObject, NSWindowDelegate {
         for control in [stylePopup, positionPopup, fontPopup, colorPopup] as [NSControl] {
             control.isEnabled = config.clock
         }
-        for control in [check24, secondsCheck, dateCheck, boldCheck] as [NSControl] {
+        for control in [check24, secondsCheck, dateCheck] as [NSControl] {
             control.isEnabled = config.clock
         }
+        // The rain's own code has one weight, and no letters: nothing to
+        // embolden, and no AM or PM to show.
+        boldCheck.isEnabled = config.clock && !config.clockUsesCode
+        check24.isEnabled = config.clock
+            && !(config.clockUsesCode && config.clockStyle == "letters")
         legibilitySlider.isEnabled = config.clock
 
         if config.clock, config.clockStyle == "shape",

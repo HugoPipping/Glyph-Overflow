@@ -292,7 +292,8 @@ struct MatrixConfig {
     /// Seconds of fade at each end of an appearance. Shape style only —
     /// glyph-space text fades over `rainTrailSeconds` instead.
     var clockFade: Double = 0.8
-    /// Typeface for the clock. Empty means `defaultTextFont`.
+    /// Typeface for the clock. Empty means the rain's own code — see
+    /// `clockCodeFont`.
     var clockFont = ""
     /// Draw the clock in the family's bold face.
     ///
@@ -321,6 +322,20 @@ struct MatrixConfig {
     /// layer is built on its own for the parity test and cannot see the font
     /// code.)
     static let defaultTextFont = "Optima"
+
+    /// The clock's own alphabet, cut out of the matrix code's own glyphs.
+    ///
+    /// A clock needs ten digits, a colon and a full stop, and the film's font
+    /// very nearly has them already — some the right way round, some mirrored,
+    /// the 3 upside down, and a 6 that is a 9 turned over. So the default clock
+    /// is set in the rain's own code rather than in a typeface that has nothing
+    /// to do with it. Naming a typeface in `clockFont` replaces it.
+    ///
+    /// Built by `make clock-glyphs`; see Tools/ClockGlyphs.
+    static let clockCodeFont = "clockcode_msdf"
+    /// What that atlas holds, in the order it holds it.
+    static let clockCodeCharacters = "0123456789:."
+    static let clockCodeGrid = (columns: 4, rows: 3)
 
     // MARK: Glyphs from any font
     //

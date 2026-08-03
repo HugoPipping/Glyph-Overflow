@@ -622,6 +622,30 @@ for (position, expected) in [("top", 0.24), ("centre", 0.52), ("bottom", 0.80)] 
     }
 }
 
+// The clock's default is not a typeface: it is the rain's own code, cut down to
+// the twelve marks a clock needs. Asking for a typeface instead has to change
+// what reaches the screen, or the atlas is not being used.
+checks += 1
+let codeClock = "numColumns=40&skipIntro=true&clock=true&clockStyle=letters"
+    + "&clockLegibility=1&clockPosition=centre&clockSeconds=true"
+if let bare = bareRain,
+   let inCode = renderFrame(codeClock, width: 960, height: 600),
+   let inType = renderFrame(codeClock + "&clockFont=Helvetica", width: 960, height: 600),
+   let codeBand = extraBand(inCode, against: bare),
+   let codeLit = brightPixels(inCode, x: middle, y: codeBand),
+   let typeLit = brightPixels(inType, x: middle, y: codeBand) {
+    if codeLit > 100, typeLit > 100, codeLit != typeLit {
+        print("✓ \("the clock in code".padding(toLength: 26, withPad: " ", startingAt: 0))"
+              + "\(codeLit) lit, against \(typeLit) in a typeface")
+    } else {
+        failures += 1
+        print("✗ the clock's own alphabet: \(codeLit) lit, typeface \(typeLit)")
+    }
+} else {
+    failures += 1
+    print("✗ the clock's own alphabet: produced no image")
+}
+
 // Nothing configured must cost nothing and change nothing.
 render("no text asked for", plainRain, standard)
 

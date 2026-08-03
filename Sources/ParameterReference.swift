@@ -329,11 +329,19 @@ enum ParameterReference {
                       + "the rain's own trail, the time a cell takes to go dark once a "
                       + "drop has passed it."),
             Entry(name: "clockFont",
-                  summary: "Typeface for the clock. Empty uses the default, which is a "
-                         + "moderate sans — the whole alphabet shares one baseline and "
-                         + "one scale, so extremes of height or weight cost legibility.",
+                  summary: "Typeface for the clock. Empty — the default — is not a "
+                         + "typeface at all but the rain's own code, cut down to the "
+                         + "twelve marks a clock needs.",
                   values: "any installed family",
-                  defaultValue: MatrixConfig.defaultTextFont),
+                  defaultValue: "the rain's own code",
+                  note: "The film's font very nearly has a clock in it already: 0, 1, 7 "
+                      + "and 8 stand as they are, 2, 5 and 9 are mirrored, the 3 is upside "
+                      + "down, the 4 has a rule under it, and a 6 is a 9 turned over. The "
+                      + "full stop is the colon with its upper dot cut away. Built by "
+                      + "make clock-glyphs. It has no letters, so a twelve-hour clock set "
+                      + "in it goes without AM or PM, and no second weight, so clockBold "
+                      + "does nothing. Shape style draws letterforms rather than cells "
+                      + "and uses a real typeface whatever this says."),
             Entry(name: "clockBold",
                   summary: "Draws the clock in the family's own bold face. A family "
                          + "without one is left as it is. Very heavy faces can close up "

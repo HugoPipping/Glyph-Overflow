@@ -172,9 +172,20 @@ final class GridTextDirector {
         formatter.locale = Locale(identifier: "en_US_POSIX")
         var format = config.clock24 ? "HH:mm" : "h:mm"
         if config.clockSeconds { format += ":ss" }
-        if !config.clock24 { format += " a" }
+        // AM and PM are letters, and the rain's own code has none — it has ten
+        // digits, a colon and a full stop and nothing else. A twelve-hour clock
+        // set in it simply goes without the suffix rather than showing two gaps
+        // where the letters could not be found.
+        if !config.clock24, !clockIsCode { format += " a" }
         formatter.dateFormat = format
         return formatter.string(from: now())
+    }
+
+    /// True when the clock is set in the rain's own code at the rain's own
+    /// scale. Shape style draws letterforms with CoreText and so needs a real
+    /// typeface, whatever the clock is otherwise set to.
+    private var clockIsCode: Bool {
+        config.clockUsesCode && config.clockStyle == "letters"
     }
 
     /// Builds the grid for this moment.
@@ -325,7 +336,8 @@ final class GridTextDirector {
     func clockCharacters() -> String {
         guard config.clock else { return "" }
         // Every digit, not just the ones the clock happens to show now.
-        var characters = "0123456789:APM "
+        var characters = "0123456789:"
+        if !clockIsCode { characters += "APM " }
         if config.clockDate { characters += "." }
         return characters
     }

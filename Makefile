@@ -109,6 +109,18 @@ $(BUILD)/test-config: $(CONFIG_SRC) Tests/ConfigParity/main.swift
 		-target arm64-apple-macos$(DEPLOY) \
 		$(CONFIG_SRC) Tests/ConfigParity/main.swift -o $@
 
+# The clock's own alphabet, cut out of the matrix code's. Not part of a normal
+# build — the atlas is committed — but kept so the derivation is reproducible
+# rather than a mystery PNG.
+clock-glyphs:
+	@mkdir -p $(BUILD)
+	swiftc -swift-version 5 -O -framework AppKit \
+		-target arm64-apple-macos$(DEPLOY) \
+		Tools/ClockGlyphs/main.swift -o $(BUILD)/clock-glyphs
+	@$(BUILD)/clock-glyphs Resources/fonts/matrixcode_msdf.png Resources/fonts
+	@rm -f Resources/fonts/clockcode-preview.png Resources/fonts/clock-colon-msdf.png
+	@echo "wrote Resources/fonts/clockcode_msdf.png"
+
 test-config: $(BUILD)/test-config
 	@$(BUILD)/test-config
 
@@ -240,7 +252,7 @@ run-app: $(APP)
 # ---- release -----------------------------------------------------------
 # Both bundles plus install notes, zipped for handing to someone.
 
-VERSION := 0.21.0
+VERSION := 0.22.0
 RELEASE := $(BUILD)/GlyphOverflow-$(VERSION)
 
 # Never cleaned. Every release build is copied here so previous versions stay
