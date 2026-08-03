@@ -32,11 +32,29 @@ import UniformTypeIdentifiers
 /// exact rather than painted on, and the new edge is a real edge that all three
 /// channels agree about.
 struct Cut {
-    /// How far down the cell the cut sits, 0 at the top and 1 at the bottom.
+    /// How far down the cell the cut sits, in pixels from the top.
     let at: Double
     /// Which side survives it.
     let keeps: Side
+    /// A column that carries on past the cut, and how far down it goes. The
+    /// four needs this: the rule under it has to come off, but its leg runs
+    /// down *through* that rule to the baseline, and a straight cut takes the
+    /// leg off with the rule and leaves the digit sitting short.
+    var spare: (fromX: Double, toY: Double)?
+
     enum Side { case above, below }
+
+    /// Signed distance to the region this keeps, positive inside.
+    ///
+    /// Half-planes combine the way regions do: an intersection is the smaller
+    /// of two distances and a union is the larger. The spared column is a box —
+    /// three half-planes intersected — joined to the kept side of the cut.
+    func distance(x: Double, y: Double) -> Double {
+        let acrossCut = keeps == .above ? at - y : y - at
+        guard let spare else { return acrossCut }
+        let box = min(x - spare.fromX, spare.toY - y)
+        return max(acrossCut, box)
+    }
 }
 
 enum Turn {
@@ -63,7 +81,12 @@ let recipe: [(character: Character, cell: Int, turn: Turn, cut: Cut?, drop: Int)
     // Already the right way round, and already a four — but with a rule ruled
     // under it. The bar comes off with a straight cut; what is left of the stem
     // still hangs below the crossbar, which is what makes it a four.
-    ("4", 49, .asIs, Cut(at: 0.82, keeps: .above), 0),
+    // The rule under it comes off; the leg is spared down to the baseline, so
+    // the four stands as tall as the eight beside it.
+    // Half-pixel boundaries throughout: a cut laid exactly on a row leaves that
+    // row sitting on the threshold, which counts as inside, so the first row of
+    // the rule survived the first attempt. Between rows there is no argument.
+    ("4", 49, .asIs, Cut(at: 53.5, keeps: .above, spare: (fromX: 38.5, toY: 55.5)), 0),
     ("5", 44, .mirror, nil, 0),
     ("6", 53, .flip, nil, 0),
     ("7", 38, .asIs, nil, 0),
@@ -73,7 +96,7 @@ let recipe: [(character: Character, cell: Int, turn: Turn, cut: Cut?, drop: Int)
     // The colon with its upper mark cut away. A full stop is the lower dot of
     // a colon, which is exactly what this leaves — so it is the code's own
     // mark rather than something borrowed from a typeface.
-    (".", 7, .asIs, Cut(at: 0.55, keeps: .below), 9),
+    (".", 7, .asIs, Cut(at: 35, keeps: .below, spare: nil), 9),
 ]
 
 /// The same range the atlas was built with; see GlyphAtlasBuilder.
@@ -145,11 +168,9 @@ func place(sourceCell: Int, at destination: Int, turn: Turn, cut: Cut?, drop: In
             let to = ((dy + y) * outColumns * cell + (dx + x)) * 4
             for channel in 0..<4 { atlas[to + channel] = source.pixels[from + channel] }
             guard let cut else { continue }
-            // Distance to the cut, positive on the side that is kept.
-            // Measured where the ink is, so sliding a glyph carries its cut
-            // along with it rather than trimming somewhere new.
-            let fromCut = cut.at * Double(cell) - Double(lifted)
-            let kept = cut.keeps == .above ? fromCut : -fromCut
+            // Measured where the ink is, so sliding a glyph carries its trim
+            // along with it rather than cutting somewhere new.
+            let kept = cut.distance(x: Double(rx), y: Double(lifted))
             let value = 0.5 + kept / pxRange
             let encoded = UInt8(max(0, min(255, (value * 255).rounded())))
             for channel in 0..<3 {
