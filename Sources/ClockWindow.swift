@@ -22,6 +22,8 @@ final class ClockWindow: NSObject, NSWindowDelegate {
     private var orientationPopup: NSPopUpButton!
     private var positionPopup: NSPopUpButton!
     private var sizeSlider: ValueSlider!
+    private var dateSizeSlider: ValueSlider!
+    private var dateGapSlider: ValueSlider!
     private var everyField: NSTextField!
     private var holdField: NSTextField!
 
@@ -64,7 +66,7 @@ final class ClockWindow: NSObject, NSWindowDelegate {
             // Tall enough for every row with room to spare underneath — the
             // panel test measures that, because the first version of the window
             // this was split from ran forty points off the bottom edge.
-            contentRect: NSRect(x: 0, y: 0, width: 560, height: 560),
+            contentRect: NSRect(x: 0, y: 0, width: 560, height: 650),
             styleMask: [.titled, .closable], backing: .buffered, defer: false)
         window.title = "Clock"
         super.init()
@@ -79,7 +81,7 @@ final class ClockWindow: NSObject, NSWindowDelegate {
     }
 
     private func build() {
-        form = FormLayout(width: 560, height: 560, target: self,
+        form = FormLayout(width: 560, height: 650, target: self,
                           action: #selector(changed(_:))) { [weak self] key, value in
             self?.sliderChanged(key, value)
         }
@@ -103,6 +105,12 @@ final class ClockWindow: NSObject, NSWindowDelegate {
             + "one of the rain's own drops, the way a message is."
         positionPopup = form.popup("Position", ClockWindow.positions, "clockPositionPopup")
         sizeSlider = form.slider("Size", "clockSize", min: 0.05, max: 0.8)
+        dateSizeSlider = form.slider("Date size", "clockDateSize", min: 0.1, max: 1.5)
+        dateSizeSlider.toolTip = "The date's size as a share of the time's. Shape style "
+            + "only \u{2014} in letters style everything is one character per cell."
+        dateGapSlider = form.slider("Date below by", "clockDateGap", min: 0, max: 2)
+        dateGapSlider.toolTip = "How far the date sits under the time, as a share of the "
+            + "time's size."
         everyField = form.numberField("Show every (s)", "clockEveryField")
         everyField.toolTip = "0 keeps the clock on screen, which is usually what a "
             + "clock is for. In letters style the clock is written once and then keeps "
@@ -159,6 +167,8 @@ final class ClockWindow: NSObject, NSWindowDelegate {
             ClockWindow.positions.contains(config.clockPosition)
                 ? config.clockPosition : "centre")
         sizeSlider.value = config.clockSize
+        dateSizeSlider.value = config.clockDateSize
+        dateGapSlider.value = config.clockDateGap
         everyField.stringValue = ClockWindow.format(config.clockEvery)
         holdField.stringValue = ClockWindow.format(config.clockHold)
 
@@ -175,6 +185,10 @@ final class ClockWindow: NSObject, NSWindowDelegate {
         // Shape style needs the grid to be fine enough to make a letter out of,
         // and there is nothing about the control itself that says so.
         sizeSlider.isEnabled = config.clock && config.clockStyle == "shape"
+        // Both only mean anything for a shape with a date under it.
+        let datedShape = config.clock && config.clockStyle == "shape" && config.clockDate
+        dateSizeSlider.isEnabled = datedShape
+        dateGapSlider.isEnabled = datedShape
         // The fade is only a setting in shape style: glyph-space text takes the
         // rain's own trail.
         fadeSlider.isEnabled = config.clock && config.clockStyle == "shape"

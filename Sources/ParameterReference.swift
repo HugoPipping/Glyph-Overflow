@@ -240,6 +240,15 @@ enum ParameterReference {
                          + "below it.",
                   values: "horizontal · vertical", defaultValue: "horizontal",
                   note: "Letters style only; a shape is drawn as a shape either way."),
+            Entry(name: "clockDateSize",
+                  summary: "The date's size, as a share of the time's.",
+                  values: "0.1 to 1.5", defaultValue: "0.42",
+                  note: "Shape style only. In letters style everything is one character "
+                      + "per cell and there is no size to set."),
+            Entry(name: "clockDateGap",
+                  summary: "How far the date sits below the time, as a share of the "
+                         + "time's size.",
+                  values: "0 to 2", defaultValue: "0.18"),
             Entry(name: "clockPosition", summary: "Where it sits.",
                   values: "centre · top · bottom · random", defaultValue: "centre"),
             Entry(name: "clockEvery",

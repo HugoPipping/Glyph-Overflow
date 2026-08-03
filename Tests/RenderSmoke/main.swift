@@ -669,6 +669,34 @@ if let shy = renderFrame(shapeClock + "&clockLegibility=0"),
     print("✗ legibility on a shape clock: produced no image")
 }
 
+// The date under a shape clock has a size and a distance of its own.
+checks += 1
+let datedClock = "numColumns=60&skipIntro=true&clock=true&clockStyle=shape"
+    + "&clockSize=0.25&clockDate=true&clockLegibility=1"
+if let small = renderFrame(datedClock + "&clockDateSize=0.2&clockDateGap=0.1"),
+   let large = renderFrame(datedClock + "&clockDateSize=1&clockDateGap=0.1"),
+   let far = renderFrame(datedClock + "&clockDateSize=0.2&clockDateGap=1.8"),
+   let smallLit = brightPixels(small, x: middle, y: 0.0...1.0),
+   let largeLit = brightPixels(large, x: middle, y: 0.0...1.0),
+   let nearBand = extraBand(small, against: renderFrame("numColumns=60&skipIntro=true")
+                            ?? small),
+   let farBand = extraBand(far, against: renderFrame("numColumns=60&skipIntro=true") ?? far) {
+    let grew = largeLit > smallLit + 200
+    let moved = abs((farBand.lowerBound + farBand.upperBound)
+                    - (nearBand.lowerBound + nearBand.upperBound)) > 0.02
+    if grew && moved {
+        print("✓ \("the date has its own size".padding(toLength: 26, withPad: " ", startingAt: 0))"
+              + "\(smallLit) lit small, \(largeLit) large; and it moves down")
+    } else {
+        failures += 1
+        print("✗ the date's size or distance does nothing: "
+              + "\(smallLit) vs \(largeLit) lit, bands \(nearBand) and \(farBand)")
+    }
+} else {
+    failures += 1
+    print("✗ the date's size: produced no image")
+}
+
 // Nothing configured must cost nothing and change nothing.
 render("no text asked for", plainRain, standard)
 

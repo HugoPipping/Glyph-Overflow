@@ -199,6 +199,11 @@ struct MatrixConfig {
     /// drops, the way a message is, and the date carries on down the same
     /// column beneath the time.
     var clockOrientation = "horizontal"
+    /// The date's size, as a share of the time's. Shape style only — in letters
+    /// style everything is one character per cell and there is no size to set.
+    var clockDateSize: Double = 0.42
+    /// How far the date sits below the time, as a share of the time's size.
+    var clockDateGap: Double = 0.18
     /// "centre" · "top" · "bottom" · "random"
     var clockPosition = "centre"
     /// Seconds between appearances. 0 keeps it on screen, which is what a

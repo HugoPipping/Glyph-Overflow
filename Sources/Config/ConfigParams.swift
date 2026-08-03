@@ -202,6 +202,10 @@ enum ConfigParams {
         t["clockSize"] = number("clockSize", lo: 0.05, hi: 1) { c, v in c.clockSize = v }
         t["clockPosition"] = text("clockPosition") { c, v in c.clockPosition = v }
         t["clockOrientation"] = text("clockOrientation") { c, v in c.clockOrientation = v }
+        t["clockDateSize"] = number("clockDateSize", lo: 0.1, hi: 1.5) { c, v in
+            c.clockDateSize = v
+        }
+        t["clockDateGap"] = number("clockDateGap", lo: 0, hi: 2) { c, v in c.clockDateGap = v }
         t["clockEvery"] = number("clockEvery", lo: 0, hi: 3600) { c, v in c.clockEvery = v }
         t["clockHold"] = number("clockHold", lo: 0.5, hi: 3600) { c, v in c.clockHold = v }
 
@@ -404,7 +408,8 @@ enum ConfigParams {
         "fontFamily", "fontFile", "glyphs",
         "clickRipples", "clickRipplesAtPointer", "clickRippleSpeed",
         "clock", "clockStyle", "clock24", "clockSeconds", "clockDate", "clockSize",
-        "clockPosition", "clockOrientation", "clockEvery", "clockHold",
+        "clockPosition", "clockOrientation", "clockDateSize", "clockDateGap",
+        "clockEvery", "clockHold",
         "messages", "showMessages", "messageStyle", "messageSize", "messagePlacement",
         "messageOrientation", "messageOrder", "messageReveal", "messageExit", "messageCorrupt",
         "messageEvery", "messageHold",

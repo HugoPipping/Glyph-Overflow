@@ -138,7 +138,8 @@ enum GridText {
                       heightFraction: Double,
                       placement: Placement,
                       screenAspect: Float,
-                      fade: Double) {
+                      fade: Double,
+                      gapFraction: Double = 0.18) {
 
         let drawable = lines.filter {
             !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -209,7 +210,7 @@ enum GridText {
             guard measured.allSatisfy({ $0.width > 0 }) else { return }
         }
 
-        let gap = CGFloat(basePointSize) * 0.18
+        let gap = CGFloat(basePointSize) * CGFloat(max(0, gapFraction))
         let totalHeight = measured.reduce(CGFloat(0)) { $0 + $1.ascent + $1.descent }
             + gap * CGFloat(max(0, measured.count - 1))
 

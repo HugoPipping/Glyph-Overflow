@@ -391,7 +391,8 @@ final class GridTextDirector {
             // alphabet into an atlas that otherwise needs ten digits and two
             // marks.
             dateFormatter.dateFormat = "d.M.yyyy"
-            lines.append((dateFormatter.string(from: now()), 0.42))
+            lines.append((dateFormatter.string(from: now()),
+                          max(0.1, config.clockDateSize)))
         }
         return lines
     }
@@ -476,7 +477,8 @@ final class GridTextDirector {
                     GridText.shape(lines: clockLines(), in: &clock,
                                    fontNamed: config.resolvedClockFont,
                                    heightFraction: config.clockSize, placement: placement,
-                                   screenAspect: screenAspect, fade: fade)
+                                   screenAspect: screenAspect, fade: fade,
+                                   gapFraction: config.clockDateGap)
                 }
                 for index in clock.cells.indices where clock.cells[index].emphasis > 0 {
                     clock.cells[index].fromClock = true
