@@ -250,20 +250,39 @@ fragment float4 raindropFragment(ComputeVaryings in [[stage_in]],
 // kind of cell it is, and which of the two put it there — because the state
 // textures have no spare one and a fifth texture for a flag is not worth it.
 //
-//   0  the rain's own glyph
-//   1  a letter of a phrase        2  a blank inside a phrase
-//   3  a letter of the clock       4  a blank inside the clock
+//   0  the rain's own glyph, belonging to nobody
+//   1  a letter        2  a blank inside text   3  text drawing the rain's glyph
+//   +3 again for the same three, when it is the clock rather than a message
+//
+// The third kind is the one that was missing. A cell can be text and still have
+// no letter in it: a shape is picked out of the rain by brightness alone, and a
+// message character that has corrupted goes back to cycling glyphs while
+// keeping the phrase's light. Those cells used to say "rain", so the clock and
+// the messages could not be told apart in them — a shape clock was lit and
+// coloured with the messages' settings, and `clockLegibility` did nothing at
+// all.
 constant float kindRain = 0.0;
-constant float kindWordLetter = 1.0;
-constant float kindWordBlank = 2.0;
-constant float kindClockLetter = 3.0;
-constant float kindClockBlank = 4.0;
+constant float kindLetter = 1.0;
+constant float kindBlank = 2.0;
+constant float kindGlyph = 3.0;
+constant float kindClockOffset = 3.0;
 
 static inline bool cellIsWritten(float kind) { return kind > 0.5; }
-static inline bool cellIsBlank(float kind) {
-    return (kind > 1.5 && kind < 2.5) || kind > 3.5;
+static inline bool cellIsClock(float kind) { return kind > 3.5; }
+/// What the cell is, with the clock offset taken back off.
+static inline float cellKind(float kind) {
+    return cellIsClock(kind) ? kind - kindClockOffset : kind;
 }
-static inline bool cellIsClock(float kind) { return kind > 2.5; }
+static inline bool cellIsBlank(float kind) {
+    float k = cellKind(kind);
+    return k > 1.5 && k < 2.5;
+}
+/// Only a cell holding an actual character draws from a message atlas, and only
+/// such a cell can be the cursor at the head of a phrase being written.
+static inline bool cellIsLetter(float kind) {
+    float k = cellKind(kind);
+    return k > 0.5 && k < 1.5;
+}
 
 // MARK: - Symbol pass
 // R: glyph index   G: age
@@ -333,18 +352,22 @@ fragment float4 symbolFragment(ComputeVaryings in [[stage_in]],
     // 254 means a space inside a phrase: part of the word, drawing nothing.
     // Leaving those cells to the rain puts code falling through the gaps
     // between words, which is not what a written phrase looks like.
+    float whose = fromClock ? kindClockOffset : 0.0;
+
     if (letter == 254.0) {
-        return float4(0.0, 0.0, fromClock ? kindClockBlank : kindWordBlank, emphasis);
+        return float4(0.0, 0.0, kindBlank + whose, emphasis);
     }
 
     if (letter >= 0.0) {
         // A cell showing a letter stops cycling: a word that keeps changing
         // its own characters is not a word.
-        return float4(letter, cursor, fromClock ? kindClockLetter : kindWordLetter,
-                      emphasis);
+        return float4(letter, cursor, kindLetter + whose, emphasis);
     }
 
-    return float4(symbol, age, kindRain, emphasis);
+    // No letter, but still text if anything lit it: a shape, or a character
+    // that has corrupted back into code. It draws the rain's own glyph and goes
+    // on cycling, and it still has to say whose it is.
+    return float4(symbol, age, emphasis > 0.0 ? kindGlyph + whose : kindRain, emphasis);
 }
 
 // MARK: - Effect pass
@@ -708,7 +731,7 @@ static inline float2 getSymbol(float2 uv, float index,
     // film's glyphs while the message is in a typeface anyone can read. The
     // clock has an atlas of its own when its typeface differs from the
     // phrases'; when they match, both of these are the same texture.
-    if (cellIsWritten(kind)) {
+    if (cellIsLetter(kind)) {
         bool fromClock = cellIsClock(kind);
         float2 grid = fromClock ? u.clockGridSize : u.messageGridSize;
         float2 size = fromClock ? u.clockMSDFSize : u.messageMSDFSize;
@@ -830,7 +853,9 @@ fragment float4 rainFragment(RainVaryings in [[stage_in]],
 
     float emphasis = symbolData.a;
     float kind = symbolData.b;
-    bool writtenCursor = cellIsWritten(kind) && !cellIsBlank(kind) && symbolData.g > 0.5;
+    // Only a letter carries the cursor flag; in a cycling cell that channel is
+    // the glyph's age, and reading it as a cursor would light the wrong cells.
+    bool writtenCursor = cellIsLetter(kind) && symbolData.g > 0.5;
     float3 brightness = getBrightness(raindropData, effectData, emphasis, writtenCursor,
                                       cellIsClock(kind),
                                       in.depth, uv, u, baseTexture, glintTexture);

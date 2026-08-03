@@ -646,6 +646,29 @@ if let bare = bareRain,
     print("✗ the clock's own alphabet: produced no image")
 }
 
+// Legibility has to reach a shape clock as well as a written one. They take
+// different routes into the grid — one is drawn large and picked out of the
+// rain, the other written cell by cell — and only the written one was ever
+// checked.
+checks += 1
+let shapeClock = "numColumns=60&skipIntro=true&clock=true&clockStyle=shape&clockSize=0.4"
+if let shy = renderFrame(shapeClock + "&clockLegibility=0"),
+   let loud = renderFrame(shapeClock + "&clockLegibility=1"),
+   let shyLit = meanBrightness(shy, x: middle, y: middle),
+   let loudLit = meanBrightness(loud, x: middle, y: middle) {
+    if loudLit > shyLit * 1.25 {
+        print("✓ \("a shape hears legibility".padding(toLength: 26, withPad: " ", startingAt: 0))"
+              + String(format: "%.3f against %.3f", loudLit, shyLit))
+    } else {
+        failures += 1
+        print(String(format: "✗ legibility does nothing to a shape clock: %.3f against %.3f",
+                     loudLit, shyLit))
+    }
+} else {
+    failures += 1
+    print("✗ legibility on a shape clock: produced no image")
+}
+
 // Nothing configured must cost nothing and change nothing.
 render("no text asked for", plainRain, standard)
 
