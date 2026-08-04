@@ -108,6 +108,37 @@ struct CombineUniformsSwift {
     var bloomStrength: Float = 0.7
 }
 
+/// Must match `struct CRTUniforms` in Rain.metal.
+///
+/// The overall strength setting does not appear here: it is folded into these
+/// values as they are filled in, so the shader receives final numbers.
+struct CRTUniformsSwift {
+    var outputSize = SIMD2<Float>(1, 1)
+    var warp = SIMD2<Float>(0, 0)
+    var fill: Float = 1
+    var corner: Float = 0.15
+    var vignette: Float = 0.3
+    var bezel: Float = 0.85
+
+    var scanSpacing: Float = 4
+    var scanStrength: Float = 0.55
+    var beamBloom: Float = 0.5
+
+    var maskKind: Int32 = 0
+    var maskPitch: Float = 3
+    var maskStrength: Float = 0.5
+    var brightness: Float = 1
+
+    // `float3` is sixteen-byte aligned on both sides, so both languages pad
+    // the same four bytes in ahead of this. Keep it where it is, or check the
+    // arithmetic again if it moves.
+    var glowTint = SIMD3<Float>(1, 1, 1)
+    var decay: Float = 0
+    var flickerGain: Float = 1
+    var roll: Float = 0
+    var rollPosition: Float = 0
+}
+
 /// Must match `struct MirrorUniforms` in Rain.metal.
 struct MirrorUniforms {
     /// x, y, and the time the click happened. A far-past time means inactive,
@@ -321,6 +352,21 @@ final class RainRenderer {
     private let backgroundPipeline: MTLRenderPipelineState
     private let pictureHalvePipeline: MTLRenderPipelineState
     private let pictureBlurPipeline: MTLRenderPipelineState
+    /// Nil when the tube is switched off, which is also when the pass is not
+    /// encoded at all — an effect nobody asked for should cost nothing.
+    private let crtPipeline: MTLRenderPipelineState?
+    private let crtGlowPipeline: MTLRenderPipelineState?
+    /// The finished image, before the tube gets hold of it. Without the CRT
+    /// pass the colour pass writes straight to the drawable, as it always has.
+    private var crtSource: MTLTexture?
+    /// The afterglow, ping-ponged. In linear light and in float, because a slow
+    /// decay through eight bits stair-steps its way down visibly.
+    private var crtGlow: [MTLTexture] = []
+    private var crtTargetWidth = 0
+    private var crtTargetHeight = 0
+    private var crtGlowNeedsClearing = false
+    /// For the decay, which is per second and has to be turned into per frame.
+    private var lastFrameTime: Float = -1
 
     // Words and a clock written into the grid. The director decides what the
     // rain is saying; the texture is how the shaders hear about it.
@@ -674,6 +720,22 @@ final class RainRenderer {
         stripePipeline = p10; imagePipeline = p11; mirrorPipeline = p12; blitPipeline = p13
         backgroundPipeline = p14
         pictureHalvePipeline = p15; pictureBlurPipeline = p16
+
+        // The tube. Built only when it is switched on, so a saver that never
+        // uses it never compiles the pipelines or allocates the buffers. The
+        // glow writes half float: it holds linear light, and a slow decay
+        // through eight bits stair-steps its way down where you can see it.
+        if config.crt {
+            crtPipeline = pipeline("screenVertex", "crtFragment", format: Self.screenFormat)
+            crtGlowPipeline = pipeline("screenVertex", "crtGlowFragment",
+                                       format: Self.pictureFormat)
+            if crtPipeline == nil || crtGlowPipeline == nil {
+                RainRenderer.fail("the CRT pass could not be built; showing the plain image")
+            }
+        } else {
+            crtPipeline = nil
+            crtGlowPipeline = nil
+        }
 
         // No depth buffer, deliberately.
         //
@@ -1468,8 +1530,13 @@ final class RainRenderer {
         let bloom = encodeBloom(source: output, commandBuffer: commandBuffer) ?? blackTexture
 
         // --- colour ---
+        //
+        // Straight to the drawable, unless the tube is on — in which case the
+        // colour pass draws the picture and the tube draws the screen it is
+        // being shown on.
+        let tube = crtActive(width: target.width, height: target.height)
         let colorPass = MTLRenderPassDescriptor()
-        colorPass.colorAttachments[0].texture = target
+        colorPass.colorAttachments[0].texture = tube ? (crtSource ?? target) : target
         colorPass.colorAttachments[0].loadAction = .clear
         colorPass.colorAttachments[0].storeAction = .store
         colorPass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)
@@ -1551,7 +1618,152 @@ final class RainRenderer {
             encoder.endEncoding()
         }
 
+        // --- the screen it is being shown on ---
+        if tube {
+            encodeCRT(into: target, commandBuffer: commandBuffer, time: time)
+        }
+
+        lastFrameTime = time
         tick += 1
+    }
+
+    // MARK: - The screen itself
+
+    /// Whether the tube is on and has somewhere to draw, building its buffers
+    /// the first time and after a resize.
+    private func crtActive(width: Int, height: Int) -> Bool {
+        guard config.crt, crtPipeline != nil, crtGlowPipeline != nil else { return false }
+        if crtSource != nil, crtGlow.count == 2,
+           crtTargetWidth == width, crtTargetHeight == height {
+            return true
+        }
+        guard let source = makeRenderTarget(width: width, height: height,
+                                            format: Self.screenFormat),
+              let a = makeRenderTarget(width: width, height: height, format: Self.pictureFormat),
+              let b = makeRenderTarget(width: width, height: height, format: Self.pictureFormat)
+        else {
+            RainRenderer.fail("could not make the CRT buffers; showing the plain image")
+            return false
+        }
+        crtSource = source
+        crtGlow = [a, b]
+        crtGlowNeedsClearing = true
+        crtTargetWidth = width
+        crtTargetHeight = height
+        return true
+    }
+
+    /// The afterglow, then the tube.
+    private func encodeCRT(into target: MTLTexture,
+                           commandBuffer: MTLCommandBuffer,
+                           time: Float) {
+        guard let crtPipeline, let crtGlowPipeline,
+              let source = crtSource, crtGlow.count == 2 else { return }
+
+        var u = crtUniforms(width: target.width, height: target.height, time: time)
+        let length = MemoryLayout<CRTUniformsSwift>.stride
+        let front = tick % 2
+        let back = (tick + 1) % 2
+
+        // A freshly made texture holds whatever was in that memory. The glow
+        // reads its own previous frame, so on the first one there is no
+        // previous frame to read and it has to be told that in so many words.
+        if crtGlowNeedsClearing {
+            for texture in crtGlow {
+                let descriptor = MTLRenderPassDescriptor()
+                descriptor.colorAttachments[0].texture = texture
+                descriptor.colorAttachments[0].loadAction = .clear
+                descriptor.colorAttachments[0].storeAction = .store
+                descriptor.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0,
+                                                                          blue: 0, alpha: 1)
+                commandBuffer.makeRenderCommandEncoder(descriptor: descriptor)?.endEncoding()
+            }
+            crtGlowNeedsClearing = false
+        }
+
+        func pass(_ pipeline: MTLRenderPipelineState,
+                  into destination: MTLTexture,
+                  textures: [MTLTexture]) {
+            let descriptor = MTLRenderPassDescriptor()
+            descriptor.colorAttachments[0].texture = destination
+            descriptor.colorAttachments[0].loadAction = .dontCare
+            descriptor.colorAttachments[0].storeAction = .store
+            guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: descriptor)
+            else { return }
+            encoder.setRenderPipelineState(pipeline)
+            encoder.setFragmentBytes(&u, length: length, index: 0)
+            for (i, t) in textures.enumerated() { encoder.setFragmentTexture(t, index: i) }
+            encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+            encoder.endEncoding()
+        }
+
+        // The phosphor is on the face of the tube, so this happens before any
+        // geometry: the curve is only how the face is shaped.
+        pass(crtGlowPipeline, into: crtGlow[front], textures: [source, crtGlow[back]])
+        pass(crtPipeline, into: target, textures: [source, crtGlow[front]])
+    }
+
+    /// Turns the settings into the numbers the tube shader wants.
+    ///
+    /// The overall strength is folded in here rather than in the shader, so
+    /// each value arrives final and there is one less thing to remember to
+    /// multiply by.
+    private func crtUniforms(width: Int, height: Int, time: Float) -> CRTUniformsSwift {
+        let c = config
+        let strength = Float(max(0, min(1, c.crtStrength)))
+        var u = CRTUniformsSwift()
+        u.outputSize = SIMD2(Float(max(1, width)), Float(max(1, height)))
+
+        // Lottes' own barrel amounts are 0.031 and 0.041 — a very slight bulge.
+        // The range here reaches about eight times that, because a green
+        // terminal wants a face you can see the shape of, and the setting is
+        // asked to cover both.
+        let curve = Float(c.crtCurvature) * strength
+        u.warp = SIMD2(curve * 0.25, curve * 0.33)
+        u.fill = c.crtFillScreen ? 1 : 0
+        u.corner = Float(c.crtCorner) * strength
+        u.vignette = Float(c.crtVignette) * strength
+        u.bezel = Float(c.crtBezel)
+
+        u.scanSpacing = Float(max(1, c.crtScanlineSpacing))
+        u.scanStrength = Float(c.crtScanlineStrength) * strength
+        u.beamBloom = Float(c.crtBeamBloom)
+
+        u.maskKind = Int32(max(0, MatrixConfig.crtMasks.firstIndex(of: c.crtMask) ?? 0))
+        u.maskPitch = Float(max(2, c.crtMaskPitch))
+        u.maskStrength = Float(c.crtMaskStrength) * strength
+        u.brightness = Float(c.crtBrightness)
+
+        // A white tint means "follow the image", which is how the glow takes
+        // the palette's own colours without being told what they are.
+        u.glowTint = c.crtAfterglowTint.map { $0.simd } ?? SIMD3(1, 1, 1)
+        u.decay = crtDecay(seconds: c.crtAfterglow * Double(strength), time: time)
+
+        // Mains hum. A sine at fifty or sixty hertz sampled once a frame is
+        // aliased down to a constant, so the wobble is drawn from the frame
+        // number instead — irregular, which is closer to what a tired power
+        // supply actually does.
+        let wobble = sin(Double(tick) * 2.399963) * 0.5 + sin(Double(tick) * 0.9) * 0.5
+        u.flickerGain = 1 + Float(wobble * c.crtFlicker * Double(strength) * 0.06)
+
+        u.roll = Float(c.crtRoll) * strength
+        u.rollPosition = Float((Double(time) * c.crtRollSpeed).truncatingRemainder(dividingBy: 1))
+        return u
+    }
+
+    /// What fraction of the glow survives one frame.
+    ///
+    /// Set from seconds rather than from a per-frame figure, so the afterglow
+    /// lasts as long as it says it does whatever the frame rate is. Three time
+    /// constants leaves about five percent, which is where it stops being
+    /// visible — so that is what the setting means by "gone".
+    private func crtDecay(seconds: Double, time: Float) -> Float {
+        guard seconds > 0.001 else { return 0 }
+        let delta = lastFrameTime < 0 ? 1.0 / 60 : Double(max(0, time - lastFrameTime))
+        // A stalled frame must not wipe the glow out; a paused screensaver
+        // coming back should pick up roughly where it left off.
+        let step = min(delta, 0.25)
+        return Float(exp(-step / (seconds / 3)))
     }
 
     private func runComputePass(_ pipeline: MTLRenderPipelineState,

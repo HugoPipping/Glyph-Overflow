@@ -503,8 +503,12 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
         windowButton("Faux 3D…", "layersButton", #selector(showLayers(_:)),
                      "Sheets of rain behind and in front of the main one",
                      column: 1, row: 1)
+        windowButton("Screen…", "screenButton", #selector(showScreen(_:)),
+                     "The cathode ray tube it is all being shown on",
+                     column: 0, row: 2)
 
-        y -= 44
+        // Three rows now, not two.
+        y -= 74
 
         let backgroundHeading = NSTextField(labelWithString: "Background picture")
         backgroundHeading.frame = NSRect(x: px, y: y, width: pw, height: 18)
@@ -601,6 +605,10 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
 
     @objc private func showLayers(_ sender: Any) {
         LayersWindow.show()
+    }
+
+    @objc private func showScreen(_ sender: Any) {
+        ScreenWindow.show()
     }
 
     @objc private func chooseBackgroundImage(_ sender: Any) {

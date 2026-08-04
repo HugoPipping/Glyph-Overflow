@@ -375,6 +375,110 @@ struct MatrixConfig {
     /// Multiplies the extracted saturation, for when a photo is too muted.
     var paletteSaturation: Double = 1.0
 
+    // MARK: The screen itself
+    //
+    // Not in the original. Everything above describes what is *on* the screen;
+    // this describes the screen it is being shown on — a cathode ray tube, with
+    // a curved face, a raster of scanlines, phosphor that keeps glowing after
+    // the beam has left, and mains hum in the brightness.
+    //
+    // ## Why almost none of the published CRT wisdom applies
+    //
+    // Nearly every CRT shader in the world exists to upscale a 240-line game to
+    // a modern panel, and most of the advice that comes with them — integer
+    // scaling, sharp-versus-soft pixel filters, one scanline per source line —
+    // is about lining the output up with a source resolution. The rain has no
+    // source resolution. It is drawn at whatever the display is, continuously.
+    // So the scanline spacing here is a **setting in physical pixels**, not
+    // something derived, and there is nothing to align to.
+    //
+    // Two things do carry over, and both are load-bearing:
+    //
+    // - The mask and the scanlines tile against **physical pixels**, never
+    //   points. On a Retina display a "one pixel" stripe drawn in points covers
+    //   two real pixels and the pattern beats against the panel's own grid.
+    // - All of it happens in **linear light**. Multiplying by a mask in sRGB
+    //   space is what makes CRT filters look muddy rather than dim; see the
+    //   note above the picture blur, which makes the same argument at length.
+
+    /// Show the whole effect. Off means the pass is not even encoded.
+    var crt = false
+    /// Scales every part of the effect at once, for taste without ten edits.
+    var crtStrength: Double = 1
+
+    /// How far the face of the tube bulges, 0 (flat) to 1.
+    var crtCurvature: Double = 0.3
+    /// Scale the warped image back up until it covers every pixel.
+    ///
+    /// Warping shrinks the picture, which leaves black at the corners — a
+    /// monitor standing in a dark room, and the more convincing of the two. The
+    /// cost is that the rain no longer fills the screen and anything written
+    /// near an edge bends away out of the frame, so the safe one is the default.
+    var crtFillScreen = true
+    /// How far the corners are rounded off, 0 to 1. Only visible when the image
+    /// is not filling the screen.
+    var crtCorner: Double = 0.15
+    /// Darkening towards the edges, 0 to 1.
+    var crtVignette: Double = 0.3
+    /// How dark the surround is, where the image does not reach.
+    var crtBezel: Double = 0.85
+
+    /// Distance from one scanline to the next, in physical pixels.
+    var crtScanlineSpacing: Double = 4
+    /// How dark the gaps between scanlines go, 0 to 1.
+    var crtScanlineStrength: Double = 0.55
+    /// How far a bright line spills across its gap, 0 to 1.
+    ///
+    /// This one behaviour is most of the difference between a real tube and a
+    /// picture of stripes laid over the image. A dim line sits thin inside its
+    /// scanline and the gap above stays black; a bright one blooms across the
+    /// gap until the scanlines all but disappear.
+    var crtBeamBloom: Double = 0.5
+
+    /// "none" · "aperture" · "slot" · "dot" — the phosphor layout.
+    ///
+    /// Aperture grille (Sony's Trinitron) is vertical stripes, and the only one
+    /// of the three that survives a 1080p display. Slot is the staggered
+    /// arrangement of a television, dot the triads of a PC monitor; both want
+    /// 1440p at least, and 4K to look right.
+    var crtMask = "none"
+    /// One full red-green-blue group, in physical pixels.
+    var crtMaskPitch: Double = 3
+    /// How strongly the mask is applied, 0 to 1.
+    var crtMaskStrength: Double = 0.5
+    /// Gain applied after the mask, on top of its own compensation.
+    var crtBrightness: Double = 1
+
+    /// Seconds for the afterglow to fall to nothing. 0 turns it off.
+    ///
+    /// Real phosphor keeps emitting after the beam has moved on. Here that is a
+    /// feedback loop: each frame keeps the brighter of the decayed previous
+    /// frame and the new one. It suits this screensaver unusually well, since
+    /// the rain's trails are already decay — the glow reads as the same physics
+    /// one level further down.
+    var crtAfterglow: Double = 0.6
+    /// The glow's own colour, as "r,g,b" in 0…1. Empty takes the palette's.
+    ///
+    /// Old phosphor keeps its hue whatever the signal is, so a green glow under
+    /// differently coloured rain is the more honest behaviour — but following
+    /// the palette needs no maintenance when the palette changes, so that is
+    /// what happens unless this is set.
+    var crtAfterglowTint: MatrixColor?
+
+    /// Brightness wobble, 0 to 1. Mains hum, roughly.
+    var crtFlicker: Double = 0.12
+    /// A soft bright band drifting down the screen, 0 to 1.
+    ///
+    /// What you see filming a CRT, when the camera's shutter and the tube's
+    /// refresh disagree. Restful at a crawl and unbearable at speed, hence the
+    /// narrow range, and off unless asked for.
+    var crtRoll: Double = 0
+    /// How fast that band travels, in screen heights per second.
+    var crtRollSpeed: Double = 0.2
+
+    /// The masks, in the order the settings window offers them.
+    static let crtMasks = ["none", "aperture", "slot", "dot"]
+
     // MARK: Effect inputs
     /// Alternating stripe colours for the "stripes" effect.
     var stripeColors: [MatrixColor] = []

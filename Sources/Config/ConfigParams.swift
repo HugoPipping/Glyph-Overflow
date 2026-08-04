@@ -267,6 +267,34 @@ enum ConfigParams {
         t["fontFile"] = text("customFontName") { c, v in c.customFontName = v }
         t["glyphs"] = text("customGlyphs") { c, v in c.customGlyphs = v }
 
+        // The screen the rain is being shown on. Not in the original.
+        t["crt"] = flag("crt") { c, v in c.crt = v }
+        t["crtStrength"] = number("crtStrength", lo: 0, hi: 1) { c, v in c.crtStrength = v }
+        t["crtCurvature"] = number("crtCurvature", lo: 0, hi: 1) { c, v in c.crtCurvature = v }
+        t["crtFillScreen"] = flag("crtFillScreen") { c, v in c.crtFillScreen = v }
+        t["crtCorner"] = number("crtCorner", lo: 0, hi: 1) { c, v in c.crtCorner = v }
+        t["crtVignette"] = number("crtVignette", lo: 0, hi: 1) { c, v in c.crtVignette = v }
+        t["crtBezel"] = number("crtBezel", lo: 0, hi: 1) { c, v in c.crtBezel = v }
+        t["crtScanlineSpacing"] = number("crtScanlineSpacing", lo: 1, hi: 16) { c, v in
+            c.crtScanlineSpacing = v
+        }
+        t["crtScanlineStrength"] = number("crtScanlineStrength", lo: 0, hi: 1) { c, v in
+            c.crtScanlineStrength = v
+        }
+        t["crtBeamBloom"] = number("crtBeamBloom", lo: 0, hi: 1) { c, v in c.crtBeamBloom = v }
+        t["crtMask"] = text("crtMask") { c, v in c.crtMask = v }
+        t["crtMaskPitch"] = number("crtMaskPitch", lo: 2, hi: 16) { c, v in c.crtMaskPitch = v }
+        t["crtMaskStrength"] = number("crtMaskStrength", lo: 0, hi: 1) { c, v in
+            c.crtMaskStrength = v
+        }
+        t["crtBrightness"] = number("crtBrightness", lo: 0.25, hi: 3) { c, v in
+            c.crtBrightness = v
+        }
+        t["crtAfterglow"] = number("crtAfterglow", lo: 0, hi: 5) { c, v in c.crtAfterglow = v }
+        t["crtFlicker"] = number("crtFlicker", lo: 0, hi: 1) { c, v in c.crtFlicker = v }
+        t["crtRoll"] = number("crtRoll", lo: 0, hi: 1) { c, v in c.crtRoll = v }
+        t["crtRollSpeed"] = number("crtRollSpeed", lo: 0.01, hi: 2) { c, v in c.crtRollSpeed = v }
+
         t["dofStrength"] = number("dofStrength", lo: 0, hi: 1) { c, v in c.dofStrength = v }
         t["focalDepth"] = number("focalDepth", lo: 0, hi: 1) { c, v in c.focalDepth = v }
         t["focalRange"] = number("focalRange", lo: 0.01, hi: 1) { c, v in c.focalRange = v }
@@ -304,6 +332,16 @@ enum ConfigParams {
             t[name] = ParamSpec(key: "glintColor") { s in
                 guard let v = parseColor(s, isHSL: isHSL) else { return nil }
                 return { c in c.glintColor = v }
+            }
+        }
+
+        // Empty clears it back to "follow the palette", which is the one colour
+        // here that has a meaningful absence.
+        for (name, isHSL) in [("crtAfterglowColor", false), ("crtAfterglowHSL", true)] {
+            t[name] = ParamSpec(key: "crtAfterglowTint") { s in
+                if s.isEmpty { return { c in c.crtAfterglowTint = nil } }
+                guard let v = parseColor(s, isHSL: isHSL) else { return nil }
+                return { c in c.crtAfterglowTint = v }
             }
         }
 
@@ -423,6 +461,12 @@ enum ConfigParams {
         "layer2CycleSpeed", "layer2Blur",
         "frontScale", "frontBrightness", "frontFallSpeed", "frontDrops",
         "frontCycleSpeed", "frontBlur",
+        "crt", "crtStrength", "crtCurvature", "crtFillScreen", "crtCorner",
+        "crtVignette", "crtBezel",
+        "crtScanlineSpacing", "crtScanlineStrength", "crtBeamBloom",
+        "crtMask", "crtMaskPitch", "crtMaskStrength", "crtBrightness",
+        "crtAfterglow", "crtAfterglowColor", "crtAfterglowHSL",
+        "crtFlicker", "crtRoll", "crtRollSpeed",
     ]
 
     static let webBaseURL = "https://rezmason.github.io/matrix/"

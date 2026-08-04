@@ -1056,6 +1056,278 @@ if writeDot(width: 512, height: 512, to: dotURL),
 }
 try? FileManager.default.removeItem(at: dotURL)
 
+// MARK: - The screen itself
+//
+// The CRT pass is the one effect here whose whole job is a pattern too fine to
+// see in a screenshot, which makes it exactly the sort of thing to measure
+// rather than look at. Each of these asks for a consequence that could only
+// come from the pass doing what it says.
+
+/// Mean brightness of every row, across the middle of the frame.
+///
+/// The middle, because the vignette and the curve both eat the edges, and a
+/// scanline measured through them is measuring those instead.
+func rowMeans(_ image: CGImage) -> [Double]? {
+    let w = image.width, h = image.height
+    var px = [UInt8](repeating: 0, count: w * h * 4)
+    guard let ctx = CGContext(data: &px, width: w, height: h, bitsPerComponent: 8,
+                              bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(),
+                              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+                                | CGBitmapInfo.byteOrder32Big.rawValue) else { return nil }
+    ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+
+    let from = w / 4, to = w * 3 / 4
+    return (0..<h).map { row in
+        var total = 0.0
+        for column in from..<to {
+            let o = (row * w + column) * 4
+            total += (0.299 * Double(px[o]) + 0.587 * Double(px[o + 1])
+                      + 0.114 * Double(px[o + 2])) / 255
+        }
+        return total / Double(to - from)
+    }
+}
+
+/// How strongly the rows repeat at a given period.
+///
+/// Rows are put into `period` buckets by their position, and the answer is the
+/// spread between the brightest bucket and the dimmest. A raster at that exact
+/// period puts every dark row in one bucket and every bright row in another, so
+/// the spread is wide; at any period that does not divide it the dark and
+/// bright rows mix evenly into every bucket and the spread collapses.
+func periodicity(_ rows: [Double], period: Int) -> Double {
+    guard period > 1, rows.count > period * 4 else { return 0 }
+    var totals = [Double](repeating: 0, count: period)
+    var counts = [Double](repeating: 0, count: period)
+    for (index, value) in rows.enumerated() {
+        totals[index % period] += value
+        counts[index % period] += 1
+    }
+    let means = zip(totals, counts).map { $0 / max(1, $1) }
+    let overall = rows.reduce(0, +) / Double(rows.count)
+    guard overall > 0.0001 else { return 0 }
+    return ((means.max() ?? 0) - (means.min() ?? 0)) / overall
+}
+
+// A tube with nothing on it but scanlines: no curve to bend the rows out of
+// true, no mask, no vignette, no flicker to move the brightness between frames.
+let bareTube = "numColumns=60&skipIntro=true&crt=true&crtCurvature=0&crtVignette=0"
+    + "&crtMask=none&crtFlicker=0&crtAfterglow=0&crtScanlineStrength=1&crtBeamBloom=0"
+
+/// The shortest period the rows really repeat at.
+///
+/// Not the strongest, which is a different question and the wrong one: a raster
+/// every three rows also repeats every six and every nine, so asking which
+/// period scores highest can be answered by any multiple of the truth. A first
+/// version of this compared six against four and passed happily while the
+/// shader was drawing stripes at three — the bug was drawing a harmonic of what
+/// was asked for, and the test was looking straight at it.
+///
+/// So: find the best score across the range, then take the *shortest* period
+/// that comes close to it. That is the fundamental, and it is the only one that
+/// cannot be reached by a raster at some other spacing.
+func dominantPeriod(_ rows: [Double], within range: ClosedRange<Int> = 2...16) -> Int? {
+    let scores = range.map { (period: $0, score: periodicity(rows, period: $0)) }
+    guard let best = scores.map({ $0.score }).max(), best > 0.15 else { return nil }
+    return scores.first { $0.score > best * 0.75 }?.period
+}
+
+// Measured against the same rain with the raster switched off, row for row.
+//
+// The rain is not flat, and its own light lands where it likes: a row that
+// happens to hold a bright drop reads bright whatever the raster does. Dividing
+// the two frames cancels all of that, because the capture is deterministic and
+// both frames hold exactly the same rain — what is left is the raster alone.
+//
+// Which is not a nicety. Scoring the lit frame directly, longer periods win by
+// having fewer rows in each bucket to average the rain's noise away, and the
+// first version of this reported a raster every eight rows when it was every
+// four.
+let unlit = renderFrame(bareTube + "&crtScanlineStrength=0", width: 480, height: 300)
+    .flatMap(rowMeans)
+
+for spacing in [4, 6] {
+    checks += 1
+    if let frame = renderFrame(bareTube + "&crtScanlineSpacing=\(spacing)",
+                               width: 480, height: 300),
+       let lit = rowMeans(frame), let unlit, unlit.count == lit.count {
+        let profile = zip(lit, unlit).map { ($0 + 0.002) / ($1 + 0.002) }
+        let found = dominantPeriod(profile)
+        if found == spacing {
+            print(String(format: "✓ %-26@ every %d rows, as asked",
+                         "the raster keeps its pitch" as NSString, spacing))
+        } else {
+            failures += 1
+            print("✗ the raster is at \(found.map(String.init) ?? "no") rows, "
+                  + "not the \(spacing) it was given")
+        }
+    } else {
+        failures += 1
+        print("✗ scanline pitch at \(spacing): produced no image")
+    }
+}
+
+/// Mean brightness of a box in **linear light**.
+///
+/// The mask's compensation is a promise about light, not about pixel values,
+/// and sRGB is not proportional to light. Averaging the encoded values instead
+/// says an exactly compensated mask lost nearly half of it: two channels go to
+/// nothing and the third is multiplied by three, and encoding turns that triple
+/// into about 1.57 rather than 3. The arithmetic is right; measuring it in the
+/// wrong space is what makes it look wrong.
+func meanLinear(_ image: CGImage, x: ClosedRange<Double>, y: ClosedRange<Double>) -> Double? {
+    let w = image.width, h = image.height
+    var px = [UInt8](repeating: 0, count: w * h * 4)
+    guard let ctx = CGContext(data: &px, width: w, height: h, bitsPerComponent: 8,
+                              bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(),
+                              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+                                | CGBitmapInfo.byteOrder32Big.rawValue) else { return nil }
+    ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+
+    func linear(_ byte: UInt8) -> Double {
+        let c = Double(byte) / 255
+        return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
+    }
+
+    var total = 0.0
+    var counted = 0
+    for row in Int(y.lowerBound * Double(h))..<Int(y.upperBound * Double(h)) {
+        for column in Int(x.lowerBound * Double(w))..<Int(x.upperBound * Double(w)) {
+            let o = (row * w + column) * 4
+            total += 0.2126 * linear(px[o]) + 0.7152 * linear(px[o + 1])
+                   + 0.0722 * linear(px[o + 2])
+            counted += 1
+        }
+    }
+    return counted == 0 ? nil : total / Double(counted)
+}
+
+// The mask throws away two channels in three at every pixel. Compensation gives
+// that light back at the mask's own mean, so the picture should come out with
+// much the same light in it as it went in — not two thirds of it.
+checks += 1
+// Half strength, not full: at full strength two channels go to zero and the
+// third is tripled, and anything already above a third of full clips on the way
+// out. Clipping is a real loss and no amount of gain gets it back, so measuring
+// compensation there measures clipping instead.
+let maskable = "numColumns=60&skipIntro=true&crt=true&crtCurvature=0&crtVignette=0"
+    + "&crtFlicker=0&crtAfterglow=0&crtScanlineStrength=0&crtMaskStrength=0.5&crtMaskPitch=3"
+if let plain = renderFrame(maskable + "&crtMask=none", width: 480, height: 300),
+   let masked = renderFrame(maskable + "&crtMask=aperture", width: 480, height: 300),
+   let before = meanLinear(plain, x: 0.2...0.8, y: 0.2...0.8),
+   let after = meanLinear(masked, x: 0.2...0.8, y: 0.2...0.8), before > 0.001 {
+    let kept = after / before
+    // Without the gain this lands near 0.67: a third of the light thrown away
+    // at half strength, and nothing given back.
+    if kept > 0.85, kept < 1.2 {
+        print(String(format: "✓ %-26@ %.0f%% of the light kept",
+                     "the mask pays its light back" as NSString, kept * 100))
+    } else {
+        failures += 1
+        print(String(format: "✗ the mask lost or gained light it should not have "
+                     + "(%.3f against %.3f, %.0f%%)", after, before, kept * 100))
+    }
+} else {
+    failures += 1
+    print("✗ mask compensation: produced no image")
+}
+
+// A curved face that is not being stretched to fill the screen has to leave the
+// corners behind. Measured against the same frame with no curve, so this is
+// about the geometry and not about the vignette.
+checks += 1
+let curveTest = "numColumns=60&skipIntro=true&crt=true&crtVignette=0&crtMask=none"
+    + "&crtFlicker=0&crtAfterglow=0&crtScanlineStrength=0&crtFillScreen=false"
+if let flat = renderFrame(curveTest + "&crtCurvature=0", width: 480, height: 300),
+   let curved = renderFrame(curveTest + "&crtCurvature=1", width: 480, height: 300),
+   let flatCorner = meanBrightness(flat, x: 0.0...0.06, y: 0.0...0.08),
+   let curvedCorner = meanBrightness(curved, x: 0.0...0.06, y: 0.0...0.08),
+   let curvedMiddle = meanBrightness(curved, x: 0.4...0.6, y: 0.4...0.6) {
+    let cornerWentDark = curvedCorner < flatCorner * 0.5
+    let middleSurvived = curvedMiddle > 0.01
+    if cornerWentDark && middleSurvived {
+        print(String(format: "✓ %-26@ corner %.3f from %.3f, middle %.3f",
+                     "the curve leaves the corners" as NSString,
+                     curvedCorner, flatCorner, curvedMiddle))
+    } else {
+        failures += 1
+        print(String(format: "✗ curvature %@ (corner %.3f from %.3f, middle %.3f)",
+                     cornerWentDark ? "took the middle with it" : "did not reach the corners",
+                     curvedCorner, flatCorner, curvedMiddle))
+    }
+} else {
+    failures += 1
+    print("✗ curvature: produced no image")
+}
+
+// Filling the screen means the corners are *not* left behind, at the same
+// curvature. The pair of them is the setting doing its job in both directions.
+checks += 1
+if let cropped = renderFrame(curveTest + "&crtCurvature=1", width: 480, height: 300),
+   let filled = renderFrame("numColumns=60&skipIntro=true&crt=true&crtVignette=0"
+                            + "&crtMask=none&crtFlicker=0&crtAfterglow=0"
+                            + "&crtScanlineStrength=0&crtCurvature=1&crtFillScreen=true",
+                            width: 480, height: 300),
+   let croppedCorner = meanBrightness(cropped, x: 0.0...0.06, y: 0.0...0.08),
+   let filledCorner = meanBrightness(filled, x: 0.0...0.06, y: 0.0...0.08) {
+    if filledCorner > croppedCorner * 3 {
+        print(String(format: "✓ %-26@ corner %.3f against %.3f cropped",
+                     "filling reaches them again" as NSString, filledCorner, croppedCorner))
+    } else {
+        failures += 1
+        print(String(format: "✗ filling the screen left the corners empty "
+                     + "(%.3f against %.3f)", filledCorner, croppedCorner))
+    }
+} else {
+    failures += 1
+    print("✗ fill the screen: produced no image")
+}
+
+// Phosphor persistence keeps light from frames that have already gone, so a
+// tube with a long afterglow is brighter than the same tube without one. There
+// is no other way for that light to be there.
+checks += 1
+let glowTest = "numColumns=60&skipIntro=true&crt=true&crtCurvature=0&crtVignette=0"
+    + "&crtMask=none&crtFlicker=0&crtScanlineStrength=0"
+if let dark = renderFrame(glowTest + "&crtAfterglow=0", width: 480, height: 300),
+   let lit = renderFrame(glowTest + "&crtAfterglow=3", width: 480, height: 300),
+   let without = meanBrightness(dark, x: 0.1...0.9, y: 0.1...0.9),
+   let with = meanBrightness(lit, x: 0.1...0.9, y: 0.1...0.9), without > 0.001 {
+    if with > without * 1.15 {
+        print(String(format: "✓ %-26@ %.3f against %.3f",
+                     "the phosphor keeps glowing" as NSString, with, without))
+    } else {
+        failures += 1
+        print(String(format: "✗ the afterglow added no light (%.3f against %.3f)",
+                     with, without))
+    }
+} else {
+    failures += 1
+    print("✗ afterglow: produced no image")
+}
+
+// And with the tube off, nothing above it runs at all.
+checks += 1
+if let off = renderFrame("numColumns=60&skipIntro=true", width: 480, height: 300),
+   let on = renderFrame("numColumns=60&skipIntro=true&crt=true", width: 480, height: 300),
+   let plain = meanBrightness(off, x: 0.0...1.0, y: 0.0...1.0),
+   let tube = meanBrightness(on, x: 0.0...1.0, y: 0.0...1.0) {
+    // Something, but not everything: a tube that came out black, or one that
+    // changed nothing, are both failures and they look different from here.
+    if tube > 0.005, abs(tube - plain) > plain * 0.05 {
+        print(String(format: "✓ %-26@ %.3f against %.3f with it off",
+                     "the tube changes the image" as NSString, tube, plain))
+    } else {
+        failures += 1
+        print(String(format: "✗ the tube %@ (%.3f against %.3f)",
+                     tube <= 0.005 ? "blacked the screen out" : "did nothing at all",
+                     tube, plain))
+    }
+} else {
+    failures += 1
+    print("✗ tube on and off: produced no image")
+}
+
 print("")
 print("\(checks - failures)/\(checks) render checks passed")
 exit(failures == 0 ? 0 : 1)

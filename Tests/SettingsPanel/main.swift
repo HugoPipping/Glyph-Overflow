@@ -84,7 +84,7 @@ check("every named control is reachable by identifier",
       ["versionPopup", "fontPopup", "effectPopup", "rotationPopup", "presetPopup",
        "introCheck", "blankGlyphCheck", "cursorWell", "glintWell",
        "linkField", "extraField", "fullScreenButton", "linkFuButton", "copyLinkButton",
-       "messagesButton", "clockButton", "volumetricButton", "layersButton",
+       "messagesButton", "clockButton", "volumetricButton", "layersButton", "screenButton",
        "backgroundPopup", "matchPaletteCheck", "chooseImageButton",
        "customFontPopup", "glyphsField", "glyphsResetButton"].allSatisfy { name in
           controls.contains { $0.identifier?.rawValue == name }
@@ -503,6 +503,7 @@ let ownWindows: [(String, NSWindow)] = [
     ("clock", ClockWindow().window),
     ("3D", VolumetricWindow().window),
     ("faux 3D", LayersWindow().window),
+    ("screen", ScreenWindow().window),
 ]
 
 for (name, ownWindow) in ownWindows {

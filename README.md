@@ -239,6 +239,68 @@ Dimming is deliberately *not* linear — it stays a plain multiply on the encode
 value, so the slider behaves the way it looks. Blending is what has a right
 answer; a dim control is a matter of taste.
 
+## The screen itself
+
+Everything else decides what appears; this decides what it appears *on* — a
+cathode ray tube. **Screen…** in the settings panel, or `crt=true` in a link.
+Off by default, and off means the pass is never encoded, so it costs nothing
+until it is asked for.
+
+One extra full-screen pass, between the colour pass and the drawable, plus one
+smaller one for the glow. It has: a curved face (with the choice of leaving the
+corners black or zooming in until the image covers the screen again), a
+vignette and a surround, a raster of scanlines, three phosphor masks, phosphor
+persistence, mains flicker, and the soft bright band a camera sees when its
+shutter and the tube's refresh disagree. Four named looks set all of it at once.
+
+### What it deliberately is not
+
+Almost every CRT shader in the world exists to put a 240-line game on a modern
+panel, and their machinery — integer scaling, sharp-versus-soft pixel filters,
+one scanline per source line — is about lining the output up with a **source
+resolution**. The rain has no source resolution: it is drawn at whatever the
+display is, continuously. Borrowing that machinery would have produced a panel
+of controls that meant nothing. So the scanline spacing here is a setting in
+physical pixels, and there is nothing to align to.
+
+Three things from that world do carry over, and all three are load-bearing.
+
+**Physical pixels.** The raster and the mask tile against real pixels, never
+points. On a Retina display a stripe drawn one point wide covers two pixels and
+beats against the panel's own grid into moiré. This is the likeliest way for the
+whole effect to look bad.
+
+**Linear light.** All of it happens in linear light, decoded on the way in and
+encoded on the way out — the same argument as the picture blur above.
+Multiplying by a mask in sRGB space is what makes CRT filters look muddy rather
+than dim.
+
+**Paying the light back.** A mask darkens two channels in three at every pixel,
+so the image sinks unless the loss is returned. The gain here is the reciprocal
+of the mask's own mean, which makes it exact rather than a taste adjustment, and
+leaves the brightness control free to be one.
+
+### The beam widens as it brightens
+
+A dim line sits thin inside its scanline and the gap above it stays black; a
+bright one blooms across the gap until the raster all but disappears. That one
+behaviour is most of what separates a tube from a picture of stripes laid over
+the image, and it is what the **beam bloom** control sets.
+
+### Phosphor persistence
+
+Real phosphor goes on emitting after the beam has moved on, so each frame keeps
+the brighter of the decayed previous frame and the new one. It suits this
+screensaver unusually well: the rain's trails are already decay, and the glow
+reads as the same physics one level further down.
+
+It runs *before* the geometry, because that is where it happens — the phosphor
+is on the face of the tube and the curve is only how the face is shaped. The
+decay is set in seconds and converted per frame, so the glow lasts as long as it
+says whatever the frame rate is. It follows the palette's colours unless given
+one of its own; old phosphor keeps its hue whatever the signal is, but following
+the palette needs no maintenance when the palette changes.
+
 ## Faux 3D
 
 Flat sheets of rain behind and in front of the main one — **Faux 3D…** in the

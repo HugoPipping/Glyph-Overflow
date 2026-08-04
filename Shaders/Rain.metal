@@ -1239,3 +1239,245 @@ fragment float4 backgroundPaletteFragment(ScreenVaryings in [[stage_in]],
     // picture out where there is no rain.
     return float4(picture + rain + u.backgroundColor, 1.0);
 }
+
+// MARK: - The screen itself
+//
+// Everything above draws what is *on* the screen. This draws the screen: a
+// cathode ray tube, with a curved face, a raster of scanlines, a phosphor mask,
+// and phosphor that keeps glowing after the beam has gone.
+//
+// ## What this is not
+//
+// Almost every published CRT shader exists to upscale a 240-line game onto a
+// modern panel, and most of their machinery — integer scaling, sharp-versus-
+// soft pixel filters, one scanline per source line — is about lining the output
+// up with a source resolution. The rain has no source resolution: it is drawn
+// at whatever the display is, continuously. So the scanline spacing here is a
+// setting in physical pixels rather than something derived, and there is
+// nothing to align to. Borrowing that machinery would have produced a panel of
+// controls that meant nothing.
+//
+// ## What does carry over
+//
+// **Physical pixels.** The mask and the raster tile against real pixels
+// (`outputSize`), never points. On a Retina display a stripe drawn one point
+// wide covers two pixels, and the pattern beats against the panel's own grid
+// into moire. This is the likeliest way for the whole effect to look bad.
+//
+// **Linear light.** All of it happens in linear light, decoded on the way in
+// and encoded on the way out. Multiplying by a mask in sRGB space is what makes
+// CRT filters look muddy rather than dim.
+//
+// **Compensation.** A mask throws away most of the light — two channels in
+// three are darkened at every pixel — so the image sinks unless the loss is
+// given back. Here the gain is the reciprocal of the mask's own mean, which
+// makes it exact rather than a taste adjustment, and leaves the brightness
+// setting free to be a taste adjustment.
+
+/// The inverse of `encodeSRGB`, which the rain needs because it is handed its
+/// own finished, display-encoded image to work on rather than light.
+static inline float3 decodeSRGB(float3 encoded) {
+    float3 c = clamp(encoded, 0.0, 1.0);
+    float3 low = c / 12.92;
+    float3 high = pow((c + 0.055) / 1.055, 2.4);
+    return select(high, low, c <= 0.04045);
+}
+
+struct CRTUniforms {
+    float2 outputSize;      // physical pixels, not points
+
+    // The overall strength setting is not here: it is applied on the Swift side
+    // as it fills this struct, so every value below is already the final one
+    // and the shader has one less thing to remember to multiply by.
+    float2 warp;            // barrel amount per axis
+    float fill;             // 1: zoom until the warped image covers the screen
+    float corner;
+    float vignette;
+    float bezel;
+
+    float scanSpacing;      // physical pixels
+    float scanStrength;
+    float beamBloom;
+
+    int maskKind;           // 0 none · 1 aperture grille · 2 slot · 3 dot
+    float maskPitch;        // physical pixels for one whole triad
+    float maskStrength;
+    float brightness;
+
+    float3 glowTint;        // multiplies the afterglow
+    float decay;            // what fraction of the glow survives this frame
+    float flickerGain;      // computed per frame on the CPU; 1 is no flicker
+    float roll;
+    float rollPosition;     // 0…1 down the screen
+};
+
+/// Phosphor persistence.
+///
+/// Real phosphor keeps emitting after the beam has moved on, and shaders model
+/// it as feedback: keep the brighter of the decayed previous frame and the new
+/// one. It suits this screensaver unusually well, because the rain's trails are
+/// already decay — the glow reads as the same physics one level further down.
+///
+/// This runs in the tube's own flat space, *before* any geometry, because that
+/// is where it happens: the phosphor is on the face, and the curve is only how
+/// the face is shaped. Kept in linear light and in a float target, so a long
+/// decay does not stair-step its way down.
+fragment float4 crtGlowFragment(ScreenVaryings in [[stage_in]],
+                                constant CRTUniforms &u [[buffer(0)]],
+                                texture2d<float> tex [[texture(0)]],
+                                texture2d<float> previous [[texture(1)]]) {
+    float3 current = decodeSRGB(tex.sample(linearSampler, in.uv).rgb);
+    float3 was = previous.sample(linearSampler, in.uv).rgb;
+    return float4(max(was * u.decay, current), 1.0);
+}
+
+/// Lottes' barrel: each axis bulges in proportion to the square of the other.
+static inline float2 crtWarp(float2 uv, float2 amount) {
+    float2 p = uv * 2.0 - 1.0;
+    p *= float2(1.0 + (p.y * p.y) * amount.x, 1.0 + (p.x * p.x) * amount.y);
+    return p * 0.5 + 0.5;
+}
+
+/// Which channel this pixel's phosphor belongs to, and how much of the others
+/// it lets through.
+///
+/// Tiled on `pixel`, which is in real pixels. Aperture grille is Sony's
+/// vertical stripe and the only one of the three that survives a 1080p display;
+/// slot staggers those stripes the way a television does; dot is the triad of a
+/// PC monitor. Both of the latter want 1440p at least.
+static inline float3 crtMask(float2 pixel, int kind, float pitch, float strength) {
+    if (kind <= 0 || strength <= 0.0) { return float3(1.0); }
+
+    float dark = 1.0 - strength;
+    float2 p = pixel / max(pitch, 1.0);
+
+    if (kind == 2) {
+        // Slot: every other row of triads is offset by half a triad, which is
+        // what breaks the stripes into the brickwork of a television mask.
+        float row = floor(p.y * 2.0);
+        p.x += fmod(row, 2.0) * 0.5;
+    } else if (kind == 3) {
+        // Dot: as slot, but darkening between the rows as well, so the phosphor
+        // reads as separated dots rather than continuous bars.
+        float row = floor(p.y * 2.0);
+        p.x += fmod(row, 2.0) * 0.5;
+        float3 rgb = float3(dark);
+        rgb[int(fract(p.x) * 3.0)] = 1.0;
+        float band = abs(fract(p.y * 2.0) - 0.5) * 2.0;  // 0 mid-row, 1 at the join
+        return rgb * mix(1.0, dark, band);
+    }
+
+    float3 rgb = float3(dark);
+    int which = int(fract(p.x) * 3.0);
+    rgb[which] = 1.0;
+    return rgb;
+}
+
+/// The mask's mean transmission, so the light it throws away can be given back.
+///
+/// Two channels in three are darkened at every pixel, so the mean is
+/// `(1 + 2·dark)/3` and the gain is its reciprocal. Exact, not a taste
+/// adjustment — which is the point, because it leaves `brightness` free to be
+/// one. The dot mask darkens between rows as well, hence the extra term.
+static inline float crtMaskGain(int kind, float strength) {
+    if (kind <= 0 || strength <= 0.0) { return 1.0; }
+    float dark = 1.0 - strength;
+    float mean = (1.0 + 2.0 * dark) / 3.0;
+    if (kind == 3) { mean *= (1.0 + dark) * 0.5; }
+    return 1.0 / max(mean, 0.05);
+}
+
+fragment float4 crtFragment(ScreenVaryings in [[stage_in]],
+                            constant CRTUniforms &u [[buffer(0)]],
+                            texture2d<float> tex [[texture(0)]],
+                            texture2d<float> glowTex [[texture(1)]]) {
+    // --- geometry ---
+    //
+    // Zooming in before the warp is what "fill the screen" means: the warp
+    // pushes the edges outward past the frame, so pre-shrinking by the same
+    // proportion brings them back inside it. Without it the corners fall off
+    // the image and go black, which is the more convincing look and the reason
+    // both are offered.
+    float2 p = in.uv;
+    if (u.fill > 0.5) {
+        float zoom = 1.0 / (1.0 + max(u.warp.x, u.warp.y));
+        p = (p - 0.5) * zoom + 0.5;
+    }
+    float2 uv = crtWarp(p, u.warp);
+
+    // Off the face of the tube: the surround, not the picture.
+    float2 edge = abs(uv - 0.5) * 2.0;
+    float outside = max(edge.x, edge.y);
+
+    // A rounded corner, measured on the tube's own face so it curves with it.
+    float radius = max(u.corner, 0.0001) * 0.5;
+    float2 inner = max(edge - (1.0 - radius), 0.0);
+    float cornerCut = length(inner / max(radius, 0.0001));
+
+    float2 texel = 1.0 / max(u.outputSize, float2(1.0));
+    float softness = max(texel.x, texel.y) * 2.0;
+    float onScreen = (1.0 - smoothstep(1.0 - softness, 1.0 + softness, outside))
+                   * (1.0 - smoothstep(1.0 - softness * 2.0, 1.0, cornerCut));
+
+    // --- the image, with its afterglow ---
+    float3 current = decodeSRGB(tex.sample(linearSampler, uv).rgb);
+    float3 trail = glowTex.sample(linearSampler, uv).rgb;
+    // Only the part of the trail that the current frame does not already
+    // account for gets the glow's own colour. With a white tint this is exactly
+    // `trail`, so following the palette costs nothing.
+    float3 color = current + max(trail - current, 0.0) * u.glowTint;
+
+    // --- the raster ---
+    //
+    // Scanlines are measured along the *warped* coordinate, so they bend with
+    // the face of the tube the way real ones do.
+    //
+    // The beam widens as it brightens. That one behaviour is most of what
+    // separates a tube from a picture of stripes laid over the image: a dim
+    // line sits thin inside its scanline and the gap above stays black, while a
+    // bright one blooms across the gap until the raster all but disappears.
+    float line = uv.y * u.outputSize.y;
+    float offCentre = abs(fract(line / max(u.scanSpacing, 1.0)) - 0.5) * 2.0;
+    float luma = dot(color, float3(0.2126, 0.7152, 0.0722));
+    float width = mix(0.32, 3.0, saturate(luma) * u.beamBloom + (1.0 - u.beamBloom) * 0.25);
+    float beam = exp2(-4.0 * (offCentre / width) * (offCentre / width));
+    color *= mix(1.0 - u.scanStrength, 1.0, beam);
+    // Scanlines genuinely dim a tube, so this only gives back half of what they
+    // took — enough that turning them up does not send the whole picture dark,
+    // not so much that they stop reading as scanlines.
+    color /= 1.0 - u.scanStrength * 0.5;
+
+    // --- the phosphor mask ---
+    //
+    // On real pixels, and paid back at its own exact mean.
+    color *= crtMask(in.position.xy, u.maskKind, u.maskPitch, u.maskStrength);
+    color *= crtMaskGain(u.maskKind, u.maskStrength);
+
+    // --- the glass and the room ---
+    float fromCentre = length((uv - 0.5) * 2.0);
+    color *= 1.0 - u.vignette * saturate(fromCentre * fromCentre) * 0.75;
+
+    // --- the signal ---
+    if (u.roll > 0.0) {
+        // The band a camera sees when its shutter and the tube's refresh
+        // disagree: a soft brightening, with a thinner darkening just ahead of
+        // it where the beam has not yet arrived.
+        float d = fract(uv.y - u.rollPosition);
+        float bright = exp2(-40.0 * d * d);
+        float dim = exp2(-160.0 * (d - 0.06) * (d - 0.06));
+        color *= 1.0 + u.roll * (bright * 0.35 - dim * 0.25);
+    }
+    color *= u.flickerGain * u.brightness;
+
+    // The surround is not perfectly black — a switched-off corner of a tube
+    // still catches the light in the room.
+    //
+    // The coefficient is small because this is linear light and sRGB is steep
+    // near the bottom: a hundredth of the way up in linear encodes to nearly a
+    // tenth on screen. A first attempt at six hundredths read as a plainly grey
+    // border rather than a dark one.
+    float3 surround = float3(1.0 - u.bezel) * 0.01;
+    color = mix(surround, color, onScreen);
+
+    return float4(encodeSRGB(color), 1.0);
+}

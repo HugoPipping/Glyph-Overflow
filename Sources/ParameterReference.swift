@@ -449,6 +449,99 @@ enum ParameterReference {
                   values: "0 to 1", defaultValue: "0 · 0.15 · 0.6"),
         ]),
 
+        Section(title: "The screen itself", blurb:
+            "Everything else here decides what appears; this decides what it appears on — "
+            + "a cathode ray tube, with a curved face, a raster of scanlines, a phosphor "
+            + "mask, and phosphor that goes on glowing after the beam has left. Not in the "
+            + "original. Off by default, and off means the pass is not even drawn. The "
+            + "raster and the mask are set in real pixels rather than points: on a Retina "
+            + "display a stripe one point wide covers two pixels and beats against the "
+            + "panel's own grid into moiré.", entries: [
+
+            Entry(name: "crt", summary: "Show the rain on a cathode ray tube.",
+                  values: "true or false", defaultValue: "false"),
+            Entry(name: "crtStrength",
+                  summary: "Scales the whole effect at once, so it can be taken down "
+                         + "without ten separate edits. Brightness and the mask's pitch "
+                         + "are left alone — they are shape, not amount.",
+                  values: "0 to 1", defaultValue: "1"),
+
+            Entry(name: "crtCurvature", summary: "How far the face of the tube bulges.",
+                  values: "0 to 1", defaultValue: "0.3"),
+            Entry(name: "crtFillScreen",
+                  summary: "Curving the image shrinks it and leaves the corners black, "
+                         + "which is the more convincing look. This zooms in until it "
+                         + "covers every pixel again — at the cost of losing a little at "
+                         + "the corners, and of text near an edge bending out of frame.",
+                  values: "true or false", defaultValue: "true"),
+            Entry(name: "crtCorner",
+                  summary: "How far the corners are rounded off. Only visible when the "
+                         + "image is not filling the screen.",
+                  values: "0 to 1", defaultValue: "0.15"),
+            Entry(name: "crtVignette", summary: "Darkening towards the edges.",
+                  values: "0 to 1", defaultValue: "0.3"),
+            Entry(name: "crtBezel",
+                  summary: "How dark it is beyond the edge of the picture. Never quite "
+                         + "black: a switched-off corner of a tube still catches the light "
+                         + "in the room.",
+                  values: "0 to 1; 1 is darkest", defaultValue: "0.85"),
+
+            Entry(name: "crtScanlineSpacing",
+                  summary: "Distance from one scanline to the next, in real pixels. A "
+                         + "setting rather than something worked out, because the rain has "
+                         + "no scanlines of its own to line up with — it is drawn at "
+                         + "whatever the display is.",
+                  values: "1 to 16", defaultValue: "4"),
+            Entry(name: "crtScanlineStrength",
+                  summary: "How dark the gaps between scanlines go.",
+                  values: "0 to 1", defaultValue: "0.55"),
+            Entry(name: "crtBeamBloom",
+                  summary: "How far a bright line spills across the gap above it. Most of "
+                         + "what separates a tube from a picture of stripes laid over the "
+                         + "image: a dim line stays thin inside its scanline, a bright one "
+                         + "blooms until the raster all but disappears.",
+                  values: "0 to 1", defaultValue: "0.5"),
+            Entry(name: "crtMask",
+                  summary: "The phosphor layout. Aperture grille is Sony's vertical "
+                         + "stripe, and the only one that survives a 1080p display; slot "
+                         + "is a television's staggered arrangement and dot a monitor's "
+                         + "triads, both wanting 1440p at least.",
+                  values: "none · aperture · slot · dot", defaultValue: "none"),
+            Entry(name: "crtMaskPitch",
+                  summary: "One whole red-green-blue group, in real pixels.",
+                  values: "2 to 16", defaultValue: "3"),
+            Entry(name: "crtMaskStrength", summary: "How strongly the mask is applied.",
+                  values: "0 to 1", defaultValue: "0.5"),
+            Entry(name: "crtBrightness",
+                  summary: "Gain after the mask. On top of the mask's own compensation, "
+                         + "which already gives back exactly the light it takes — so this "
+                         + "is for taste rather than for repair.",
+                  values: "0.25 to 3", defaultValue: "1"),
+
+            Entry(name: "crtAfterglow",
+                  summary: "Seconds for the phosphor's glow to fade to nothing. 0 turns it "
+                         + "off. It suits this screensaver: the rain's trails are already "
+                         + "decay, and the glow reads as the same thing one level down.",
+                  values: "0 to 5", defaultValue: "0.6"),
+            Entry(name: "crtAfterglowColor", aliases: ["crtAfterglowHSL"],
+                  summary: "The glow's own colour. Old phosphor keeps its hue whatever the "
+                         + "signal is — but following the palette needs no maintenance "
+                         + "when the palette changes, so leaving this empty is what does "
+                         + "that.",
+                  values: "r,g,b in 0…1 (or h,s,l); empty follows the palette",
+                  defaultValue: "empty"),
+            Entry(name: "crtFlicker", summary: "Mains hum in the brightness.",
+                  values: "0 to 1", defaultValue: "0.12"),
+            Entry(name: "crtRoll",
+                  summary: "A soft bright band drifting down the screen — what a camera "
+                         + "sees when its shutter and the tube's refresh disagree. "
+                         + "Restful at a crawl and unbearable at speed.",
+                  values: "0 to 1", defaultValue: "0"),
+            Entry(name: "crtRollSpeed", summary: "How fast that band travels, in screen "
+                         + "heights per second.",
+                  values: "0.01 to 2", defaultValue: "0.2"),
+        ]),
+
         Section(title: "Light", blurb: "Glow, contrast and grain.", entries: [
             Entry(name: "bloomStrength", summary: "How strongly bright glyphs bleed into their surroundings.",
                   values: "0 to 1", defaultValue: "0.7"),
