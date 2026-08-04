@@ -139,7 +139,8 @@ enum GridText {
                       placement: Placement,
                       screenAspect: Float,
                       fade: Double,
-                      gapFraction: Double = 0.18) {
+                      gapFraction: Double = 0.18,
+                      codeGlyphs: CodeGlyphs? = nil) {
 
         let drawable = lines.filter {
             !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -193,6 +194,20 @@ enum GridText {
 
         let texts = drawable.map { $0.text.trimmingCharacters(in: .whitespacesAndNewlines) }
         let basePointSize = heightFraction * Double(height)
+
+        // The rain's own code, drawn large. Every cell of the atlas is the same
+        // size, so laying a line out is arithmetic rather than typography, and
+        // the field is sampled at the destination's resolution so the edge is
+        // as sharp at a quarter of the screen as it is in a single cell.
+        if let code = codeGlyphs, texts.allSatisfy({ $0.allSatisfy(code.has) }) {
+            shapeFromCode(code, texts: texts, scales: drawable.map { $0.scale },
+                          into: &pixels, width: width, height: height,
+                          basePointSize: basePointSize, squeeze: Double(squeeze),
+                          gapFraction: gapFraction, placement: placement, grid: grid)
+            averageDown(pixels, into: &grid, width: width,
+                        supersample: supersample, fade: fade)
+            return
+        }
         var measured = zip(texts, drawable).map { measure($0, basePointSize * $1.scale) }
         guard measured.allSatisfy({ $0.width > 0 }) else { return }
 
@@ -237,7 +252,13 @@ enum GridText {
         }
         context.restoreGState()
 
-        // Average each block of supersamples down into its cell.
+        averageDown(pixels, into: &grid, width: width,
+                    supersample: supersample, fade: fade)
+    }
+
+    /// Average each block of supersamples down into its cell.
+    private static func averageDown(_ pixels: [UInt8], into grid: inout Grid,
+                                    width: Int, supersample: Int, fade: Double) {
         let inverse = 1.0 / Float(supersample * supersample * 255)
         for row in 0..<grid.rows {
             for column in 0..<grid.columns {
@@ -254,6 +275,64 @@ enum GridText {
                     grid[column, row].emphasis = min(1, coverage)
                 }
             }
+        }
+    }
+
+    /// Draws the lines from the code atlas into the supersampled buffer.
+    ///
+    /// Monospaced: each glyph gets a square box of the line's own size, so a
+    /// line is as wide as its characters are many. Everything shrinks together
+    /// to fit, the same way the typeface path does — a clock with seconds is
+    /// half again as wide as one without.
+    private static func shapeFromCode(_ code: CodeGlyphs, texts: [String], scales: [Double],
+                                      into pixels: inout [UInt8], width: Int, height: Int,
+                                      basePointSize: Double, squeeze: Double,
+                                      gapFraction: Double, placement: Placement, grid: Grid) {
+        var sizes = zip(texts, scales).map { basePointSize * $0.1 }
+        func lineWidth(_ index: Int) -> Double {
+            Double(texts[index].count) * sizes[index] * squeeze
+        }
+        // The same budget the typeface path uses, and for the same reason: text
+        // wider than the grid would run off both sides. Worth knowing that the
+        // film's glyphs are square where a typeface's digits are about half as
+        // wide as they are tall, so the same size setting gives a much wider
+        // clock here — which is the size slider's business, not this function's.
+        let usable = Double(width) * 0.94
+        let widest = (0..<texts.count).map(lineWidth).max() ?? 0
+        if widest > usable, widest > 0 {
+            let shrink = usable / widest
+            sizes = sizes.map { $0 * shrink }
+        }
+
+        let gap = basePointSize * max(0, gapFraction)
+        let totalHeight = sizes.reduce(0, +) + gap * Double(max(0, sizes.count - 1))
+        let centreX = placement.centreColumn / Double(grid.columns) * Double(width)
+        let centreY = placement.centreRow / Double(grid.rows) * Double(height)
+
+        var top = centreY - totalHeight / 2
+        for (index, text) in texts.enumerated() {
+            let size = sizes[index]
+            let advance = size * squeeze
+            var left = centreX - Double(text.count) * advance / 2
+            for character in text {
+                let x0 = max(0, Int(left.rounded(.down)))
+                let x1 = min(width - 1, Int((left + advance).rounded(.up)))
+                let y0 = max(0, Int(top.rounded(.down)))
+                let y1 = min(height - 1, Int((top + size).rounded(.up)))
+                if x0 <= x1, y0 <= y1, advance > 0, size > 0 {
+                    for y in y0...y1 {
+                        let v = (Double(y) + 0.5 - top) / size
+                        for x in x0...x1 {
+                            let u = (Double(x) + 0.5 - left) / advance
+                            if code.isInside(character, u: u, v: v) {
+                                pixels[y * width + x] = 255
+                            }
+                        }
+                    }
+                }
+                left += advance
+            }
+            top += size + gap
         }
     }
 

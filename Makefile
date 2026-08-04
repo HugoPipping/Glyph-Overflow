@@ -158,7 +158,8 @@ $(BUILD)/test-gridtext: $(GRIDTEXT_SRC) $(GLYPHSET_SRC) $(CONFIG_SRC) Sources/Se
 		Tests/GridText/main.swift -o $@
 
 test-gridtext: $(BUILD)/test-gridtext
-	@GLYPH_SETTINGS_STORE="$(PWD)/$(BUILD)/test-gridtext-store.plist" $(BUILD)/test-gridtext
+	@GLYPH_SETTINGS_STORE="$(PWD)/$(BUILD)/test-gridtext-store.plist" \
+		GLYPH_RESOURCES="$(PWD)/Resources" $(BUILD)/test-gridtext
 
 # Settings panel: driven through NSControl target/action, the same path a real
 # click takes. Rendering the panel to an image does not work headlessly, so
@@ -252,7 +253,7 @@ run-app: $(APP)
 # ---- release -----------------------------------------------------------
 # Both bundles plus install notes, zipped for handing to someone.
 
-VERSION := 0.25.0
+VERSION := 0.26.0
 RELEASE := $(BUILD)/GlyphOverflow-$(VERSION)
 
 # Never cleaned. Every release build is copied here so previous versions stay

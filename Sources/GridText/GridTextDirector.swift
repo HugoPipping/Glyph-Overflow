@@ -478,7 +478,14 @@ final class GridTextDirector {
                                    fontNamed: config.resolvedClockFont,
                                    heightFraction: config.clockSize, placement: placement,
                                    screenAspect: screenAspect, fade: fade,
-                                   gapFraction: config.clockDateGap)
+                                   gapFraction: config.clockDateGap,
+                                   // A shape can be made of the rain's own code
+                                   // too: the field is sampled for coverage
+                                   // rather than a typeface being asked for
+                                   // outlines. Falls back to the typeface if a
+                                   // character is not one of the twelve.
+                                   codeGlyphs: config.clockUsesCode
+                                       ? CodeGlyphs.clock : nil)
                 }
                 for index in clock.cells.indices where clock.cells[index].emphasis > 0 {
                     clock.cells[index].fromClock = true

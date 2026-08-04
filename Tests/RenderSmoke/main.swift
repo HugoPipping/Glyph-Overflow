@@ -418,7 +418,11 @@ let middle = 0.3...0.7
 
 checks += 1
 if let without = renderFrame(plainRain),
-   let with = renderFrame(plainRain + "&clock=true&textLegibility=1&clockSize=0.4"),
+   // Small enough to be a thing in the middle of the screen rather than a
+   // thing across it: the clock's default alphabet is the rain's own code,
+   // whose glyphs are square, so the same size covers far more width than a
+   // typeface would. How big is the size slider's business.
+   let with = renderFrame(plainRain + "&clock=true&textLegibility=1&clockSize=0.18"),
    let quietMiddle = meanBrightness(without, x: middle, y: middle),
    let clockMiddle = meanBrightness(with, x: middle, y: middle),
    let quietEdge = meanBrightness(without, x: 0.0...0.12, y: middle),
@@ -444,8 +448,8 @@ if let without = renderFrame(plainRain),
 // Legibility is the dial between "only where rain falls" and "held up
 // regardless", so more of it must mean more light in the clock's area.
 checks += 1
-if let shy = renderFrame(plainRain + "&clock=true&textLegibility=0&clockSize=0.4"),
-   let loud = renderFrame(plainRain + "&clock=true&textLegibility=1&clockSize=0.4"),
+if let shy = renderFrame(plainRain + "&clock=true&textLegibility=0&clockSize=0.18"),
+   let loud = renderFrame(plainRain + "&clock=true&textLegibility=1&clockSize=0.18"),
    let shyMiddle = meanBrightness(shy, x: middle, y: middle),
    let loudMiddle = meanBrightness(loud, x: middle, y: middle) {
     if loudMiddle > shyMiddle * 1.2 {
@@ -695,6 +699,29 @@ if let small = renderFrame(datedClock + "&clockDateSize=0.2&clockDateGap=0.1"),
 } else {
     failures += 1
     print("✗ the date's size: produced no image")
+}
+
+// A shape can be made of the rain's own code too. Shape style asks, of each
+// cell, whether it falls inside a letterform; it used to be able to answer only
+// from a typeface's outlines, so a shape clock had to borrow a face even when
+// the clock was otherwise set in the code. It samples the field now.
+checks += 1
+let bigClock = "numColumns=60&skipIntro=true&clock=true&clockStyle=shape"
+    + "&clockSize=0.35&clockLegibility=1&clockSeconds=true"
+if let inCode = renderFrame(bigClock),
+   let inType = renderFrame(bigClock + "&clockFont=Helvetica"),
+   let codeLit = brightPixels(inCode, x: middle, y: 0.0...1.0),
+   let typeLit = brightPixels(inType, x: middle, y: 0.0...1.0) {
+    if codeLit > 500, typeLit > 500, abs(codeLit - typeLit) > 100 {
+        print("✓ \("a shape made of code".padding(toLength: 26, withPad: " ", startingAt: 0))"
+              + "\(codeLit) lit, against \(typeLit) in a typeface")
+    } else {
+        failures += 1
+        print("✗ a shape clock ignores the code: \(codeLit) against \(typeLit)")
+    }
+} else {
+    failures += 1
+    print("✗ a shape made of code: produced no image")
 }
 
 // Nothing configured must cost nothing and change nothing.
