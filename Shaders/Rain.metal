@@ -1309,6 +1309,12 @@ struct CRTUniforms {
     float flickerGain;      // computed per frame on the CPU; 1 is no flicker
     float roll;
     float rollPosition;     // 0…1 down the screen
+
+    float time;
+    float noise;
+    float jitter;
+    float rgbShift;
+    float ambient;
 };
 
 /// Phosphor persistence.
@@ -1419,9 +1425,36 @@ fragment float4 crtFragment(ScreenVaryings in [[stage_in]],
     float onScreen = (1.0 - smoothstep(1.0 - softness, 1.0 + softness, outside))
                    * (1.0 - smoothstep(1.0 - softness * 2.0, 1.0, cornerCut));
 
+    // --- the signal, before the picture is read ---
+    //
+    // Sync jitter and colour fringing are faults in what arrives at the tube,
+    // not in the tube, so they move where the picture is sampled from rather
+    // than changing it after the fact. Whole scanlines shift together, because
+    // that is what losing horizontal sync does — the line starts late.
+    float2 sampleUV = uv;
+    float rasterLine = floor(uv.y * u.outputSize.y / max(u.scanSpacing, 1.0));
+    if (u.jitter > 0.0) {
+        float wander = randTime(float2(rasterLine, rasterLine * 0.37), u.time) - 0.5;
+        // Squared, so most lines barely move and the occasional one tears well
+        // clear of the rest. An even wobble on every line reads as blur.
+        sampleUV.x += wander * abs(wander) * u.jitter * 0.16;
+    }
+
     // --- the image, with its afterglow ---
-    float3 current = decodeSRGB(tex.sample(linearSampler, uv).rgb);
-    float3 trail = glowTex.sample(linearSampler, uv).rgb;
+    float3 current;
+    if (u.rgbShift > 0.0) {
+        // The three guns landing in slightly different places. On a monochrome
+        // palette this makes coloured fringes rather than the misconvergence it
+        // is imitating, which is why it is off unless asked for.
+        float spread = u.rgbShift * 0.006;
+        current = float3(
+            decodeSRGB(tex.sample(linearSampler, sampleUV + float2(spread, 0)).rgb).r,
+            decodeSRGB(tex.sample(linearSampler, sampleUV).rgb).g,
+            decodeSRGB(tex.sample(linearSampler, sampleUV - float2(spread, 0)).rgb).b);
+    } else {
+        current = decodeSRGB(tex.sample(linearSampler, sampleUV).rgb);
+    }
+    float3 trail = glowTex.sample(linearSampler, sampleUV).rgb;
     // Only the part of the trail that the current frame does not already
     // account for gets the glow's own colour. With a white tint this is exactly
     // `trail`, so following the palette costs nothing.
@@ -1457,15 +1490,25 @@ fragment float4 crtFragment(ScreenVaryings in [[stage_in]],
     float fromCentre = length((uv - 0.5) * 2.0);
     color *= 1.0 - u.vignette * saturate(fromCentre * fromCentre) * 0.75;
 
-    // --- the signal ---
+    // --- the roll ---
     if (u.roll > 0.0) {
         // The band a camera sees when its shutter and the tube's refresh
-        // disagree: a soft brightening, with a thinner darkening just ahead of
-        // it where the beam has not yet arrived.
+        // disagree: a broad brightening, with a hard dark edge running just
+        // ahead of it where the beam has not arrived yet.
+        //
+        // Wrapped to run from -0.5 to 0.5 about the bar rather than 0 to 1, so
+        // the band is continuous as it leaves the bottom and returns at the
+        // top instead of being cut in half at the seam.
         float d = fract(uv.y - u.rollPosition);
-        float bright = exp2(-40.0 * d * d);
-        float dim = exp2(-160.0 * (d - 0.06) * (d - 0.06));
-        color *= 1.0 + u.roll * (bright * 0.35 - dim * 0.25);
+        if (d > 0.5) { d -= 1.0; }
+        //
+        // The dark edge has to sit well clear of the bright band or the band
+        // simply swallows it: a first attempt put it nine hundredths away and
+        // the darkening never got below a twentieth, because the brightening
+        // was still at seven eighths of full where the dark edge peaked.
+        float bright = exp2(-30.0 * d * d);
+        float dim = exp2(-120.0 * (d + 0.18) * (d + 0.18));
+        color *= 1.0 + u.roll * (bright * 0.9 - dim * 0.9);
     }
     color *= u.flickerGain * u.brightness;
 
@@ -1479,5 +1522,22 @@ fragment float4 crtFragment(ScreenVaryings in [[stage_in]],
     float3 surround = float3(1.0 - u.bezel) * 0.01;
     color = mix(surround, color, onScreen);
 
-    return float4(encodeSRGB(color), 1.0);
+    // --- the room ---
+    //
+    // Both of these belong to the glass rather than to the picture, so they
+    // happen after the surround: grain sits on the whole face, and so does the
+    // light in the room. Ambient light is what stops black being black, and it
+    // does more for the look of a real tube than anything else on this list.
+    if (u.noise > 0.0) {
+        color += (randTime(in.position.xy, u.time) - 0.5) * u.noise * 0.05;
+    }
+    if (u.ambient > 0.0) {
+        // Three hundredths of full, which is a plain grey wash at the top of
+        // the control. A hundredth read as almost nothing: it lifted black by
+        // about four percent on screen, and the whole point of this one is to
+        // be seen sitting on the glass in front of the picture.
+        color += u.ambient * 0.03 * saturate(1.0 - 0.45 * fromCentre);
+    }
+
+    return float4(encodeSRGB(max(color, 0.0)), 1.0);
 }

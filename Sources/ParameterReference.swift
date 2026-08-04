@@ -540,6 +540,32 @@ enum ParameterReference {
             Entry(name: "crtRollSpeed", summary: "How fast that band travels, in screen "
                          + "heights per second.",
                   values: "0.01 to 2", defaultValue: "0.2"),
+
+            Entry(name: "crtNoise", summary: "Grain over the whole face of the tube. One of "
+                         + "four faults in the signal — not what a working tube does, but "
+                         + "what a tired one or a poor cable does to the picture on the way "
+                         + "in. All four are off unless asked for.",
+                  values: "0 to 1", defaultValue: "0"),
+            Entry(name: "crtJitter",
+                  summary: "Losing horizontal hold: whole scanlines start late. Most lines "
+                         + "barely move and the occasional one tears well clear of the "
+                         + "rest, because an even wobble on every line reads as blur rather "
+                         + "than as tearing.",
+                  values: "0 to 1", defaultValue: "0"),
+            Entry(name: "crtRGBShift",
+                  summary: "The three guns landing in slightly different places. Worth "
+                         + "knowing before turning it up: the default palette is monochrome "
+                         + "green, and splitting the channels of a green picture makes "
+                         + "coloured fringes rather than the misconvergence it is "
+                         + "imitating. It reads as intended on a palette that already has "
+                         + "more than one colour in it.",
+                  values: "0 to 1", defaultValue: "0"),
+            Entry(name: "crtAmbient",
+                  summary: "Light in the room falling on the glass, which is what stops "
+                         + "black from being black. The least dramatic thing here and "
+                         + "probably the one that does most for believing the picture is "
+                         + "behind glass rather than in it.",
+                  values: "0 to 1", defaultValue: "0"),
         ]),
 
         Section(title: "Light", blurb: "Glow, contrast and grain.", entries: [

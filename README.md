@@ -301,6 +301,45 @@ says whatever the frame rate is. It follows the palette's colours unless given
 one of its own; old phosphor keeps its hue whatever the signal is, but following
 the palette needs no maintenance when the palette changes.
 
+### Faults in the signal
+
+Four more, all off unless asked for, and kept apart from the rest because they
+are not what a working tube does — they are what a tired one, or a poor cable,
+does to the picture on the way in. **Static** grains the whole face.
+**Sync jitter** makes whole scanlines start late; most barely move and the
+occasional one tears well clear, because an even wobble on every line reads as
+blur rather than as tearing. **Colour fringing** lands the three guns in
+slightly different places. **Room light** falls on the glass, which is what
+stops black from being black — the least dramatic of the four and probably the
+one that does most for believing the picture is behind glass rather than in it.
+
+One caveat worth knowing before turning colour fringing up: the default palette
+is monochrome green, and splitting the channels of a green picture makes
+coloured fringes rather than the misconvergence it is imitating. It reads as
+intended on a palette that already has more than one colour in it.
+
+### Saved looks
+
+Four are built in — green terminal, film monitor, consumer TV, bad reception —
+and **Save as…** adds your own. These are not the whole-configuration presets in
+the main panel: a saved look holds *only* the settings in this window, so it can
+be dropped onto any rain without bringing everything else with it. Applying one
+clears anything it does not mention, so two looks applied in turn give the
+second one rather than a mixture of the pair.
+
+### Loud enough to see
+
+Two of these shipped too faint to notice and had to be found by eye, which is
+the sort of thing a test should catch first. Flicker reached six percent at full
+and was invisible: brightness is not read absolutely, and a few percent between
+one frame and the next is below noticing, especially over rain that is already
+changing everywhere. The rolling bar's dark leading edge sat so close to its
+bright band that the band swallowed it.
+
+So the tests for those two do not ask whether the effect happens. They ask
+whether, at the top of its control, it is big enough to be worth having a
+control for.
+
 ## Faux 3D
 
 Flat sheets of rain behind and in front of the main one — **Faux 3D…** in the

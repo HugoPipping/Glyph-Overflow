@@ -476,6 +476,30 @@ struct MatrixConfig {
     /// How fast that band travels, in screen heights per second.
     var crtRollSpeed: Double = 0.2
 
+    // MARK: Faults in the signal
+    //
+    // All four off unless asked for. These are not what a working tube does —
+    // they are what a tired one, or a poor cable, does to the picture on its
+    // way in. Kept apart from the settings above for that reason.
+
+    /// Grain over the whole face, 0 to 1.
+    var crtNoise: Double = 0
+    /// Losing horizontal sync: whole scanlines start late, 0 to 1.
+    var crtJitter: Double = 0
+    /// The three guns landing in slightly different places, 0 to 1.
+    ///
+    /// Worth knowing before turning it up: the default palette is monochrome
+    /// green, and splitting the channels of a green picture makes coloured
+    /// fringes rather than the misconvergence it is imitating. It reads as
+    /// intended on a palette that already has more than one colour in it.
+    var crtRGBShift: Double = 0
+    /// Light in the room falling on the glass, 0 to 1.
+    ///
+    /// What stops black from being black. Of everything here it is the least
+    /// dramatic and probably does the most for believing the picture is behind
+    /// glass rather than in it.
+    var crtAmbient: Double = 0
+
     /// The masks, in the order the settings window offers them.
     static let crtMasks = ["none", "aperture", "slot", "dot"]
 

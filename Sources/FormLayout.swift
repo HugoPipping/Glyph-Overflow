@@ -103,16 +103,40 @@ final class FormLayout {
     private let target: AnyObject
     private let action: Selector
     private let onSlider: (String, Double) -> Void
+    private let originX: CGFloat
 
-    let labelX: CGFloat = 20
+    var labelX: CGFloat { originX + 20 }
     let labelWidth: CGFloat = 150
-    let controlX: CGFloat = 180
+    var controlX: CGFloat { originX + 180 }
     let controlWidth: CGFloat = 340
 
     init(width: CGFloat, height: CGFloat, target: AnyObject, action: Selector,
          onSlider: @escaping (String, Double) -> Void) {
         content = NSView(frame: NSRect(x: 0, y: 0, width: width, height: height))
         y = height - 40
+        originX = 0
+        self.target = target
+        self.action = action
+        self.onSlider = onSlider
+    }
+
+    /// A second column in the same window, starting again from the top.
+    ///
+    /// One window had grown past the height of the screen it was meant to be
+    /// configured on. Everything here is measured from `originX`, so a column
+    /// is the same arithmetic shifted sideways and sharing the content view —
+    /// controls placed through either one land in the same window and are found
+    /// by the same checks.
+    func column(offsetBy dx: CGFloat) -> FormLayout {
+        FormLayout(sharing: content, originX: originX + dx,
+                   target: target, action: action, onSlider: onSlider)
+    }
+
+    private init(sharing view: NSView, originX: CGFloat, target: AnyObject,
+                 action: Selector, onSlider: @escaping (String, Double) -> Void) {
+        content = view
+        y = view.frame.height - 40
+        self.originX = originX
         self.target = target
         self.action = action
         self.onSlider = onSlider
@@ -173,6 +197,22 @@ final class FormLayout {
                             onChange: onSlider)
         y -= s.place(in: content, x: controlX, y: y, width: controlWidth)
         return s
+    }
+
+    /// Push buttons on one row, in the control column.
+    func buttons(_ titles: [(title: String, identifier: String)]) -> [NSButton] {
+        let width = (controlWidth - CGFloat(titles.count - 1) * 8) / CGFloat(titles.count)
+        let made = titles.enumerated().map { index, each -> NSButton in
+            let button = NSButton(title: each.title, target: target, action: action)
+            button.frame = NSRect(x: controlX + CGFloat(index) * (width + 8), y: y - 4,
+                                  width: width, height: 26)
+            button.bezelStyle = .rounded
+            button.identifier = .init(each.identifier)
+            content.addSubview(button)
+            return button
+        }
+        y -= 32
+        return made
     }
 
     func numberField(_ title: String, _ identifier: String) -> NSTextField {

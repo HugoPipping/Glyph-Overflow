@@ -282,6 +282,74 @@ final class Settings {
         queryString = query
     }
 
+    // MARK: - Presets for one part of the settings
+    //
+    // The presets above hold a whole configuration: applying one replaces
+    // everything. That is right for "this is my setup" and wrong for "this is
+    // the tube I like", which should be able to sit under any rain.
+    //
+    // So these save only the settings whose names begin with a given prefix,
+    // and applying one leaves everything else alone. Written generally because
+    // the argument will be the same the next time part of the panel grows
+    // enough to want its own looks.
+
+    private static func presetsKey(prefix: String) -> String { "presets-\(prefix)" }
+
+    func presets(prefix: String) -> [String: String] {
+        readStore()[Settings.presetsKey(prefix: prefix)] as? [String: String]
+            ?? defaults?.dictionary(forKey: Settings.presetsKey(prefix: prefix)) as? [String: String]
+            ?? [:]
+    }
+
+    func presetNames(prefix: String) -> [String] {
+        presets(prefix: prefix).keys
+            .sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+    }
+
+    private func setPresets(_ all: [String: String], prefix: String) {
+        var store = readStore()
+        store[Settings.presetsKey(prefix: prefix)] = all
+        writeStore(store)
+        defaults?.set(all, forKey: Settings.presetsKey(prefix: prefix))
+        defaults?.synchronize()
+    }
+
+    /// Saves everything currently set whose name starts with `prefix`.
+    ///
+    /// A setting left at its default is not in the store at all, so it is not
+    /// in the preset either — which is what makes applying one able to *clear*
+    /// a setting rather than only overwrite it. See `applyPreset`.
+    @discardableResult
+    func savePreset(named name: String, prefix: String) -> Bool {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return false }
+        let mine = parameters.filter { $0.key.hasPrefix(prefix) }
+        var all = presets(prefix: prefix)
+        all[trimmed] = Settings.encode(mine)
+        setPresets(all, prefix: prefix)
+        return true
+    }
+
+    func deletePreset(named name: String, prefix: String) {
+        var all = presets(prefix: prefix)
+        all.removeValue(forKey: name)
+        setPresets(all, prefix: prefix)
+    }
+
+    /// Applies one, clearing anything under the prefix it does not mention.
+    ///
+    /// Clearing first is the whole point. Without it a preset saved with no
+    /// mask would leave the mask you happened to have on, and two presets
+    /// applied one after the other would give a mixture of the pair rather than
+    /// the second one.
+    func applyPreset(named name: String, prefix: String) {
+        guard let stored = presets(prefix: prefix)[name] else { return }
+        var params = ConfigParams.upgrade(parameters)
+        for key in params.keys where key.hasPrefix(prefix) { params.removeValue(forKey: key) }
+        for (key, value) in ConfigParams.parameters(from: stored) { params[key] = value }
+        parameters = params
+    }
+
     /// The preset whose contents match the current settings, if any.
     var matchingPresetName: String? {
         let current = queryString

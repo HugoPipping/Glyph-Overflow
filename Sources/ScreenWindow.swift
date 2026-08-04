@@ -53,6 +53,18 @@ final class ScreenWindow: NSObject, NSWindowDelegate {
     private var rollSlider: ValueSlider!
     private var rollSpeedSlider: ValueSlider!
 
+    private var noiseSlider: ValueSlider!
+    private var jitterSlider: ValueSlider!
+    private var shiftSlider: ValueSlider!
+    private var ambientSlider: ValueSlider!
+
+    private var saveButton: NSButton!
+    private var deleteButton: NSButton!
+
+    /// Saved looks hold only the settings whose names start with this, so one
+    /// can be dropped onto any rain without bringing a whole configuration.
+    static let presetPrefix = "crt"
+
     static let masks = MatrixConfig.crtMasks
     static let tints = ["the palette's", "green", "amber", "white"]
     static let customTintItem = "custom"
@@ -69,7 +81,8 @@ final class ScreenWindow: NSObject, NSWindowDelegate {
             "crtScanlineSpacing": "4", "crtScanlineStrength": "0.6", "crtBeamBloom": "0.6",
             "crtMask": "none", "crtMaskStrength": "0.5", "crtBrightness": "1.05",
             "crtAfterglow": "0.8", "crtAfterglowColor": "0.25,1,0.35",
-            "crtFlicker": "0.15", "crtRoll": "0", "crtRollSpeed": "0.2",
+            "crtFlicker": "0.35", "crtRoll": "0", "crtRollSpeed": "0.2",
+            "crtNoise": "0.1", "crtJitter": "0", "crtRGBShift": "0", "crtAmbient": "0.35",
         ]),
         ("film monitor", [
             "crtCurvature": "0.12", "crtFillScreen": "true", "crtCorner": "0.1",
@@ -77,7 +90,8 @@ final class ScreenWindow: NSObject, NSWindowDelegate {
             "crtScanlineSpacing": "3", "crtScanlineStrength": "0.3", "crtBeamBloom": "0.7",
             "crtMask": "aperture", "crtMaskPitch": "3", "crtMaskStrength": "0.35",
             "crtBrightness": "1", "crtAfterglow": "0.2", "crtAfterglowColor": "",
-            "crtFlicker": "0.05", "crtRoll": "0", "crtRollSpeed": "0.2",
+            "crtFlicker": "0.12", "crtRoll": "0", "crtRollSpeed": "0.2",
+            "crtNoise": "0", "crtJitter": "0", "crtRGBShift": "0", "crtAmbient": "0.15",
         ]),
         ("consumer TV", [
             "crtCurvature": "0.6", "crtFillScreen": "false", "crtCorner": "0.35",
@@ -85,7 +99,9 @@ final class ScreenWindow: NSObject, NSWindowDelegate {
             "crtScanlineSpacing": "5", "crtScanlineStrength": "0.5", "crtBeamBloom": "0.8",
             "crtMask": "slot", "crtMaskPitch": "6", "crtMaskStrength": "0.5",
             "crtBrightness": "1.15", "crtAfterglow": "0.4", "crtAfterglowColor": "",
-            "crtFlicker": "0.2", "crtRoll": "0.15", "crtRollSpeed": "0.12",
+            "crtFlicker": "0.3", "crtRoll": "0.25", "crtRollSpeed": "0.12",
+            "crtNoise": "0.12", "crtJitter": "0.05", "crtRGBShift": "0.15",
+            "crtAmbient": "0.3",
         ]),
         ("bad reception", [
             "crtCurvature": "0.7", "crtFillScreen": "false", "crtCorner": "0.4",
@@ -93,7 +109,9 @@ final class ScreenWindow: NSObject, NSWindowDelegate {
             "crtScanlineSpacing": "6", "crtScanlineStrength": "0.7", "crtBeamBloom": "0.9",
             "crtMask": "slot", "crtMaskPitch": "6", "crtMaskStrength": "0.6",
             "crtBrightness": "1.2", "crtAfterglow": "0.5", "crtAfterglowColor": "",
-            "crtFlicker": "0.6", "crtRoll": "0.7", "crtRollSpeed": "0.35",
+            "crtFlicker": "0.8", "crtRoll": "0.8", "crtRollSpeed": "0.35",
+            "crtNoise": "0.35", "crtJitter": "0.15", "crtRGBShift": "0.3",
+            "crtAmbient": "0.45",
         ]),
     ]
     static let pickAPreset = "(choose a look)"
@@ -112,8 +130,10 @@ final class ScreenWindow: NSObject, NSWindowDelegate {
     }
 
     override init() {
+        // Two columns. One was taller than the screen it would be configured
+        // on by the time the faults were added.
         window = EditableSheetWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 560, height: 800),
+            contentRect: NSRect(x: 0, y: 0, width: 1080, height: 600),
             styleMask: [.titled, .closable], backing: .buffered, defer: false)
         window.title = "Screen"
         super.init()
@@ -128,18 +148,28 @@ final class ScreenWindow: NSObject, NSWindowDelegate {
     }
 
     private func build() {
-        form = FormLayout(width: 560, height: 800, target: self,
+        form = FormLayout(width: 1080, height: 600, target: self,
                           action: #selector(changed(_:))) { [weak self] key, value in
             self?.sliderChanged(key, value)
         }
         window.contentView = form.content
+        let right = form.column(offsetBy: 540)
 
         form.heading("A cathode ray tube")
         showCheck = form.check("Show it on a CRT", "crtCheck")
         showCheck.toolTip = "Off costs nothing: the pass is not even encoded."
-        presetPopup = form.popup("Look", [ScreenWindow.pickAPreset]
-                                 + ScreenWindow.presets.map { $0.name }, "crtPresetPopup")
-        presetPopup.toolTip = "Sets every control below at once, as a place to start from."
+        presetPopup = form.popup("Look", [ScreenWindow.pickAPreset], "crtPresetPopup")
+        presetPopup.toolTip = "Sets every control here at once, as a place to start from. "
+            + "The four at the top are built in; anything you save yourself is listed below "
+            + "them."
+        let made = form.buttons([(title: "Save as…", identifier: "crtSaveButton"),
+                                 (title: "Delete", identifier: "crtDeleteButton")])
+        saveButton = made[0]
+        deleteButton = made[1]
+        saveButton.toolTip = "Saves every setting in this window under a name of your own. "
+            + "Only these settings, so the look can be dropped onto any rain."
+        deleteButton.toolTip = "Removes the look chosen above. Only your own can be removed; "
+            + "the four built in ones stay."
         strengthSlider = form.slider("Strength", "crtStrength", min: 0, max: 1)
         strengthSlider.toolTip = "Scales the whole effect, so it can be taken down without "
             + "ten separate edits. Brightness and the mask's pitch are left alone \u{2014} "
@@ -161,29 +191,28 @@ final class ScreenWindow: NSObject, NSWindowDelegate {
         bezelSlider.toolTip = "How dark it is beyond the edge of the picture. Never quite "
             + "black: a switched-off corner of a tube still catches the light in the room."
 
-        form.gap()
-        form.heading("The raster")
-        spacingSlider = form.slider("Scanline every (px)", "crtScanlineSpacing",
-                                    min: 1, max: 16, decimals: 1)
+        right.heading("The raster")
+        spacingSlider = right.slider("Scanline every (px)", "crtScanlineSpacing",
+                                     min: 1, max: 16, decimals: 1)
         spacingSlider.toolTip = "In real pixels, not points \u{2014} on a Retina display a "
             + "stripe one point wide covers two pixels and beats against the panel's own "
             + "grid. Nothing to align to here: the rain is drawn at full resolution and "
             + "has no scanlines of its own."
-        scanSlider = form.slider("Scanline strength", "crtScanlineStrength", min: 0, max: 1)
-        beamSlider = form.slider("Beam bloom", "crtBeamBloom", min: 0, max: 1)
+        scanSlider = right.slider("Scanline strength", "crtScanlineStrength", min: 0, max: 1)
+        beamSlider = right.slider("Beam bloom", "crtBeamBloom", min: 0, max: 1)
         beamSlider.toolTip = "How far a bright line spills across the gap above it. This is "
             + "most of what separates a tube from a picture of stripes: a dim line stays "
             + "thin, a bright one blooms until the raster all but disappears."
-        maskPopup = form.popup("Phosphor mask", ScreenWindow.masks, "crtMaskPopup")
+        maskPopup = right.popup("Phosphor mask", ScreenWindow.masks, "crtMaskPopup")
         maskPopup.toolTip = "Aperture grille is Sony's vertical stripe, and the only one of "
             + "the three that survives a 1080p display. Slot is a television's staggered "
             + "arrangement, dot a monitor's triads; both want 1440p at least, and 4K to "
             + "look right. Below that they turn into moir\u{e9}."
-        pitchSlider = form.slider("Mask pitch (px)", "crtMaskPitch", min: 2, max: 16,
-                                  decimals: 1)
+        pitchSlider = right.slider("Mask pitch (px)", "crtMaskPitch", min: 2, max: 16,
+                                   decimals: 1)
         pitchSlider.toolTip = "One whole red-green-blue group, in real pixels."
-        maskSlider = form.slider("Mask strength", "crtMaskStrength", min: 0, max: 1)
-        brightnessSlider = form.slider("Brightness", "crtBrightness", min: 0.25, max: 3)
+        maskSlider = right.slider("Mask strength", "crtMaskStrength", min: 0, max: 1)
+        brightnessSlider = right.slider("Brightness", "crtBrightness", min: 0.25, max: 3)
         brightnessSlider.toolTip = "On top of the mask's own compensation, which already "
             + "gives back exactly the light the mask takes. This is for taste."
 
@@ -204,12 +233,41 @@ final class ScreenWindow: NSObject, NSWindowDelegate {
             + "refresh disagree. Restful at a crawl, unbearable at speed."
         rollSpeedSlider = form.slider("Bar speed", "crtRollSpeed", min: 0.01, max: 2)
         rollSpeedSlider.toolTip = "Screen heights per second."
+
+        right.gap()
+        right.heading("Faults in the signal")
+        right.note("Not what a working tube does — what a tired one, or a poor cable, "
+                   + "does to the picture on the way in. All off unless asked for.")
+        noiseSlider = right.slider("Static", "crtNoise", min: 0, max: 1)
+        noiseSlider.toolTip = "Grain over the whole face of the tube."
+        jitterSlider = right.slider("Sync jitter", "crtJitter", min: 0, max: 1)
+        jitterSlider.toolTip = "Losing horizontal hold: whole scanlines start late. Most "
+            + "lines barely move and the occasional one tears well clear of the rest, "
+            + "because a wobble on every line evenly reads as blur rather than as tearing."
+        shiftSlider = right.slider("Colour fringing", "crtRGBShift", min: 0, max: 1)
+        shiftSlider.toolTip = "The three guns landing in slightly different places. Worth "
+            + "knowing: the default palette is monochrome green, and splitting the channels "
+            + "of a green picture makes coloured fringes rather than the misconvergence it "
+            + "is imitating. It reads as intended on a palette with more than one colour."
+        ambientSlider = right.slider("Room light", "crtAmbient", min: 0, max: 1)
+        ambientSlider.toolTip = "Light in the room falling on the glass, which is what stops "
+            + "black from being black. The least dramatic thing here and probably the one "
+            + "that does most for believing the picture is behind glass rather than in it."
     }
 
     func reload() {
         let config = settings.effectiveConfig
         showCheck.state = config.crt ? .on : .off
+
+        // Rebuilt each time rather than added to, so a look saved under a name
+        // that is already there replaces it instead of appearing twice.
+        let saved = settings.presetNames(prefix: ScreenWindow.presetPrefix)
+        presetPopup.removeAllItems()
+        presetPopup.addItems(withTitles: [ScreenWindow.pickAPreset]
+                             + ScreenWindow.presets.map { $0.name } + saved)
         presetPopup.selectItem(at: 0)
+        deleteButton.isEnabled = !saved.isEmpty
+
         strengthSlider.value = config.crtStrength
 
         curvatureSlider.value = config.crtCurvature
@@ -233,6 +291,11 @@ final class ScreenWindow: NSObject, NSWindowDelegate {
         flickerSlider.value = config.crtFlicker
         rollSlider.value = config.crtRoll
         rollSpeedSlider.value = config.crtRollSpeed
+
+        noiseSlider.value = config.crtNoise
+        jitterSlider.value = config.crtJitter
+        shiftSlider.value = config.crtRGBShift
+        ambientSlider.value = config.crtAmbient
     }
 
     // MARK: - The afterglow's colour
@@ -280,6 +343,10 @@ final class ScreenWindow: NSObject, NSWindowDelegate {
             settings.set("crt", showCheck.state == .on ? "true" : nil)
         case presetPopup:
             applyPreset(presetPopup.titleOfSelectedItem)
+        case saveButton:
+            saveCurrentAsPreset()
+        case deleteButton:
+            deleteChosenPreset()
         case fillCheck:
             // The default is on, so it is the *off* case that has to be stored.
             settings.set("crtFillScreen", fillCheck.state == .on ? nil : "false")
@@ -302,13 +369,63 @@ final class ScreenWindow: NSObject, NSWindowDelegate {
     }
 
     private func applyPreset(_ name: String?) {
-        guard let name, let preset = ScreenWindow.presets.first(where: { $0.name == name })
-        else { return }
-        for (key, value) in preset.values {
-            settings.set(key, value.isEmpty ? nil : value)
+        guard let name, name != ScreenWindow.pickAPreset else { return }
+        if let preset = ScreenWindow.presets.first(where: { $0.name == name }) {
+            // A built-in names every setting it cares about, including the ones
+            // it wants left at their defaults — so it can be applied over
+            // another look without keeping half of it.
+            for (key, value) in preset.values {
+                settings.set(key, value.isEmpty ? nil : value)
+            }
+        } else {
+            settings.applyPreset(named: name, prefix: ScreenWindow.presetPrefix)
         }
         // Choosing a look is asking to see it.
         settings.set("crt", "true")
+        reload()
+    }
+
+    /// Asks for a name and saves everything in this window under it.
+    private func saveCurrentAsPreset() {
+        let alert = NSAlert()
+        alert.messageText = "Save this look"
+        alert.informativeText = "Only the settings in this window are saved, so the look "
+            + "can be applied to any rain without bringing a whole configuration with it."
+        alert.addButton(withTitle: "Save")
+        alert.addButton(withTitle: "Cancel")
+
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
+        field.identifier = .init("crtPresetName")
+        field.placeholderString = "my tube"
+        alert.accessoryView = field
+        alert.window.initialFirstResponder = field
+
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        let name = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        // A saved look that is not switched on is a look nobody can see the
+        // point of, so the switch goes in with it.
+        if !name.isEmpty, name != ScreenWindow.pickAPreset,
+           !ScreenWindow.presets.contains(where: { $0.name == name }) {
+            settings.set("crt", "true")
+            settings.savePreset(named: name, prefix: ScreenWindow.presetPrefix)
+        }
+        reload()
+        presetPopup.selectItem(withTitle: name)
+    }
+
+    private func deleteChosenPreset() {
+        guard let name = presetPopup.titleOfSelectedItem,
+              name != ScreenWindow.pickAPreset,
+              !ScreenWindow.presets.contains(where: { $0.name == name }) else {
+            // Nothing of the user's is chosen. Saying so beats doing nothing
+            // and leaving them to guess which of the two it was.
+            let alert = NSAlert()
+            alert.messageText = "Choose one of your own looks first"
+            alert.informativeText = "The four built-in looks cannot be deleted."
+            alert.runModal()
+            return
+        }
+        settings.deletePreset(named: name, prefix: ScreenWindow.presetPrefix)
         reload()
     }
 }

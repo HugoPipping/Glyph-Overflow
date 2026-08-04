@@ -1328,6 +1328,229 @@ if let off = renderFrame("numColumns=60&skipIntro=true", width: 480, height: 300
     print("✗ tube on and off: produced no image")
 }
 
+// MARK: - Faults in the signal
+//
+// Four effects that are off unless asked for, each with a signature nothing
+// else here produces. The point of testing them by signature rather than by
+// "the frame changed" is that any one of the four changes the frame; only one
+// of them changes it in its own particular way.
+
+/// Every pixel of a box, as bytes.
+func pixels(_ image: CGImage) -> [UInt8]? {
+    let w = image.width, h = image.height
+    var px = [UInt8](repeating: 0, count: w * h * 4)
+    guard let ctx = CGContext(data: &px, width: w, height: h, bitsPerComponent: 8,
+                              bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(),
+                              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+                                | CGBitmapInfo.byteOrder32Big.rawValue) else { return nil }
+    ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+    return px
+}
+
+/// How much neighbouring pixels differ, across a box. Grain raises it; nothing
+/// else in the tube does, because everything else varies smoothly.
+func roughness(_ image: CGImage, x: ClosedRange<Double>, y: ClosedRange<Double>) -> Double? {
+    guard let px = pixels(image) else { return nil }
+    let w = image.width, h = image.height
+    var total = 0.0
+    var counted = 0
+    for row in Int(y.lowerBound * Double(h))..<Int(y.upperBound * Double(h)) {
+        for column in Int(x.lowerBound * Double(w))..<(Int(x.upperBound * Double(w)) - 1) {
+            let o = (row * w + column) * 4
+            total += abs(Double(px[o + 1]) - Double(px[o + 5])) / 255
+            counted += 1
+        }
+    }
+    return counted == 0 ? nil : total / Double(counted)
+}
+
+/// Mean of each channel separately, over the whole frame.
+func channelMeans(_ image: CGImage) -> SIMD3<Double>? {
+    guard let px = pixels(image) else { return nil }
+    var total = SIMD3<Double>(0, 0, 0)
+    let count = image.width * image.height
+    for i in 0..<count {
+        total += SIMD3(Double(px[i * 4]), Double(px[i * 4 + 1]), Double(px[i * 4 + 2]))
+    }
+    return total / Double(count) / 255
+}
+
+/// How far two frames differ per channel, pixel for pixel.
+func channelDelta(_ a: CGImage, _ b: CGImage) -> SIMD3<Double>? {
+    guard let pa = pixels(a), let pb = pixels(b), pa.count == pb.count else { return nil }
+    var total = SIMD3<Double>(0, 0, 0)
+    let count = a.width * a.height
+    for i in 0..<count {
+        total += SIMD3(abs(Double(pa[i * 4]) - Double(pb[i * 4])),
+                       abs(Double(pa[i * 4 + 1]) - Double(pb[i * 4 + 1])),
+                       abs(Double(pa[i * 4 + 2]) - Double(pb[i * 4 + 2])))
+    }
+    return total / Double(count) / 255
+}
+
+// A tube with its picture pulled away from the corners, so there is a patch of
+// plain surround to measure the two effects that sit on the glass rather than
+// on the picture.
+let glassTube = "numColumns=60&skipIntro=true&crt=true&crtCurvature=1&crtFillScreen=false"
+    + "&crtMask=none&crtFlicker=0&crtAfterglow=0&crtScanlineStrength=0&crtVignette=0"
+let corner = 0.0...0.06
+let cornerRows = 0.0...0.08
+
+checks += 1
+if let quiet = renderFrame(glassTube, width: 480, height: 300),
+   let grainy = renderFrame(glassTube + "&crtNoise=1", width: 480, height: 300),
+   let smooth = roughness(quiet, x: corner, y: cornerRows),
+   let rough = roughness(grainy, x: corner, y: cornerRows) {
+    // The surround is flat, so any roughness in it arrived with the grain.
+    if rough > smooth + 0.02 {
+        print(String(format: "✓ %-26@ %.4f against %.4f on plain glass",
+                     "static sits on the glass" as NSString, rough, smooth))
+    } else {
+        failures += 1
+        print(String(format: "✗ static did not grain the picture (%.4f against %.4f)",
+                     rough, smooth))
+    }
+} else {
+    failures += 1
+    print("✗ static: produced no image")
+}
+
+checks += 1
+if let dark = renderFrame(glassTube, width: 480, height: 300),
+   let lit = renderFrame(glassTube + "&crtAmbient=1", width: 480, height: 300),
+   let black = meanBrightness(dark, x: corner, y: cornerRows),
+   let raised = meanBrightness(lit, x: corner, y: cornerRows) {
+    // Light in the room falls on the whole face, switched off parts included,
+    // so it shows up exactly where the picture is not.
+    if raised > black + 0.03 {
+        print(String(format: "✓ %-26@ %.3f against %.3f",
+                     "room light lifts the black" as NSString, raised, black))
+    } else {
+        failures += 1
+        print(String(format: "✗ room light did not reach the glass (%.3f against %.3f)",
+                     raised, black))
+    }
+} else {
+    failures += 1
+    print("✗ room light: produced no image")
+}
+
+// Sync jitter moves whole scanlines sideways. Which means the frame changes a
+// great deal pixel for pixel while each row keeps very nearly the light it had
+// — a signature no other control here produces, and the reason this is not
+// simply "the frame changed".
+checks += 1
+let flatTube = "numColumns=60&skipIntro=true&crt=true&crtCurvature=0&crtVignette=0"
+    + "&crtMask=none&crtFlicker=0&crtAfterglow=0&crtScanlineStrength=0"
+if let steady = renderFrame(flatTube, width: 480, height: 300),
+   let torn = renderFrame(flatTube + "&crtJitter=1", width: 480, height: 300),
+   let steadyRows = rowMeans(steady), let tornRows = rowMeans(torn),
+   let delta = channelDelta(steady, torn) {
+    let perPixel = (delta.x + delta.y + delta.z) / 3
+    let perRow = zip(steadyRows, tornRows).map { abs($0 - $1) }.reduce(0, +)
+        / Double(steadyRows.count)
+    // A fifteenth, not a half. Made to wander vertically as well the row light
+    // moves too, but only about a third as much as the pixels do — half was
+    // loose enough to let that through, and a sideways shift really does leave
+    // the rows almost exactly as they were.
+    if perPixel > 0.02, perRow < perPixel * 0.15 {
+        print(String(format: "✓ %-26@ %.3f per pixel, %.3f per row",
+                     "jitter moves lines sideways" as NSString, perPixel, perRow))
+    } else {
+        failures += 1
+        print(String(format: "✗ jitter %@ (%.3f per pixel, %.3f per row)",
+                     perPixel <= 0.02 ? "did nothing" : "changed rows, not just their offsets",
+                     perPixel, perRow))
+    }
+} else {
+    failures += 1
+    print("✗ sync jitter: produced no image")
+}
+
+// Colour fringing moves red and blue and leaves green where it is, which is
+// what makes it fringing rather than a blur.
+checks += 1
+if let aligned = renderFrame(flatTube, width: 480, height: 300),
+   let fringed = renderFrame(flatTube + "&crtRGBShift=1", width: 480, height: 300),
+   let delta = channelDelta(aligned, fringed) {
+    if delta.x > delta.y * 2, delta.z > delta.y * 2, delta.x > 0.002 {
+        print(String(format: "✓ %-26@ red %.4f, green %.4f, blue %.4f",
+                     "fringing moves red and blue" as NSString, delta.x, delta.y, delta.z))
+    } else {
+        failures += 1
+        print(String(format: "✗ colour fringing moved the wrong channels "
+                     + "(red %.4f, green %.4f, blue %.4f)", delta.x, delta.y, delta.z))
+    }
+} else {
+    failures += 1
+    print("✗ colour fringing: produced no image")
+}
+
+// MARK: - Loud enough to see
+//
+// Both of these shipped too weak to notice and had to be found by eye, which is
+// the sort of thing a test should have caught first. So these do not ask
+// whether the effect happens — they ask whether, at full, it is big enough to
+// be worth having a control for.
+
+checks += 1
+if let still = renderFrame(flatTube + "&crtRoll=0", width: 480, height: 300),
+   let rolling = renderFrame(flatTube + "&crtRoll=1&crtRollSpeed=0.2",
+                             width: 480, height: 300),
+   let flat = rowMeans(still), let barred = rowMeans(rolling), flat.count == barred.count {
+    let profile = zip(barred, flat).map { ($0 + 0.002) / ($1 + 0.002) }
+    let brightest = profile.max() ?? 1
+    let darkest = profile.min() ?? 1
+    if brightest > 1.3, darkest < 0.75 {
+        print(String(format: "✓ %-26@ ×%.2f in the bar, ×%.2f ahead of it",
+                     "the rolling bar is plain" as NSString, brightest, darkest))
+    } else {
+        failures += 1
+        print(String(format: "✗ the rolling bar is too faint to see at full "
+                     + "(×%.2f brightest, ×%.2f darkest)", brightest, darkest))
+    }
+} else {
+    failures += 1
+    print("✗ rolling bar: produced no image")
+}
+
+// Flicker is a change over time, so it takes two moments to see. Both are
+// divided by the same moment with flicker off, which cancels the rain and
+// leaves the flicker's own gain — and it has to have moved between them.
+checks += 1
+func meanAt(_ link: String, warmup: Int) -> Double? {
+    let config = ConfigParams.build(link: link).config
+    guard let renderer = RainRenderer(layer: nil, config: config),
+          let frame = renderer.renderOffscreen(width: 480, height: 300, time: 6,
+                                               warmupFrames: warmup)
+    else { return nil }
+    return meanBrightness(frame, x: 0.1...0.9, y: 0.1...0.9)
+}
+// Several moments rather than two: the wobble is quick and irregular, so any
+// one pair of frames can happen to catch it at the same height and say nothing
+// about how far it swings. What matters is the spread across a run of them.
+let moments = [200, 201, 202, 203, 204]
+let gains = moments.compactMap { warmup -> Double? in
+    guard let lit = meanAt(flatTube + "&crtFlicker=1", warmup: warmup),
+          let plain = meanAt(flatTube + "&crtFlicker=0", warmup: warmup), plain > 0.001
+    else { return nil }
+    return lit / plain
+}
+if gains.count == moments.count, let high = gains.max(), let low = gains.min() {
+    let swing = high - low
+    if swing > 0.15 {
+        print(String(format: "✓ %-26@ ×%.2f to ×%.2f across five frames",
+                     "flicker is plain to see" as NSString, low, high))
+    } else {
+        failures += 1
+        print(String(format: "✗ flicker is too small to notice at full "
+                     + "(×%.2f to ×%.2f, a swing of %.0f%%)", low, high, swing * 100))
+    }
+} else {
+    failures += 1
+    print("✗ flicker: produced no image")
+}
+
 print("")
 print("\(checks - failures)/\(checks) render checks passed")
 exit(failures == 0 ? 0 : 1)

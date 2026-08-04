@@ -137,6 +137,12 @@ struct CRTUniformsSwift {
     var flickerGain: Float = 1
     var roll: Float = 0
     var rollPosition: Float = 0
+
+    var time: Float = 0
+    var noise: Float = 0
+    var jitter: Float = 0
+    var rgbShift: Float = 0
+    var ambient: Float = 0
 }
 
 /// Must match `struct MirrorUniforms` in Rain.metal.
@@ -1741,13 +1747,26 @@ final class RainRenderer {
 
         // Mains hum. A sine at fifty or sixty hertz sampled once a frame is
         // aliased down to a constant, so the wobble is drawn from the frame
-        // number instead — irregular, which is closer to what a tired power
-        // supply actually does.
-        let wobble = sin(Double(tick) * 2.399963) * 0.5 + sin(Double(tick) * 0.9) * 0.5
-        u.flickerGain = 1 + Float(wobble * c.crtFlicker * Double(strength) * 0.06)
+        // number instead — three periods that do not divide each other, which
+        // never quite repeats and is closer to what a tired power supply does.
+        //
+        // The first version of this reached six percent at full and could not
+        // be seen at all. Brightness is not something the eye reads absolutely:
+        // a few percent between one frame and the next is below noticing,
+        // especially over rain that is already changing everywhere.
+        let wobble = sin(Double(tick) * 2.399963) * 0.5
+                   + sin(Double(tick) * 0.9) * 0.3
+                   + sin(Double(tick) * 0.37) * 0.2
+        u.flickerGain = 1 + Float(wobble * c.crtFlicker * Double(strength) * 0.30)
 
         u.roll = Float(c.crtRoll) * strength
         u.rollPosition = Float((Double(time) * c.crtRollSpeed).truncatingRemainder(dividingBy: 1))
+
+        u.time = time
+        u.noise = Float(c.crtNoise) * strength
+        u.jitter = Float(c.crtJitter) * strength
+        u.rgbShift = Float(c.crtRGBShift) * strength
+        u.ambient = Float(c.crtAmbient) * strength
         return u
     }
 

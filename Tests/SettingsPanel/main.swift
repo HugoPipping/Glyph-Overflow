@@ -660,6 +660,49 @@ check("restore defaults clears everything", Settings.shared.queryString.isEmpty,
 check("cleared settings give the classic config",
       Settings.shared.effectiveConfig.font == "matrixcode")
 
+// MARK: - Looks saved for one part of the settings
+//
+// Different from the presets above, which hold a whole configuration. These
+// hold only the settings under one prefix, so a tube you like can be dropped
+// onto any rain rather than bringing everything else with it.
+
+Settings.shared.restoreDefaults()
+Settings.shared.set("crt", "true")
+Settings.shared.set("crtCurvature", "0.7")
+Settings.shared.set("crtNoise", "0.4")
+Settings.shared.set("numColumns", "123")
+Settings.shared.savePreset(named: "my tube", prefix: "crt")
+
+check("a saved look is listed", Settings.shared.presetNames(prefix: "crt") == ["my tube"],
+      "got \(Settings.shared.presetNames(prefix: "crt"))")
+
+// The rain changes, the tube does not, and applying the look must not put the
+// rain back the way it was when the look was saved.
+Settings.shared.set("crtCurvature", "0.1")
+Settings.shared.set("numColumns", "60")
+Settings.shared.applyPreset(named: "my tube", prefix: "crt")
+check("applying a look restores its own settings",
+      Settings.shared.value("crtCurvature") == "0.7",
+      "curvature is \(Settings.shared.value("crtCurvature") ?? "unset")")
+check("and leaves everything else alone",
+      Settings.shared.value("numColumns") == "60",
+      "columns are \(Settings.shared.value("numColumns") ?? "unset")")
+
+// Anything the look does not mention has to go, or two looks applied one after
+// the other give a mixture of the pair instead of the second one.
+Settings.shared.set("crtJitter", "0.9")
+Settings.shared.applyPreset(named: "my tube", prefix: "crt")
+check("applying a look clears what it does not mention",
+      Settings.shared.value("crtJitter") == nil,
+      "jitter is \(Settings.shared.value("crtJitter") ?? "unset")")
+
+Settings.shared.deletePreset(named: "my tube", prefix: "crt")
+check("a saved look can be removed",
+      Settings.shared.presetNames(prefix: "crt").isEmpty,
+      "left \(Settings.shared.presetNames(prefix: "crt"))")
+
+Settings.shared.restoreDefaults()
+
 print("")
 print("\(checks - failures)/\(checks) checks passed")
 exit(failures == 0 ? 0 : 1)

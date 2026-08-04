@@ -294,6 +294,10 @@ enum ConfigParams {
         t["crtFlicker"] = number("crtFlicker", lo: 0, hi: 1) { c, v in c.crtFlicker = v }
         t["crtRoll"] = number("crtRoll", lo: 0, hi: 1) { c, v in c.crtRoll = v }
         t["crtRollSpeed"] = number("crtRollSpeed", lo: 0.01, hi: 2) { c, v in c.crtRollSpeed = v }
+        t["crtNoise"] = number("crtNoise", lo: 0, hi: 1) { c, v in c.crtNoise = v }
+        t["crtJitter"] = number("crtJitter", lo: 0, hi: 1) { c, v in c.crtJitter = v }
+        t["crtRGBShift"] = number("crtRGBShift", lo: 0, hi: 1) { c, v in c.crtRGBShift = v }
+        t["crtAmbient"] = number("crtAmbient", lo: 0, hi: 1) { c, v in c.crtAmbient = v }
 
         t["dofStrength"] = number("dofStrength", lo: 0, hi: 1) { c, v in c.dofStrength = v }
         t["focalDepth"] = number("focalDepth", lo: 0, hi: 1) { c, v in c.focalDepth = v }
@@ -467,6 +471,7 @@ enum ConfigParams {
         "crtMask", "crtMaskPitch", "crtMaskStrength", "crtBrightness",
         "crtAfterglow", "crtAfterglowColor", "crtAfterglowHSL",
         "crtFlicker", "crtRoll", "crtRollSpeed",
+        "crtNoise", "crtJitter", "crtRGBShift", "crtAmbient",
     ]
 
     static let webBaseURL = "https://rezmason.github.io/matrix/"
