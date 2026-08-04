@@ -68,16 +68,21 @@ website, copy the address bar, paste it here.
 
 ## Known limitations in 0.9.1
 
-- **The Options button in System Settings sometimes does nothing.** Quit
-  System Settings and open it again, and it works. This is a fault in macOS's
-  own screensaver host rather than in this saver: it affects other third-party
-  screensavers on the same machine, and it sets in after you switch between
-  two savers. What happens underneath is that macOS runs a legacy screensaver
-  in two helper processes, asks one of them for its settings panel, and then
-  attaches that panel to a window nobody can see — so the panel really is open,
-  on a parent that is not on screen. Nothing the saver does can reach it. Every
-  setting is also available in the **Glyph Overflow** app, and settings copy
-  between the two as a link.
+- **The Options button in System Settings may do nothing.** Use the
+  **Glyph Overflow** app instead: it has every setting, and the *Copy as link*
+  and paste boxes carry a whole configuration between the two. Quitting System
+  Settings and reopening it sometimes revives the button for one use.
+
+  This is macOS, not this screensaver. It was tested with a forty-line
+  screensaver written for the purpose — a grey rectangle and a window with one
+  label in it, no Metal, no settings, no resources — and its Options button
+  does not open either. Apple's own screen savers are unaffected because they
+  are not loaded through the same host. What happens underneath is that macOS
+  runs third-party savers in a helper process, asks it for the settings panel,
+  and attaches that panel to a window that is not in front of anyone: the
+  panel really does open, on a parent nobody can see. Nothing a saver does can
+  reach it.
+
 - **The screensaver may render on the desktop instead of full screen.** macOS
   14+ can use a screen saver as the desktop wallpaper. If that happens, open
   **System Settings → Wallpaper** and pick a normal wallpaper, then set the
