@@ -27,6 +27,7 @@ final class MessagesWindow: NSObject, NSWindowDelegate, NSTextViewDelegate {
 
     private var legibilitySlider: ValueSlider!
     private var fadeSlider: ValueSlider!
+    private var letterSizeSlider: ValueSlider!
     private var fontPopup: NSPopUpButton!
     private var boldCheck: NSButton!
     private var colorPopup: NSPopUpButton!
@@ -55,7 +56,7 @@ final class MessagesWindow: NSObject, NSWindowDelegate, NSTextViewDelegate {
 
     override init() {
         window = EditableSheetWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 560, height: 760),
+            contentRect: NSRect(x: 0, y: 0, width: 560, height: 800),
             styleMask: [.titled, .closable], backing: .buffered, defer: false)
         window.title = "Messages"
         super.init()
@@ -70,7 +71,7 @@ final class MessagesWindow: NSObject, NSWindowDelegate, NSTextViewDelegate {
     }
 
     private func build() {
-        form = FormLayout(width: 560, height: 760, target: self,
+        form = FormLayout(width: 560, height: 800, target: self,
                           action: #selector(changed(_:))) { [weak self] key, text in
             self?.sliderChanged(key, text)
         }
@@ -147,6 +148,9 @@ final class MessagesWindow: NSObject, NSWindowDelegate, NSTextViewDelegate {
         fontPopup = form.popup("Typeface",
                                [ClockWindow.defaultFontItem] + FontOutlines.installedFamilies(),
                                "messageFontPopup")
+        letterSizeSlider = form.slider("Letter size", "messageLetterSize",
+                                       min: 0.4, max: 1.6)
+        letterSizeSlider.toolTip = "How large the letters are drawn, against the film's own code. 1 puts capitals at the height of a code glyph, which is what makes written text sit in the rain rather than beside it. Latin letters carry more detail per glyph than the code does, so matching it exactly can read as shouting. Letters style only, and a change rebuilds the alphabet."
         boldCheck = form.check("Bold", "messageBoldCheck")
         boldCheck.toolTip = "Uses the family's own bold face. Very heavy faces can close "
             + "up the holes in a, e and g at the atlas's cell size."
@@ -188,6 +192,7 @@ final class MessagesWindow: NSObject, NSWindowDelegate, NSTextViewDelegate {
         fontPopup.selectItem(withTitle: config.messageFont.isEmpty
                              ? ClockWindow.defaultFontItem : config.messageFont)
         if fontPopup.indexOfSelectedItem < 0 { fontPopup.selectItem(at: 0) }
+        letterSizeSlider.value = config.messageLetterSize
         boldCheck.state = config.messageBold ? .on : .off
         colorPopup.selectItem(withTitle:
             MessagesWindow.colours.contains(config.messageColorSource)
@@ -208,6 +213,9 @@ final class MessagesWindow: NSObject, NSWindowDelegate, NSTextViewDelegate {
         // The fade only exists in shape style; glyph-space phrases take the
         // rain's own trail.
         fadeSlider.isEnabled = on && config.messageStyle == "shape"
+        // Letters style only: a shape is picked out of the grid and has a
+        // size of its own already.
+        letterSizeSlider.isEnabled = on && config.messageStyle == "letters"
         legibilitySlider.isEnabled = on
         corruptSlider.isEnabled = on && rainWritten
         exitPopup.isEnabled = on && rainWritten

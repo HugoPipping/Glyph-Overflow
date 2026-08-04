@@ -481,14 +481,35 @@ OpenType, variable and system faces all work the same way.
 
 Outlines are coloured by [msdfgen](https://github.com/Chlumsky/msdfgen)'s rule
 (the colour changes at every corner), flattened to line segments, and sampled
-into a 64-pixel cell per glyph with a 4-texel distance range — the same format,
-cell size and range as the shipped artwork, because `msdfPxRange` is shared
-with it.
+into a **128-pixel cell** per glyph with a 4-texel distance range. The range is
+shared with the shipped artwork because `msdfPxRange` is one uniform; the cell
+size is not — the shader is told each atlas's own — so generated sets are drawn
+at twice the resolution of the bundled ones.
 
 Every glyph is placed at **one shared scale on one shared baseline**. Scaling
 each to fill its cell would pack in more ink, but it makes a lowercase "l" as
 tall as an "M", and text made of those letters unreadable. This is what makes
 words and a clock possible later.
+
+### How big a letter is
+
+That shared scale is pinned to **cap height**, so capitals reach 67.7% of their
+cell — measured off `matrixcode`, which is what one of the film's own glyphs
+covers. Hitting that number is what makes written text sit *in* the rain rather
+than beside it.
+
+It used to be pinned to the font's declared ascent-to-descent band, and that is
+why letters arrived too small. No font draws anything as tall as that band: it
+has to hold accents and it leaves air besides. Measured over fifteen typefaces,
+capitals came out at 42–62% of the cell (median 51%) and lowercase at 30–45%.
+They now run 52–66% (median 65%). `messageLetterSize` and `clockLetterSize`
+multiply it, because Latin letters carry more detail per glyph than the code
+does and matching it exactly can read as shouting.
+
+Pinning the *ink band* instead — always filling the cell — sounds better and is
+not: how tall that band is depends on how far a typeface throws its ascenders
+and descenders, so the letters themselves come out a different size in every
+font. Cap height is what the eye compares.
 
 Atlases are cached beside the settings file, so a set is built once and reused
 — including by the sandboxed screensaver, which cannot reach the app's own
@@ -501,14 +522,34 @@ does and compares against CoreText's own rasterisation of the same outline:
 
 | Measurement | Single channel | Multi-channel |
 |---|---|---|
-| Whole glyph, 4× | 0.06% | 0.05% |
-| Near corners, 16× | 1.875% | 1.636% |
+| Whole glyph, 4× | 0.01% | 0.01% |
+| Near corners, 16× | 0.490% | 0.474% |
 
 The whole-glyph figure cannot tell the two apart, and should not be expected
 to: at 4× a rounded corner is a couple of samples. Corners get their own
-measurement because they are the entire reason multi-channel fields exist. The
-gain comes from the pseudo-distance extension past each colour run — without
-it the two measure identically, which is how this started.
+measurement because they are the entire reason multi-channel fields exist.
+
+**At 64-pixel cells those corner figures were 1.860% and 1.796%.** Doubling the
+cell improved both about fourfold — and closed the gap between them. Plain
+single-channel is now within three percent of multi-channel, which puts the
+format itself in question: every artifact this resolution was raised to fix
+comes from the median of three channels disagreeing with itself, and a
+single-channel field cannot have them at all. That is an open question, not a
+decision.
+
+### Artifacts, measured
+
+Each glyph can be reconstructed from its finished field exactly as the GPU does
+— bilinear sample, median of three, threshold at a half — and compared against
+the true distance from the outline. Over fifteen typefaces the worst characters
+were consistently the same ones, whatever the font: punctuation (`-` `.` `,`
+`:`), acute angles (`x` `v` `w` `k` `z`) and thin stems (`1` `I` `l` `t` `f`).
+
+At 64-pixel cells the worst of them reached 28 bad texels per thousand — Impact's
+colon. At 128 the worst across every font tested is 11, and most sit at 3–6.
+Thin strokes were only ever part of it: only Courier New and Avenir Next fell
+below the two-texel floor that a distance field needs, at 1.30 and 1.46 texels.
+Both now clear it comfortably, Courier at 4.11.
 
 ### Blank glyphs
 

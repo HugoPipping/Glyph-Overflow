@@ -316,12 +316,28 @@ struct MatrixConfig {
     /// which is usually white and makes the clock stand out.
     var clockColorSource = "palette"
 
-    /// The same five, for phrases.
+    /// How large the clock's letters are drawn, in letters style.
+    ///
+    /// 1 puts capitals at the height of a glyph of the film's own code, which
+    /// is what makes written text sit in the rain rather than beside it. It is
+    /// a setting rather than a constant because how loud letters should be next
+    /// to the code is a matter of taste: Latin letterforms carry more detail
+    /// per glyph than the code does, and matching it exactly can read as
+    /// shouting.
+    ///
+    /// Baked into the alphabet's atlas rather than applied when drawing, so
+    /// changing it builds a new one. Anything that would push a font's
+    /// ascenders or descenders out of their cells is quietly held back — a
+    /// clipped letter is worse than a slightly small one.
+    var clockLetterSize: Double = 1
+
+    /// The same six, for phrases.
     var messageLegibility: Double = 0.5
     var messageFade: Double = 0.8
     var messageFont = ""
     var messageBold = false
     var messageColorSource = "palette"
+    var messageLetterSize: Double = 1
 
     /// What `clockFont` and `messageFont` fall back to.
     ///

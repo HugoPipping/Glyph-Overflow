@@ -545,11 +545,12 @@ final class RainRenderer {
         textDirector = GridTextDirector(config: config)
 
         /// One atlas for one face. Returns nil when there is nothing to draw.
-        func atlas(face: String, characters: String)
+        func atlas(face: String, characters: String, fill: Double)
             -> (texture: MTLTexture, grid: SIMD2<Float>, index: [Character: Int])? {
             guard !characters.isEmpty else { return nil }
             guard let set = try? CustomGlyphSet.resolve(fontNamed: face,
-                                                        characters: characters),
+                                                        characters: characters,
+                                                        fill: fill),
                   let texture = try? TextureLoader.loadImage(atPath: set.atlasURL.path,
                                                              device: device)
             else {
@@ -598,16 +599,21 @@ final class RainRenderer {
                     builtClockIndex = code.index
                 }
                 if let words = atlas(face: wordFace,
-                                     characters: textDirector.messageCharacters()) {
+                                     characters: textDirector.messageCharacters(),
+                                     fill: config.messageLetterSize) {
                     builtAtlas = words.texture
                     messageGrid = words.grid
                     builtIndex = words.index
                 }
-            } else if wordFace == clockFace {
-                // The same face serves both, so build it once and let the two
-                // share it — no second texture, no second upload.
+            } else if wordFace == clockFace,
+                      config.messageLetterSize == config.clockLetterSize {
+                // The same face at the same size serves both, so build it once
+                // and let the two share it — no second texture, no second
+                // upload. The size has to match as well as the face, because it
+                // is baked into the atlas rather than applied when drawing.
                 if let one = atlas(face: wordFace,
-                                   characters: textDirector.requiredCharacters()) {
+                                   characters: textDirector.requiredCharacters(),
+                                   fill: config.messageLetterSize) {
                     builtAtlas = one.texture
                     messageGrid = one.grid
                     builtIndex = one.index
@@ -617,13 +623,15 @@ final class RainRenderer {
                 }
             } else {
                 if let words = atlas(face: wordFace,
-                                     characters: textDirector.messageCharacters()) {
+                                     characters: textDirector.messageCharacters(),
+                                     fill: config.messageLetterSize) {
                     builtAtlas = words.texture
                     messageGrid = words.grid
                     builtIndex = words.index
                 }
                 if let clock = atlas(face: clockFace,
-                                     characters: textDirector.clockCharacters()) {
+                                     characters: textDirector.clockCharacters(),
+                                     fill: config.clockLetterSize) {
                     builtClockAtlas = clock.texture
                     clockGrid = clock.grid
                     builtClockIndex = clock.index

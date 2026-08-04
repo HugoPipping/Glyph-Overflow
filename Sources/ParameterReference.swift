@@ -336,6 +336,18 @@ enum ParameterReference {
                          + "where rain happens to be falling through it — the hidden "
                          + "message look. At 1 it is lit whether or not any rain is there.",
                   values: "0 to 1", defaultValue: "0.5"),
+            Entry(name: "clockLetterSize", aliases: ["messageLetterSize", "textLetterSize"],
+                  summary: "How large written letters are drawn, against the film's own "
+                         + "code. 1 puts capitals at the height of a code glyph — measured, "
+                         + "not guessed: a glyph of matrixcode covers 67.7% of its cell and "
+                         + "that is what a letter has to reach to sit in the rain rather "
+                         + "than beside it. Latin letters carry more detail per glyph than "
+                         + "the code does, so matching exactly can read as shouting, which "
+                         + "is why this is a setting. Letters style only. Baked into the "
+                         + "alphabet, so changing it builds a new one, and anything that "
+                         + "would push a font's ascenders or descenders out of their cells "
+                         + "is quietly held back.",
+                  values: "0.4 to 1.6", defaultValue: "1"),
             Entry(name: "clockFade",
                   summary: "Seconds of fade at each end of an appearance. Shape style "
                          + "only.",

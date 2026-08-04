@@ -29,6 +29,7 @@ final class ClockWindow: NSObject, NSWindowDelegate {
 
     private var legibilitySlider: ValueSlider!
     private var fadeSlider: ValueSlider!
+    private var letterSizeSlider: ValueSlider!
     private var fontPopup: NSPopUpButton!
     private var boldCheck: NSButton!
     private var colorPopup: NSPopUpButton!
@@ -66,7 +67,7 @@ final class ClockWindow: NSObject, NSWindowDelegate {
             // Tall enough for every row with room to spare underneath — the
             // panel test measures that, because the first version of the window
             // this was split from ran forty points off the bottom edge.
-            contentRect: NSRect(x: 0, y: 0, width: 560, height: 650),
+            contentRect: NSRect(x: 0, y: 0, width: 560, height: 690),
             styleMask: [.titled, .closable], backing: .buffered, defer: false)
         window.title = "Clock"
         super.init()
@@ -81,7 +82,7 @@ final class ClockWindow: NSObject, NSWindowDelegate {
     }
 
     private func build() {
-        form = FormLayout(width: 560, height: 650, target: self,
+        form = FormLayout(width: 560, height: 690, target: self,
                           action: #selector(changed(_:))) { [weak self] key, text in
             self?.sliderChanged(key, text)
         }
@@ -136,6 +137,8 @@ final class ClockWindow: NSObject, NSWindowDelegate {
         fontPopup.toolTip = "The rain's own code has exactly the twelve marks a clock "
             + "needs — ten digits, a colon and a full stop — taken from the film's font "
             + "and turned the right way round. Any other typeface is used as it is."
+        letterSizeSlider = form.slider("Letter size", "clockLetterSize", min: 0.4, max: 1.6)
+        letterSizeSlider.toolTip = "How large the letters are drawn, against the film's own code. 1 puts capitals at the height of a code glyph, which is what makes written text sit in the rain rather than beside it. Latin letters carry more detail per glyph than the code does, so matching it exactly can read as shouting. Letters style only, and a change rebuilds the alphabet."
         boldCheck = form.check("Bold", "clockBoldCheck")
         boldCheck.toolTip = "Uses the family's own bold face. A family without one is left "
             + "as it is. Nothing to do with the rain's own code, which has one weight."
@@ -177,6 +180,7 @@ final class ClockWindow: NSObject, NSWindowDelegate {
         fontPopup.selectItem(withTitle: config.clockFont.isEmpty
                              ? ClockWindow.codeFontItem : config.clockFont)
         if fontPopup.indexOfSelectedItem < 0 { fontPopup.selectItem(at: 0) }
+        letterSizeSlider.value = config.clockLetterSize
         boldCheck.state = config.clockBold ? .on : .off
         colorPopup.selectItem(withTitle:
             ClockWindow.colours.contains(config.clockColorSource)
@@ -203,6 +207,9 @@ final class ClockWindow: NSObject, NSWindowDelegate {
         boldCheck.isEnabled = config.clock && !config.clockUsesCode
         check24.isEnabled = config.clock
             && !(config.clockUsesCode && config.clockStyle == "letters")
+        // Letters style only: a shape is picked out of the grid and has a
+        // size of its own already.
+        letterSizeSlider.isEnabled = config.clock && config.clockStyle == "letters"
         legibilitySlider.isEnabled = config.clock
 
         if config.clock, config.clockStyle == "shape",

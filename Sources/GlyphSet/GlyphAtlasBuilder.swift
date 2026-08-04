@@ -18,15 +18,36 @@ import UniformTypeIdentifiers
 /// is what makes words and a clock possible later.
 enum GlyphAtlasBuilder {
 
-    /// Pixels per cell. Matches the bundled atlases (512×512 in an 8×8 grid),
-    /// which matters because `msdfPxRange` is a constant shared with them.
-    static let cellSize = 64
+    /// Pixels per cell.
+    ///
+    /// Twice the 64 the bundled atlases use, and the single cheapest thing that
+    /// could be done about artifacts. A distance field falls apart where two
+    /// edges of the same colour come within about two texels of each other, so
+    /// how many texels a stroke is thick decides how much of an alphabet
+    /// survives. Measured across fifteen typefaces, doubling the cell roughly
+    /// halved the reconstruction error of the worst characters — Impact's colon
+    /// from 28 bad texels per thousand to 6, Courier's hyphen from 12 to 3 —
+    /// and lifted every font clear of the two-texel floor, Courier New's
+    /// thinnest stroke going from 1.30 texels to 4.11.
+    ///
+    /// It costs memory and nothing else: a sixty-eight character alphabet is
+    /// about 4.7 MB. The cell size is per atlas — the shader is told each
+    /// one's size — so this does not have to agree with the bundled ones.
+    static let cellSize = 128
     /// Total width of the distance ramp, in texels. Must equal the renderer's
-    /// `msdfPxRange`.
+    /// `msdfPxRange`, which is shared with the bundled atlases.
     static let pxRange = 4.0
-    /// Blank border inside each cell, in pixels. The field needs room to fall
-    /// away outside the ink; without it, glyphs touching the cell edge sample
-    /// against their neighbours.
+    /// Blank border inside each cell, in pixels.
+    ///
+    /// The field needs room to fall away outside the ink, or a glyph touching
+    /// the cell edge samples against its neighbour. What it strictly needs is
+    /// half the pixel range — two texels — and this is double that.
+    ///
+    /// It was double again, and that was the thing holding the alphabet down:
+    /// with capitals asked to reach the code's own height, the ascenders and
+    /// descenders around them ran into the border and the whole set was shrunk
+    /// back to fit. Cap height is the size the eye judges, so the border gives
+    /// way to it rather than the other way round.
     static let padding = 4.0
 
     /// The hard ceiling is the renderer's, not this code's: the table telling
@@ -93,9 +114,21 @@ enum GlyphAtlasBuilder {
         }
     }
 
+    /// How much of its cell a glyph of the film's own code covers, top to
+    /// bottom, averaged over the whole atlas.
+    ///
+    /// Measured, not chosen: 67.7% for `matrixcode`, and 70.1% for the clock
+    /// alphabet cut out of it. It is the number a letter has to hit to look
+    /// the same size as the rain it is written into.
+    static let codeInkShare = 0.677
+
+    /// A multiplier on that, for taste. 1 is the code's own size.
+    static let defaultFill = 1.0
+
     static func build(fontNamed name: String,
                       characters text: String,
-                      multiChannel: Bool = false) throws -> Result {
+                      multiChannel: Bool = false,
+                      fill: Double = defaultFill) throws -> Result {
 
         let wanted = uniqueCharacters(text)
         guard !wanted.isEmpty else { throw BuildError.noGlyphs }
@@ -122,27 +155,60 @@ enum GlyphAtlasBuilder {
         let ascent = Double(CTFontGetAscent(font))
         let descent = Double(CTFontGetDescent(font))
 
-        // Height first: the font's own ascent-to-descent span defines the
-        // scale, so letters keep their designed proportions.
-        var scale = usable / max(ascent + descent, 1)
-
-        // Then narrow it if any single glyph would overflow its cell — better
-        // a slightly smaller alphabet than a clipped "W". Accents and
-        // descenders that overshoot the nominal metrics are caught here too.
+        // The ink these characters actually make, not the metrics the font
+        // declares.
+        //
+        // Declared metrics are why letters used to arrive too small to sit
+        // beside the code. A font's ascent-to-descent band is taller than
+        // anything drawn in it — it has to hold accents, and it leaves air
+        // besides — so scaling by it left a capital covering about half its
+        // cell against the film's own glyphs covering 67.7% of theirs.
+        // Measured over fifteen typefaces the capitals ran 42 to 62 percent,
+        // lowercase 30 to 45.
         let widest = outlines.map { $0.isEmpty ? 0 : Double($0.bounds.width) }.max() ?? 0
-        if widest * scale > usable { scale = usable / widest }
         let tallest = outlines.map { $0.isEmpty ? 0 : Double($0.bounds.maxY) }.max() ?? 0
         let lowest = outlines.map { $0.isEmpty ? 0 : Double($0.bounds.minY) }.min() ?? 0
         let span = tallest - lowest
+
+        // Capitals are what the scale is pinned to, not the ink band as a
+        // whole. Pinning the band means the alphabet always fills its cells,
+        // which sounds right and is not: how tall a band is depends on how far
+        // that typeface throws its ascenders and descenders, so the letters
+        // themselves come out a different size in every font. Cap height is
+        // the thing the eye compares.
+        //
+        // Measured from the outlines rather than read from the font, on the
+        // same principle as everything else here. A set with no capitals in it
+        // — a glyph set of symbols, say — has nothing to measure, and falls
+        // back to filling the band.
+        let capitals = zip(characters, outlines)
+            .filter { $0.0.isUppercase && !$0.1.isEmpty }
+            .map { Double($0.1.bounds.maxY) }
+        let capHeight = capitals.max() ?? Double(CTFontGetCapHeight(font))
+
+        var scale: Double
+        if capHeight > 0 {
+            scale = Double(cellSize) * codeInkShare * fill / capHeight
+        } else if span > 0 {
+            scale = usable * fill / span
+        } else {
+            scale = usable / max(ascent + descent, 1)
+        }
+
+        // Then narrow it if any single glyph would overflow its cell — better a
+        // slightly smaller alphabet than a clipped "W" — and never let the
+        // size setting push the ink past the padding, since a glyph touching
+        // the cell edge samples against its neighbour.
+        if widest > 0, widest * scale > usable { scale = usable / widest }
         if span > 0, span * scale > usable { scale = usable / span }
 
-        // Baseline position, measured from the top of the cell. Centring the
-        // whole ascent-to-descent band keeps the alphabet optically centred
-        // even when no glyph reaches the extremes.
-        let bandHeight = (ascent + descent) * scale
+        // Baseline position, measured from the top of the cell. The ink band is
+        // what gets centred, for the same reason it is what sets the scale:
+        // centring a band nothing reaches into leaves the alphabet sitting off
+        // centre in its cells.
         let placement = Placement(scale: scale,
-                                  baselineFromTop: (Double(cellSize) - bandHeight) / 2
-                                    + ascent * scale)
+                                  baselineFromTop: (Double(cellSize) - span * scale) / 2
+                                    + tallest * scale)
 
         // MARK: Layout
 

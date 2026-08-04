@@ -23,7 +23,7 @@ enum CustomGlyphSet {
     /// Bumped whenever the generator's output changes, so that old cached
     /// atlases are regenerated instead of quietly outliving the code that made
     /// them.
-    private static let generation = 1
+    private static let generation = 2
 
     struct Resolved {
         var atlasURL: URL
@@ -40,13 +40,18 @@ enum CustomGlyphSet {
     /// A stable name for one set of inputs. Same font and characters, same
     /// file; change either and it is a different atlas.
     static func cacheName(fontNamed name: String, characters: String,
-                          multiChannel: Bool) -> String {
+                          multiChannel: Bool,
+                          fill: Double = GlyphAtlasBuilder.defaultFill) -> String {
         // Written out rather than using Swift's Hasher, which is seeded
         // randomly per process: the same inputs would hash differently every
         // launch and the cache would never hit.
         let ingredients = [name, characters, multiChannel ? "msdf" : "sdf",
                            String(generation), String(GlyphAtlasBuilder.cellSize),
-                           String(GlyphAtlasBuilder.pxRange)].joined(separator: "\u{1}")
+                           String(GlyphAtlasBuilder.pxRange),
+                           // The size is baked into the atlas rather than
+                           // applied when drawing, so two sizes are two
+                           // atlases — and the cache has to know that.
+                           String(format: "%.3f", fill)].joined(separator: "\u{1}")
         let digest = fnv1a(ingredients)
 
         // The font name is kept readable in the file name so the cache
@@ -58,10 +63,12 @@ enum CustomGlyphSet {
     /// Builds the glyph set, or returns the one already on disk.
     static func resolve(fontNamed name: String,
                         characters: String,
-                        multiChannel: Bool = true) throws -> Resolved {
+                        multiChannel: Bool = true,
+                        fill: Double = GlyphAtlasBuilder.defaultFill) throws -> Resolved {
 
         let requested = characters.isEmpty ? defaultCharacters : characters
-        let key = cacheName(fontNamed: name, characters: requested, multiChannel: multiChannel)
+        let key = cacheName(fontNamed: name, characters: requested,
+                            multiChannel: multiChannel, fill: fill)
         let atlasURL = cacheDirectory.appendingPathComponent(key + ".png")
         let sidecarURL = cacheDirectory.appendingPathComponent(key + ".json")
 
@@ -73,7 +80,8 @@ enum CustomGlyphSet {
 
         let result = try GlyphAtlasBuilder.build(fontNamed: name,
                                                  characters: requested,
-                                                 multiChannel: multiChannel)
+                                                 multiChannel: multiChannel,
+                                                 fill: fill)
         try GlyphAtlasBuilder.writePNG(result, to: atlasURL)
 
         let definition = FontDefinition(

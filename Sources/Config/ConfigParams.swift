@@ -229,6 +229,9 @@ enum ConfigParams {
         t["clockFont"] = text("clockFont") { c, v in c.clockFont = v }
         t["clockBold"] = flag("clockBold") { c, v in c.clockBold = v }
         t["clockColor"] = text("clockColorSource") { c, v in c.clockColorSource = v }
+        t["clockLetterSize"] = number("clockLetterSize", lo: 0.4, hi: 1.6) { c, v in
+            c.clockLetterSize = v
+        }
 
         t["messageLegibility"] = number("messageLegibility", lo: 0, hi: 1) { c, v in
             c.messageLegibility = v
@@ -237,6 +240,9 @@ enum ConfigParams {
         t["messageFont"] = text("messageFont") { c, v in c.messageFont = v }
         t["messageBold"] = flag("messageBold") { c, v in c.messageBold = v }
         t["messageColor"] = text("messageColorSource") { c, v in c.messageColorSource = v }
+        t["messageLetterSize"] = number("messageLetterSize", lo: 0.4, hi: 1.6) { c, v in
+            c.messageLetterSize = v
+        }
 
         // The five names from when words and the clock shared one look. Kept
         // so that links written before the split still work, and they set both
@@ -256,6 +262,10 @@ enum ConfigParams {
         t["textBold"] = flag("textBold") { c, v in
             c.clockBold = v
             c.messageBold = v
+        }
+        t["textLetterSize"] = number("textLetterSize", lo: 0.4, hi: 1.6) { c, v in
+            c.clockLetterSize = v
+            c.messageLetterSize = v
         }
         t["textColor"] = text("textColorSource") { c, v in
             c.clockColorSource = v
@@ -468,6 +478,7 @@ enum ConfigParams {
         "clockLegibility", "clockFade", "clockFont", "clockBold", "clockColor",
         "messageLegibility", "messageFade", "messageFont", "messageBold", "messageColor",
         "textLegibility", "textFade", "textFont", "textBold", "textColor",
+        "clockLetterSize", "messageLetterSize", "textLetterSize",
         "layers", "frontLayer",
         "layer1Scale", "layer1Brightness", "layer1FallSpeed", "layer1Drops",
         "layer1CycleSpeed", "layer1Blur",
