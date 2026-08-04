@@ -500,6 +500,79 @@ struct MatrixConfig {
     /// glass rather than in it.
     var crtAmbient: Double = 0
 
+    // MARK: Switching parts of it off
+    //
+    // Each of these silences a whole group without touching the settings inside
+    // it, so a combination can be tried and taken back rather than dialled out
+    // and dialled in again from memory.
+
+    /// The shape of the tube: curvature, corners, vignette, surround.
+    var crtTube = true
+    /// Scanlines and the phosphor mask.
+    var crtRaster = true
+    /// Afterglow, flicker and the rolling bar.
+    var crtPhosphor = true
+    /// Static, jitter, colour fringing and room light.
+    var crtFaults = true
+
+    // MARK: Arriving and leaving
+    //
+    // The whole effect over time, as a multiplier on `crtStrength` — which is
+    // already folded into every value the shader receives, so fading is a
+    // matter of scaling one number rather than animating twenty.
+    //
+    // Timed from when the screensaver started. Set a fade in and the rain
+    // begins sharp and gathers its tube around it; set a fade out and it begins
+    // as a tube and clears into the Matrix; set both and it does the first and
+    // then the second.
+
+    /// Seconds spent arriving. 0 with a delay set means it simply appears.
+    var crtFadeIn: Double = 0
+    /// When that arrival begins, in seconds from the start.
+    var crtFadeInAt: Double = 0
+    /// Seconds spent leaving.
+    var crtFadeOut: Double = 0
+    /// When that departure begins, in seconds from the start.
+    ///
+    /// Both of these at 0 means no fading out at all, which is why a departure
+    /// is off by default rather than being a departure that has already
+    /// happened.
+    var crtFadeOutAt: Double = 0
+
+    /// Whether the effect ever comes and goes, rather than simply being on.
+    var crtFades: Bool {
+        crtFadeIn > 0 || crtFadeInAt > 0 || crtFadeOut > 0 || crtFadeOutAt > 0
+    }
+
+    /// How much of the effect is showing, `seconds` after the start.
+    ///
+    /// Lives here rather than in the renderer so that it can be checked without
+    /// a GPU: it is the one piece of this feature that is pure arithmetic, and
+    /// every interesting case of it is a moment in time rather than a picture.
+    ///
+    /// Smoothed rather than linear. A straight ramp has corners at both ends,
+    /// and on something this slow the corners are the part you notice.
+    func crtFade(at seconds: Double) -> Double {
+        func ease(_ t: Double) -> Double {
+            let x = max(0, min(1, t))
+            return x * x * (3 - 2 * x)
+        }
+
+        var showing = 1.0
+        if crtFadeIn > 0 || crtFadeInAt > 0 {
+            showing = seconds <= crtFadeInAt ? 0
+                : (crtFadeIn > 0 ? ease((seconds - crtFadeInAt) / crtFadeIn) : 1)
+        }
+        if crtFadeOut > 0 || crtFadeOutAt > 0 {
+            let leaving = seconds <= crtFadeOutAt ? 1
+                : (crtFadeOut > 0 ? 1 - ease((seconds - crtFadeOutAt) / crtFadeOut) : 0)
+            // The lesser of the two, so an overlap reads as the effect never
+            // quite arriving rather than as one envelope ignoring the other.
+            showing = min(showing, leaving)
+        }
+        return showing
+    }
+
     /// The masks, in the order the settings window offers them.
     static let crtMasks = ["none", "aperture", "slot", "dot"]
 

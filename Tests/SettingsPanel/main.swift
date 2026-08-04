@@ -524,14 +524,29 @@ for (name, ownWindow) in ownWindows {
     // each one the way a drag does and asks that the value it wrote is the
     // value that comes back — which is how a configuration holding two
     // spellings of the same setting was found, one of them silently winning.
+    //
+    // What is stored is compared against the box beside the slider rather than
+    // against the exact number the slider was dragged to. Sliders keep their
+    // own precision — some show four decimals, some one — so a fixed tolerance
+    // was really a check that every slider in the app kept two, and it started
+    // failing the moment one of them honestly kept fewer. Box against store is
+    // the stronger statement anyway: what it shows is what it saved.
     var stuck: [String] = []
     for slider in ownSliders where slider.isEnabled {
         guard let key = slider.identifier?.rawValue else { continue }
         let wanted = slider.minValue + (slider.maxValue - slider.minValue) * 0.375
         slider.doubleValue = wanted
         fire(slider)
+        let shown = ownControls.compactMap { $0 as? NSTextField }
+            .first { $0.identifier?.rawValue == "value-\(key)" }
+            .flatMap { ConfigParams.jsParseFloat($0.stringValue) }
         let stored = ConfigParams.jsParseFloat(Settings.shared.value(key) ?? "")
-        if stored == nil || abs(stored! - wanted) > 0.02 { stuck.append(key) }
+        guard let shown, let stored, abs(stored - shown) < 1e-9,
+              // Still has to be the value that was asked for, to within
+              // whatever rounding the box does — an integer slider is the
+              // coarsest of them at half a unit.
+              abs(shown - wanted) <= 0.51
+        else { stuck.append(key); continue }
     }
     check("every slider in the \(name) window keeps what it is set to",
           stuck.isEmpty, "would not move: \(stuck.joined(separator: ", "))")
@@ -702,6 +717,53 @@ check("a saved look can be removed",
       "left \(Settings.shared.presetNames(prefix: "crt"))")
 
 Settings.shared.restoreDefaults()
+
+// MARK: - The tube arriving and leaving
+//
+// Pure arithmetic, so it is checked here rather than by rendering: every
+// interesting case is a moment in time, not a picture, and there are more
+// moments worth asking about than there are frames worth capturing.
+
+func fade(_ link: String, at seconds: Double) -> Double {
+    ConfigParams.build(link: "crt=true&" + link).config.crtFade(at: seconds)
+}
+
+check("with no fades set the tube is simply on",
+      (0...5).allSatisfy { fade("", at: Double($0) * 60) == 1 })
+
+// Sharp for ten seconds, then the tube gathers over five.
+let arriving = "crtFadeInAt=10&crtFadeIn=5"
+check("nothing arrives before its time", fade(arriving, at: 9.9) == 0,
+      "got \(fade(arriving, at: 9.9))")
+check("half way through arriving is half there",
+      abs(fade(arriving, at: 12.5) - 0.5) < 0.001, "got \(fade(arriving, at: 12.5))")
+check("and it is all there at the end",
+      fade(arriving, at: 15) == 1 && fade(arriving, at: 600) == 1)
+
+// Starts as a tube and clears into the Matrix.
+let leaving = "crtFadeOut=5"
+check("a departure with no delay starts full", fade(leaving, at: 0) == 1)
+check("half way through leaving is half gone",
+      abs(fade(leaving, at: 2.5) - 0.5) < 0.001, "got \(fade(leaving, at: 2.5))")
+check("and it is gone at the end",
+      fade(leaving, at: 5) == 0 && fade(leaving, at: 600) == 0)
+
+// Comes, stays, goes.
+let both = "crtFadeInAt=10&crtFadeIn=5&crtFadeOutAt=30&crtFadeOut=5"
+check("both fades give an arrival, a stay and a departure",
+      fade(both, at: 5) == 0 && fade(both, at: 20) == 1 && fade(both, at: 40) == 0,
+      "\(fade(both, at: 5)) · \(fade(both, at: 20)) · \(fade(both, at: 40))")
+
+// A straight ramp has corners at each end, and on something this slow the
+// corners are the part that gets noticed. A quarter of the way in, an eased
+// ramp is well below the straight line's quarter.
+check("the fade is eased, not a straight ramp",
+      fade(leaving, at: 1.25) > 0.8 && fade(leaving, at: 1.25) < 0.92,
+      "a quarter of the way out it is at \(fade(leaving, at: 1.25))")
+
+// A delay with no duration is a switch, not a fade.
+check("a delay with no duration simply switches",
+      fade("crtFadeOutAt=20", at: 19.9) == 1 && fade("crtFadeOutAt=20", at: 20.1) == 0)
 
 print("")
 print("\(checks - failures)/\(checks) checks passed")

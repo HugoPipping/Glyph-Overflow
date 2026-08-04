@@ -58,6 +58,16 @@ final class ScreenWindow: NSObject, NSWindowDelegate {
     private var shiftSlider: ValueSlider!
     private var ambientSlider: ValueSlider!
 
+    private var tubeCheck: NSButton!
+    private var rasterCheck: NSButton!
+    private var phosphorCheck: NSButton!
+    private var faultsCheck: NSButton!
+
+    private var fadeInSlider: ValueSlider!
+    private var fadeInAtSlider: ValueSlider!
+    private var fadeOutSlider: ValueSlider!
+    private var fadeOutAtSlider: ValueSlider!
+
     private var saveButton: NSButton!
     private var deleteButton: NSButton!
 
@@ -133,7 +143,7 @@ final class ScreenWindow: NSObject, NSWindowDelegate {
         // Two columns. One was taller than the screen it would be configured
         // on by the time the faults were added.
         window = EditableSheetWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 1080, height: 600),
+            contentRect: NSRect(x: 0, y: 0, width: 1080, height: 640),
             styleMask: [.titled, .closable], backing: .buffered, defer: false)
         window.title = "Screen"
         super.init()
@@ -148,9 +158,9 @@ final class ScreenWindow: NSObject, NSWindowDelegate {
     }
 
     private func build() {
-        form = FormLayout(width: 1080, height: 600, target: self,
-                          action: #selector(changed(_:))) { [weak self] key, value in
-            self?.sliderChanged(key, value)
+        form = FormLayout(width: 1080, height: 640, target: self,
+                          action: #selector(changed(_:))) { [weak self] key, text in
+            self?.sliderChanged(key, text)
         }
         window.contentView = form.content
         let right = form.column(offsetBy: 540)
@@ -176,7 +186,7 @@ final class ScreenWindow: NSObject, NSWindowDelegate {
             + "they are shape, not amount."
 
         form.gap()
-        form.heading("The tube")
+        tubeCheck = form.heading("The tube", check: "on", "crtTubeCheck")
         curvatureSlider = form.slider("Curvature", "crtCurvature", min: 0, max: 1)
         curvatureSlider.toolTip = "How far the face of the tube bulges."
         fillCheck = form.check("Fill the screen", "crtFillCheck")
@@ -191,7 +201,7 @@ final class ScreenWindow: NSObject, NSWindowDelegate {
         bezelSlider.toolTip = "How dark it is beyond the edge of the picture. Never quite "
             + "black: a switched-off corner of a tube still catches the light in the room."
 
-        right.heading("The raster")
+        rasterCheck = right.heading("The raster", check: "on", "crtRasterCheck")
         spacingSlider = right.slider("Scanline every (px)", "crtScanlineSpacing",
                                      min: 1, max: 16, decimals: 1)
         spacingSlider.toolTip = "In real pixels, not points \u{2014} on a Retina display a "
@@ -217,7 +227,7 @@ final class ScreenWindow: NSObject, NSWindowDelegate {
             + "gives back exactly the light the mask takes. This is for taste."
 
         form.gap()
-        form.heading("Phosphor and signal")
+        phosphorCheck = form.heading("Phosphor and signal", check: "on", "crtPhosphorCheck")
         glowSlider = form.slider("Afterglow (s)", "crtAfterglow", min: 0, max: 5)
         glowSlider.toolTip = "How long the phosphor keeps glowing after the beam has moved "
             + "on. It suits this screensaver: the rain's trails are already decay, and the "
@@ -235,12 +245,12 @@ final class ScreenWindow: NSObject, NSWindowDelegate {
         rollSpeedSlider.toolTip = "Screen heights per second."
 
         right.gap()
-        right.heading("Faults in the signal")
+        faultsCheck = right.heading("Faults in the signal", check: "on", "crtFaultsCheck")
         right.note("Not what a working tube does — what a tired one, or a poor cable, "
                    + "does to the picture on the way in. All off unless asked for.")
         noiseSlider = right.slider("Static", "crtNoise", min: 0, max: 1)
         noiseSlider.toolTip = "Grain over the whole face of the tube."
-        jitterSlider = right.slider("Sync jitter", "crtJitter", min: 0, max: 1)
+        jitterSlider = right.slider("Sync jitter", "crtJitter", min: 0, max: 1, decimals: 4)
         jitterSlider.toolTip = "Losing horizontal hold: whole scanlines start late. Most "
             + "lines barely move and the occasional one tears well clear of the rest, "
             + "because a wobble on every line evenly reads as blur rather than as tearing."
@@ -253,6 +263,26 @@ final class ScreenWindow: NSObject, NSWindowDelegate {
         ambientSlider.toolTip = "Light in the room falling on the glass, which is what stops "
             + "black from being black. The least dramatic thing here and probably the one "
             + "that does most for believing the picture is behind glass rather than in it."
+
+        right.gap()
+        right.heading("Arriving and leaving")
+        right.note("Timed from when the screensaver started. Leave all four at zero and "
+                   + "the tube is simply on.")
+        fadeInAtSlider = right.slider("Arrives after (s)", "crtFadeInAt", min: 0, max: 300,
+                                      decimals: 1)
+        fadeInAtSlider.toolTip = "The rain runs sharp until this moment, then the tube "
+            + "gathers around it."
+        fadeInSlider = right.slider("Arriving takes (s)", "crtFadeIn", min: 0, max: 120,
+                                    decimals: 1)
+        fadeInSlider.toolTip = "0 with a delay set means it simply appears."
+        fadeOutAtSlider = right.slider("Leaves after (s)", "crtFadeOutAt", min: 0, max: 300,
+                                       decimals: 1)
+        fadeOutAtSlider.toolTip = "Set this and the tube clears back into the Matrix. "
+            + "Together with an arrival it comes, stays, and goes."
+        fadeOutSlider = right.slider("Leaving takes (s)", "crtFadeOut", min: 0, max: 120,
+                                     decimals: 1)
+        fadeOutSlider.toolTip = "With no delay above it, the picture starts as a tube and "
+            + "clears over this long \u{2014} sharp and clear by the end."
     }
 
     func reload() {
@@ -291,6 +321,16 @@ final class ScreenWindow: NSObject, NSWindowDelegate {
         flickerSlider.value = config.crtFlicker
         rollSlider.value = config.crtRoll
         rollSpeedSlider.value = config.crtRollSpeed
+
+        tubeCheck.state = config.crtTube ? .on : .off
+        rasterCheck.state = config.crtRaster ? .on : .off
+        phosphorCheck.state = config.crtPhosphor ? .on : .off
+        faultsCheck.state = config.crtFaults ? .on : .off
+
+        fadeInSlider.value = config.crtFadeIn
+        fadeInAtSlider.value = config.crtFadeInAt
+        fadeOutSlider.value = config.crtFadeOut
+        fadeOutAtSlider.value = config.crtFadeOutAt
 
         noiseSlider.value = config.crtNoise
         jitterSlider.value = config.crtJitter
@@ -332,8 +372,8 @@ final class ScreenWindow: NSObject, NSWindowDelegate {
         abs(a.x - b.x) < 0.02 && abs(a.y - b.y) < 0.02 && abs(a.z - b.z) < 0.02
     }
 
-    private func sliderChanged(_ key: String, _ value: Double) {
-        settings.set(key, String(format: "%.2f", value))
+    private func sliderChanged(_ key: String, _ text: String) {
+        settings.set(key, text)
         reload()
     }
 
@@ -347,6 +387,15 @@ final class ScreenWindow: NSObject, NSWindowDelegate {
             saveCurrentAsPreset()
         case deleteButton:
             deleteChosenPreset()
+        // All four are on by default, so it is the *off* case that is stored.
+        case tubeCheck:
+            settings.set("crtTube", tubeCheck.state == .on ? nil : "false")
+        case rasterCheck:
+            settings.set("crtRaster", rasterCheck.state == .on ? nil : "false")
+        case phosphorCheck:
+            settings.set("crtPhosphor", phosphorCheck.state == .on ? nil : "false")
+        case faultsCheck:
+            settings.set("crtFaults", faultsCheck.state == .on ? nil : "false")
         case fillCheck:
             // The default is on, so it is the *off* case that has to be stored.
             settings.set("crtFillScreen", fillCheck.state == .on ? nil : "false")

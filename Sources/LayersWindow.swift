@@ -112,7 +112,7 @@ final class LayersWindow: NSObject, NSWindowDelegate {
                     decimals: Int = 2) {
             label(title)
             let control = ValueSlider(key: key, min: min, max: max, decimals: decimals)
-                { [weak self] key, value in self?.sliderChanged(key, value) }
+                { [weak self] key, text in self?.sliderChanged(key, text) }
             control.place(in: content, x: controlX, y: y, width: 300)
 
             var columnsLabel: NSTextField?
@@ -210,8 +210,8 @@ final class LayersWindow: NSObject, NSWindowDelegate {
 
     // MARK: - Actions
 
-    private func sliderChanged(_ key: String, _ value: Double) {
-        settings.set(key, String(format: "%.2f", value))
+    private func sliderChanged(_ key: String, _ text: String) {
+        settings.set(key, text)
         // Two kinds of depth at once is neither.
         reload()
         NotificationCenter.default.post(name: Settings.didChange, object: nil)

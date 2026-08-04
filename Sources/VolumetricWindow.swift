@@ -53,8 +53,8 @@ final class VolumetricWindow: NSObject, NSWindowDelegate {
 
     private func build() {
         form = FormLayout(width: 560, height: 380, target: self,
-                          action: #selector(changed(_:))) { [weak self] key, value in
-            self?.sliderChanged(key, value)
+                          action: #selector(changed(_:))) { [weak self] key, text in
+            self?.sliderChanged(key, text)
         }
         window.contentView = form.content
 
@@ -103,9 +103,10 @@ final class VolumetricWindow: NSObject, NSWindowDelegate {
         focusDepthSlider.isEnabled = config.volumetric && config.dofStrength > 0
     }
 
-    private func sliderChanged(_ key: String, _ value: Double) {
-        settings.set(key, key == "forwardSpeed" ? String(format: "%.3f", value)
-                                                : String(format: "%.2f", value))
+    private func sliderChanged(_ key: String, _ text: String) {
+        // No special case for forwardSpeed any more: the slider was built
+        // asking for three decimals and now says so itself.
+        settings.set(key, text)
         reload()
     }
 

@@ -71,8 +71,8 @@ final class MessagesWindow: NSObject, NSWindowDelegate, NSTextViewDelegate {
 
     private func build() {
         form = FormLayout(width: 560, height: 760, target: self,
-                          action: #selector(changed(_:))) { [weak self] key, value in
-            self?.sliderChanged(key, value)
+                          action: #selector(changed(_:))) { [weak self] key, text in
+            self?.sliderChanged(key, text)
         }
         window.contentView = form.content
 
@@ -228,8 +228,8 @@ final class MessagesWindow: NSObject, NSWindowDelegate, NSTextViewDelegate {
         reload()
     }
 
-    private func sliderChanged(_ key: String, _ value: Double) {
-        settings.set(key, String(format: "%.2f", value))
+    private func sliderChanged(_ key: String, _ text: String) {
+        settings.set(key, text)
         reload()
     }
 

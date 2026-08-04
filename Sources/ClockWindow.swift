@@ -82,8 +82,8 @@ final class ClockWindow: NSObject, NSWindowDelegate {
 
     private func build() {
         form = FormLayout(width: 560, height: 650, target: self,
-                          action: #selector(changed(_:))) { [weak self] key, value in
-            self?.sliderChanged(key, value)
+                          action: #selector(changed(_:))) { [weak self] key, text in
+            self?.sliderChanged(key, text)
         }
         window.contentView = form.content
 
@@ -219,8 +219,8 @@ final class ClockWindow: NSObject, NSWindowDelegate {
         value == value.rounded() ? String(Int(value)) : String(format: "%.1f", value)
     }
 
-    private func sliderChanged(_ key: String, _ value: Double) {
-        settings.set(key, String(format: "%.2f", value))
+    private func sliderChanged(_ key: String, _ text: String) {
+        settings.set(key, text)
         reload()
     }
 

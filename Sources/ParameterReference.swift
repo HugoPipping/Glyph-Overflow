@@ -466,6 +466,35 @@ enum ParameterReference {
                          + "are left alone — they are shape, not amount.",
                   values: "0 to 1", defaultValue: "1"),
 
+            Entry(name: "crtTube", aliases: ["crtRaster", "crtPhosphor", "crtFaults"],
+                  summary: "Switches for the four groups of settings below — the shape of "
+                         + "the tube, the raster and its mask, the phosphor and the signal, "
+                         + "and the faults. Each silences its whole group without touching "
+                         + "anything inside it, so a combination can be tried and taken "
+                         + "back rather than dialled out and dialled in again from memory.",
+                  values: "true or false", defaultValue: "true"),
+
+            Entry(name: "crtFadeInAt",
+                  summary: "When the tube arrives, in seconds from the start. Until then "
+                         + "the rain runs sharp; after it, the tube gathers around it.",
+                  values: "0 to 3600", defaultValue: "0"),
+            Entry(name: "crtFadeIn",
+                  summary: "How long that arrival takes. 0 with a delay set means it simply "
+                         + "appears.",
+                  values: "0 to 600", defaultValue: "0"),
+            Entry(name: "crtFadeOutAt",
+                  summary: "When the tube leaves, in seconds from the start, clearing back "
+                         + "into the Matrix. Together with an arrival it comes, stays, and "
+                         + "goes. All four of these at 0 means the tube is simply on.",
+                  values: "0 to 3600", defaultValue: "0"),
+            Entry(name: "crtFadeOut",
+                  summary: "How long that departure takes. With no delay above it, the "
+                         + "picture starts as a tube and clears over this long. Fading is a "
+                         + "multiplier on the strength, so it scales one number rather than "
+                         + "animating twenty, and while it is faded out the pass is not "
+                         + "drawn at all.",
+                  values: "0 to 600", defaultValue: "0"),
+
             Entry(name: "crtCurvature", summary: "How far the face of the tube bulges.",
                   values: "0 to 1", defaultValue: "0.3"),
             Entry(name: "crtFillScreen",

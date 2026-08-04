@@ -294,6 +294,16 @@ enum ConfigParams {
         t["crtFlicker"] = number("crtFlicker", lo: 0, hi: 1) { c, v in c.crtFlicker = v }
         t["crtRoll"] = number("crtRoll", lo: 0, hi: 1) { c, v in c.crtRoll = v }
         t["crtRollSpeed"] = number("crtRollSpeed", lo: 0.01, hi: 2) { c, v in c.crtRollSpeed = v }
+        t["crtTube"] = flag("crtTube") { c, v in c.crtTube = v }
+        t["crtRaster"] = flag("crtRaster") { c, v in c.crtRaster = v }
+        t["crtPhosphor"] = flag("crtPhosphor") { c, v in c.crtPhosphor = v }
+        t["crtFaults"] = flag("crtFaults") { c, v in c.crtFaults = v }
+        t["crtFadeIn"] = number("crtFadeIn", lo: 0, hi: 600) { c, v in c.crtFadeIn = v }
+        t["crtFadeInAt"] = number("crtFadeInAt", lo: 0, hi: 3600) { c, v in c.crtFadeInAt = v }
+        t["crtFadeOut"] = number("crtFadeOut", lo: 0, hi: 600) { c, v in c.crtFadeOut = v }
+        t["crtFadeOutAt"] = number("crtFadeOutAt", lo: 0, hi: 3600) { c, v in
+            c.crtFadeOutAt = v
+        }
         t["crtNoise"] = number("crtNoise", lo: 0, hi: 1) { c, v in c.crtNoise = v }
         t["crtJitter"] = number("crtJitter", lo: 0, hi: 1) { c, v in c.crtJitter = v }
         t["crtRGBShift"] = number("crtRGBShift", lo: 0, hi: 1) { c, v in c.crtRGBShift = v }
@@ -472,6 +482,8 @@ enum ConfigParams {
         "crtAfterglow", "crtAfterglowColor", "crtAfterglowHSL",
         "crtFlicker", "crtRoll", "crtRollSpeed",
         "crtNoise", "crtJitter", "crtRGBShift", "crtAmbient",
+        "crtTube", "crtRaster", "crtPhosphor", "crtFaults",
+        "crtFadeIn", "crtFadeInAt", "crtFadeOut", "crtFadeOutAt",
     ]
 
     static let webBaseURL = "https://rezmason.github.io/matrix/"

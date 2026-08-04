@@ -16,10 +16,10 @@ final class ValueSlider: NSObject {
     let field: NSTextField
     let key: String
     let decimals: Int
-    private let onChange: (String, Double) -> Void
+    private let onChange: (String, String) -> Void
 
     init(key: String, min: Double, max: Double, decimals: Int = 2,
-         onChange: @escaping (String, Double) -> Void) {
+         onChange: @escaping (String, String) -> Void) {
         self.key = key
         self.decimals = decimals
         self.onChange = onChange
@@ -71,7 +71,7 @@ final class ValueSlider: NSObject {
 
     @objc private func slid(_ sender: NSSlider) {
         field.stringValue = ValueSlider.format(sender.doubleValue, decimals: decimals)
-        onChange(key, sender.doubleValue)
+        onChange(key, field.stringValue)
     }
 
     @objc private func typed(_ sender: NSTextField) {
@@ -82,7 +82,10 @@ final class ValueSlider: NSObject {
         }
         slider.doubleValue = asked            // NSSlider pins to its own range
         sender.stringValue = ValueSlider.format(asked, decimals: decimals)
-        onChange(key, asked)
+        // What was typed, not what the knob could reach: the box is allowed to
+        // hold values outside the slider's range, and rounding it back to the
+        // knob's position would throw away exactly what was being asked for.
+        onChange(key, ValueSlider.format(asked, decimals: decimals))
     }
 
     static func format(_ value: Double, decimals: Int) -> String {
@@ -102,7 +105,7 @@ final class FormLayout {
     private(set) var y: CGFloat
     private let target: AnyObject
     private let action: Selector
-    private let onSlider: (String, Double) -> Void
+    private let onSlider: (String, String) -> Void
     private let originX: CGFloat
 
     var labelX: CGFloat { originX + 20 }
@@ -111,7 +114,7 @@ final class FormLayout {
     let controlWidth: CGFloat = 340
 
     init(width: CGFloat, height: CGFloat, target: AnyObject, action: Selector,
-         onSlider: @escaping (String, Double) -> Void) {
+         onSlider: @escaping (String, String) -> Void) {
         content = NSView(frame: NSRect(x: 0, y: 0, width: width, height: height))
         y = height - 40
         originX = 0
@@ -133,7 +136,7 @@ final class FormLayout {
     }
 
     private init(sharing view: NSView, originX: CGFloat, target: AnyObject,
-                 action: Selector, onSlider: @escaping (String, Double) -> Void) {
+                 action: Selector, onSlider: @escaping (String, String) -> Void) {
         content = view
         y = view.frame.height - 40
         self.originX = originX
@@ -148,6 +151,25 @@ final class FormLayout {
         label.frame = NSRect(x: labelX, y: y, width: 400, height: 20)
         content.addSubview(label)
         y -= 28
+    }
+
+    /// A heading with its own switch on the same row.
+    ///
+    /// On the heading's row rather than below it because a group switch that
+    /// costs a row of its own is a row the window does not have, and because
+    /// the thing it turns off is exactly the thing the heading names.
+    func heading(_ text: String, check title: String, _ identifier: String) -> NSButton {
+        let label = NSTextField(labelWithString: text)
+        label.font = .boldSystemFont(ofSize: 13)
+        label.frame = NSRect(x: labelX, y: y, width: 300, height: 20)
+        content.addSubview(label)
+
+        let button = NSButton(checkboxWithTitle: title, target: target, action: action)
+        button.identifier = .init(identifier)
+        button.frame = NSRect(x: controlX + 160, y: y - 2, width: 180, height: 22)
+        content.addSubview(button)
+        y -= 28
+        return button
     }
 
     func note(_ text: String) {

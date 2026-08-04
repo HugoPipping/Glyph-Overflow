@@ -318,6 +318,25 @@ is monochrome green, and splitting the channels of a green picture makes
 coloured fringes rather than the misconvergence it is imitating. It reads as
 intended on a palette that already has more than one colour in it.
 
+### Switching groups off, and fading the whole thing
+
+Each of the four headings carries its own switch, which silences that group
+without touching a single setting inside it — so a combination can be tried and
+taken back rather than dialled out and dialled in again from memory.
+
+The tube can also arrive and leave. **Arrives after** and **Leaves after** are
+timed from when the screensaver started, each with its own duration: the rain
+runs sharp and the tube gathers around it, or it starts as a tube and clears
+into the Matrix, or it does the first and then the second. The ramps are eased
+rather than linear, because on something this slow the corners of a straight
+ramp are the part you notice.
+
+That was cheap to build because the overall **strength** was already folded into
+every value the shader receives, so fading is a matter of scaling one number
+rather than animating twenty. While it is faded out the pass is not drawn at
+all — which is both cheaper and more exactly nothing, since a copy through it
+is not quite an identity.
+
 ### Saved looks
 
 Four are built in — green terminal, film monitor, consumer TV, bad reception —

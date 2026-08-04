@@ -1551,6 +1551,118 @@ if gains.count == moments.count, let high = gains.max(), let low = gains.min() {
     print("✗ flicker: produced no image")
 }
 
+// MARK: - Switching a group off, and fading the lot
+//
+// A group switch has to silence its own group and leave the others working,
+// which is a different claim from "the frame changed" and the only one worth
+// testing: a switch that turned everything off would pass the weaker one.
+
+// Curve and raster both on, so each can be looked for while the other is
+// switched off underneath it.
+let twoGroups = "numColumns=60&skipIntro=true&crt=true&crtCurvature=1&crtFillScreen=false"
+    + "&crtVignette=0&crtMask=none&crtFlicker=0&crtAfterglow=0&crtNoise=0&crtAmbient=0"
+    + "&crtScanlineSpacing=4&crtScanlineStrength=1&crtBeamBloom=0"
+
+checks += 1
+if let everything = renderFrame(twoGroups, width: 480, height: 300),
+   let noRaster = renderFrame(twoGroups + "&crtRaster=false", width: 480, height: 300),
+   let unlit = renderFrame(twoGroups + "&crtScanlineStrength=0", width: 480, height: 300),
+   let litRows = rowMeans(everything), let hushedRows = rowMeans(noRaster),
+   let flatRows = rowMeans(unlit) {
+    let withRaster = dominantPeriod(zip(litRows, flatRows).map { ($0 + 0.002) / ($1 + 0.002) })
+    let withoutRaster = dominantPeriod(
+        zip(hushedRows, flatRows).map { ($0 + 0.002) / ($1 + 0.002) })
+    // The curve is in the other group, so it has to survive the raster going.
+    let corner = meanBrightness(noRaster, x: 0.0...0.06, y: 0.0...0.08) ?? 1
+    if withRaster == 4, withoutRaster == nil, corner < 0.05 {
+        print(String(format: "✓ %-26@ raster gone, curve still there (corner %.3f)",
+                     "a group switch is its own" as NSString, corner))
+    } else {
+        failures += 1
+        print("✗ switching the raster off \(withoutRaster == nil ? "took the curve with it" : "left the scanlines")"
+              + " (period \(withRaster.map(String.init) ?? "none") → "
+              + "\(withoutRaster.map(String.init) ?? "none"), corner \(corner))")
+    }
+} else {
+    failures += 1
+    print("✗ group switches: produced no image")
+}
+
+checks += 1
+if let curved = renderFrame(twoGroups, width: 480, height: 300),
+   let flat = renderFrame(twoGroups + "&crtTube=false", width: 480, height: 300),
+   let curvedCorner = meanBrightness(curved, x: 0.0...0.06, y: 0.0...0.08),
+   let flatCorner = meanBrightness(flat, x: 0.0...0.06, y: 0.0...0.08),
+   let flatRows = rowMeans(flat),
+   let unlitRows = rowMeans(renderFrame(twoGroups + "&crtTube=false&crtScanlineStrength=0",
+                                        width: 480, height: 300) ?? flat) {
+    // The mirror of the check above: the curve goes, the raster stays.
+    let stillRastered =
+        dominantPeriod(zip(flatRows, unlitRows).map { ($0 + 0.002) / ($1 + 0.002) })
+    if flatCorner > curvedCorner * 3, stillRastered == 4 {
+        print(String(format: "✓ %-26@ curve gone, raster still there (%.3f from %.3f)",
+                     "and so is the other" as NSString, flatCorner, curvedCorner))
+    } else {
+        failures += 1
+        print("✗ switching the tube off \(stillRastered == 4 ? "did not flatten it" : "took the raster with it")"
+              + " (corner \(flatCorner) from \(curvedCorner))")
+    }
+} else {
+    failures += 1
+    print("✗ the tube switch: produced no image")
+}
+
+// The fade is arithmetic, and checked moment by moment in the panel tests. What
+// is checked here is that it reaches the screen at all: the same tube at three
+// moments of one departure, which has to be a tube, then part of one, then not
+// there — and "not there" has to mean identical to no tube at all, since that
+// is the point at which the pass stops being drawn.
+checks += 1
+//
+// Faded on the raster rather than on the curve, because distance from the plain
+// frame saturates against geometry: half a warp still carries a glyph clear of
+// where it was, so a half-faded curve is very nearly as far from the plain rain
+// as a whole one. Scanline strength is the one part of this that a half of
+// means half of.
+let departing = "numColumns=60&skipIntro=true&crt=true&crtCurvature=0&crtVignette=0"
+    + "&crtMask=none&crtScanlineSpacing=4&crtScanlineStrength=1&crtBeamBloom=0"
+    + "&crtFadeOutAt=4&crtFadeOut=4&crtFlicker=0&crtAfterglow=0"
+func frameAt(_ link: String, seconds: Float) -> CGImage? {
+    let config = ConfigParams.build(link: link).config
+    guard let renderer = RainRenderer(layer: nil, config: config) else { return nil }
+    return renderer.renderOffscreen(width: 480, height: 300, time: seconds, warmupFrames: 200)
+}
+// Measured as distance from the same rain with no tube at all, at each moment.
+//
+// Not by brightness at the corner, which was the first attempt and is not
+// monotonic: the lit surround of a tube is *brighter* than the plain rain
+// behind it there, so the corner goes down as the tube leaves in some places
+// and up in others. How far the frame is from having no tube is the thing that
+// only ever falls.
+let plainAgain = "numColumns=60&skipIntro=true"
+let distances = [Float(3), 6, 9].map { moment -> Double? in
+    guard let lit = frameAt(departing, seconds: moment),
+          let bare = frameAt(plainAgain, seconds: moment),
+          let d = channelDelta(lit, bare) else { return nil }
+    return (d.x + d.y + d.z) / 3
+}
+if let full = distances[0], let half = distances[1], let none = distances[2] {
+    // Falls the whole way, and "gone" means the frame is the untouched one —
+    // which it can only be because the pass stops being drawn at all.
+    if full > half + 0.005, half > none + 0.005, none < 0.0005 {
+        print(String(format: "✓ %-26@ %.3f → %.3f → %.4f from the plain rain",
+                     "the tube fades away" as NSString, full, half, none))
+    } else {
+        failures += 1
+        print(String(format: "✗ the departure %@ (%.3f → %.3f → %.4f)",
+                     none >= 0.0005 ? "left something behind" : "did not go in order",
+                     full, half, none))
+    }
+} else {
+    failures += 1
+    print("✗ fading out: produced no image")
+}
+
 print("")
 print("\(checks - failures)/\(checks) render checks passed")
 exit(failures == 0 ? 0 : 1)

@@ -1540,7 +1540,8 @@ final class RainRenderer {
         // Straight to the drawable, unless the tube is on — in which case the
         // colour pass draws the picture and the tube draws the screen it is
         // being shown on.
-        let tube = crtActive(width: target.width, height: target.height)
+        let showing = config.crtFade(at: Double(time))
+        let tube = crtActive(width: target.width, height: target.height, showing: showing)
         let colorPass = MTLRenderPassDescriptor()
         colorPass.colorAttachments[0].texture = tube ? (crtSource ?? target) : target
         colorPass.colorAttachments[0].loadAction = .clear
@@ -1626,7 +1627,7 @@ final class RainRenderer {
 
         // --- the screen it is being shown on ---
         if tube {
-            encodeCRT(into: target, commandBuffer: commandBuffer, time: time)
+            encodeCRT(into: target, commandBuffer: commandBuffer, time: time, showing: showing)
         }
 
         lastFrameTime = time
@@ -1637,8 +1638,13 @@ final class RainRenderer {
 
     /// Whether the tube is on and has somewhere to draw, building its buffers
     /// the first time and after a resize.
-    private func crtActive(width: Int, height: Int) -> Bool {
+    private func crtActive(width: Int, height: Int, showing: Double) -> Bool {
         guard config.crt, crtPipeline != nil, crtGlowPipeline != nil else { return false }
+        // While the effect is faded out there is nothing for the pass to do but
+        // copy, and a copy through it is not quite an identity — the edge of
+        // the picture still lands inside the softening at the rim of the tube.
+        // Skipping it is both cheaper and more exactly nothing.
+        guard showing > 0.002 else { return false }
         if crtSource != nil, crtGlow.count == 2,
            crtTargetWidth == width, crtTargetHeight == height {
             return true
@@ -1662,11 +1668,12 @@ final class RainRenderer {
     /// The afterglow, then the tube.
     private func encodeCRT(into target: MTLTexture,
                            commandBuffer: MTLCommandBuffer,
-                           time: Float) {
+                           time: Float, showing: Double) {
         guard let crtPipeline, let crtGlowPipeline,
               let source = crtSource, crtGlow.count == 2 else { return }
 
-        var u = crtUniforms(width: target.width, height: target.height, time: time)
+        var u = crtUniforms(width: target.width, height: target.height,
+                            time: time, showing: showing)
         let length = MemoryLayout<CRTUniformsSwift>.stride
         let front = tick % 2
         let back = (tick + 1) % 2
@@ -1714,9 +1721,18 @@ final class RainRenderer {
     /// The overall strength is folded in here rather than in the shader, so
     /// each value arrives final and there is one less thing to remember to
     /// multiply by.
-    private func crtUniforms(width: Int, height: Int, time: Float) -> CRTUniformsSwift {
+    private func crtUniforms(width: Int, height: Int, time: Float,
+                             showing: Double) -> CRTUniformsSwift {
         let c = config
-        let strength = Float(max(0, min(1, c.crtStrength)))
+        // The fade rides on the strength, which is what makes it one number to
+        // scale rather than twenty to animate. The group switches ride on it
+        // too, each silencing its own set while leaving every setting inside
+        // exactly where it was.
+        let strength = Float(max(0, min(1, c.crtStrength)) * max(0, min(1, showing)))
+        let tube = c.crtTube ? strength : 0
+        let raster = c.crtRaster ? strength : 0
+        let phosphor = c.crtPhosphor ? strength : 0
+        let faults = c.crtFaults ? strength : 0
         var u = CRTUniformsSwift()
         u.outputSize = SIMD2(Float(max(1, width)), Float(max(1, height)))
 
@@ -1724,26 +1740,29 @@ final class RainRenderer {
         // The range here reaches about eight times that, because a green
         // terminal wants a face you can see the shape of, and the setting is
         // asked to cover both.
-        let curve = Float(c.crtCurvature) * strength
+        let curve = Float(c.crtCurvature) * tube
         u.warp = SIMD2(curve * 0.25, curve * 0.33)
         u.fill = c.crtFillScreen ? 1 : 0
-        u.corner = Float(c.crtCorner) * strength
-        u.vignette = Float(c.crtVignette) * strength
+        u.corner = Float(c.crtCorner) * tube
+        u.vignette = Float(c.crtVignette) * tube
         u.bezel = Float(c.crtBezel)
 
         u.scanSpacing = Float(max(1, c.crtScanlineSpacing))
-        u.scanStrength = Float(c.crtScanlineStrength) * strength
+        u.scanStrength = Float(c.crtScanlineStrength) * raster
         u.beamBloom = Float(c.crtBeamBloom)
 
         u.maskKind = Int32(max(0, MatrixConfig.crtMasks.firstIndex(of: c.crtMask) ?? 0))
         u.maskPitch = Float(max(2, c.crtMaskPitch))
-        u.maskStrength = Float(c.crtMaskStrength) * strength
-        u.brightness = Float(c.crtBrightness)
+        u.maskStrength = Float(c.crtMaskStrength) * raster
+        // Eased towards 1 as the effect leaves, or the picture would still be
+        // sitting at a preset's gain at the moment the pass is dropped and
+        // jump when it goes.
+        u.brightness = 1 + (Float(c.crtBrightness) - 1) * strength
 
         // A white tint means "follow the image", which is how the glow takes
         // the palette's own colours without being told what they are.
         u.glowTint = c.crtAfterglowTint.map { $0.simd } ?? SIMD3(1, 1, 1)
-        u.decay = crtDecay(seconds: c.crtAfterglow * Double(strength), time: time)
+        u.decay = crtDecay(seconds: c.crtAfterglow * Double(phosphor), time: time)
 
         // Mains hum. A sine at fifty or sixty hertz sampled once a frame is
         // aliased down to a constant, so the wobble is drawn from the frame
@@ -1757,16 +1776,16 @@ final class RainRenderer {
         let wobble = sin(Double(tick) * 2.399963) * 0.5
                    + sin(Double(tick) * 0.9) * 0.3
                    + sin(Double(tick) * 0.37) * 0.2
-        u.flickerGain = 1 + Float(wobble * c.crtFlicker * Double(strength) * 0.30)
+        u.flickerGain = 1 + Float(wobble * c.crtFlicker * Double(phosphor) * 0.30)
 
-        u.roll = Float(c.crtRoll) * strength
+        u.roll = Float(c.crtRoll) * phosphor
         u.rollPosition = Float((Double(time) * c.crtRollSpeed).truncatingRemainder(dividingBy: 1))
 
         u.time = time
-        u.noise = Float(c.crtNoise) * strength
-        u.jitter = Float(c.crtJitter) * strength
-        u.rgbShift = Float(c.crtRGBShift) * strength
-        u.ambient = Float(c.crtAmbient) * strength
+        u.noise = Float(c.crtNoise) * faults
+        u.jitter = Float(c.crtJitter) * faults
+        u.rgbShift = Float(c.crtRGBShift) * faults
+        u.ambient = Float(c.crtAmbient) * faults
         return u
     }
 
