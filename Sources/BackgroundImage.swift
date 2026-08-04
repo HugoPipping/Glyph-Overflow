@@ -7,7 +7,9 @@ import Foundation
 /// Two sources, and the distinction matters more than it looks:
 ///
 /// * **The desktop picture** — `NSWorkspace` hands over its file URL with no
-///   permission prompt at all.
+///   permission prompt. Opening it is another matter: the installed
+///   screensaver runs in a sandbox container, so a wallpaper kept in Pictures
+///   or on iCloud Drive is a file it will never be allowed to read.
 /// * **A screenshot** — would need Screen Recording permission, which a
 ///   screensaver cannot sensibly ask for. Not offered.
 enum BackgroundImage {
@@ -52,6 +54,56 @@ enum BackgroundImage {
             guard FileManager.default.fileExists(atPath: expanded) else { return nil }
             return URL(fileURLWithPath: expanded)
         }
+    }
+
+    // MARK: - Keeping a picture where the screensaver can reach it
+
+    /// Where a copy of the chosen picture lives.
+    ///
+    /// The installed screensaver runs inside a sandbox container — its home
+    /// directory is `~/Library/Containers/com.apple.ScreenSaver.Engine.legacy…`
+    /// — and it cannot read a file anywhere else. A path to a picture in
+    /// Pictures, or on iCloud Drive, is a path it will never be allowed to
+    /// open, so remembering where the picture *was* is remembering nothing.
+    ///
+    /// Choosing the file is the one moment access exists: the open panel is
+    /// the user pointing at it, and macOS grants the process that file for as
+    /// long as it runs. So that is when the copy is taken, into the same
+    /// directory the settings already live in, which the saver can always
+    /// read. Afterwards there is nothing to be denied.
+    static func storedPictureURL(in directory: URL, extension ext: String) -> URL {
+        directory.appendingPathComponent("background." + (ext.isEmpty ? "png" : ext))
+    }
+
+    /// Copies a chosen picture next to the settings and returns the copy.
+    ///
+    /// Returns nil if it cannot be read at all, which the caller should say
+    /// out loud rather than storing a path that will quietly show black.
+    static func keep(_ picture: URL, in directory: URL) -> URL? {
+        // The open panel's grant is what makes this readable; take it while it
+        // lasts. Harmless when the file needs no such permission.
+        let scoped = picture.startAccessingSecurityScopedResource()
+        defer { if scoped { picture.stopAccessingSecurityScopedResource() } }
+
+        guard let data = try? Data(contentsOf: picture) else { return nil }
+
+        let destination = storedPictureURL(in: directory, extension: picture.pathExtension)
+        do {
+            try FileManager.default.createDirectory(at: directory,
+                                                    withIntermediateDirectories: true)
+            // Any previous picture goes: there is only ever one, and leaving
+            // the old one behind would hoard a copy of every picture ever
+            // chosen inside a container nobody thinks to look in.
+            for stale in (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
+            where stale.hasPrefix("background.") {
+                try? FileManager.default.removeItem(
+                    at: directory.appendingPathComponent(stale))
+            }
+            try data.write(to: destination, options: .atomic)
+        } catch {
+            return nil
+        }
+        return destination
     }
 
     // MARK: - Palette extraction

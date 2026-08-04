@@ -141,8 +141,11 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
 
     private static let rotations = ["0", "90", "180", "270"]
 
-    /// "file" uses whatever picture has been chosen; "desktop" follows the
-    /// current wallpaper, which needs no permission to read.
+    /// "file" uses whatever picture has been chosen — copied next to the
+    /// settings, so the sandboxed screensaver can read it. "desktop" follows
+    /// the current wallpaper, which works in this app but only reaches the
+    /// installed screensaver when the wallpaper happens to sit somewhere its
+    /// sandbox allows.
     private static let backgroundSources = ["none", "desktop", "file"]
 
     /// Keys the curated controls own; anything else belongs in "extra".
@@ -618,7 +621,23 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
         panel.canChooseDirectories = false
         panel.message = "Pick a picture for the rain to fall over"
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        settings.set("url", url.path)
+
+        // Kept next to the settings rather than remembered by path. The
+        // installed screensaver runs in a sandbox container and cannot open a
+        // file outside it, so a path into Pictures or iCloud Drive is one it
+        // will never be allowed to read — and the rain would simply fall over
+        // black, with nothing to say why. This is the one moment the file is
+        // readable, so this is when the copy is taken.
+        guard let kept = BackgroundImage.keep(url, in: Settings.supportDirectory) else {
+            let alert = NSAlert()
+            alert.messageText = "That picture could not be read"
+            alert.informativeText = "\(url.lastPathComponent) could not be opened. If it "
+                + "lives on iCloud Drive it may not be downloaded yet — open it in Finder "
+                + "once, then choose it again."
+            alert.runModal()
+            return
+        }
+        settings.set("url", kept.path)
         settings.set("background", "file")
         reloadFromSettings()
     }
@@ -849,6 +868,21 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
         } else if sender == backgroundPopup {
             let source = backgroundPopup.titleOfSelectedItem ?? "none"
             settings.set("background", source == "none" ? nil : source)
+            // Following the desktop means reading the wallpaper file, and the
+            // installed screensaver is only allowed to read inside its own
+            // sandbox container. A wallpaper kept in Pictures or on iCloud
+            // Drive is one it will never open — so say that here rather than
+            // let the rain fall over black with no explanation.
+            if source == "desktop", let picture = BackgroundImage.desktopPictureURL(),
+               (try? Data(contentsOf: picture, options: .mappedIfSafe)) == nil {
+                let alert = NSAlert()
+                alert.messageText = "The screensaver will not be able to read this wallpaper"
+                alert.informativeText = "\(picture.lastPathComponent) sits outside the "
+                    + "sandbox the installed screensaver runs in, so it will show black "
+                    + "there. It works in this app. Choosing the picture with \u{201C}Choose "
+                    + "Picture\u{2026}\u{201D} instead keeps a copy the screensaver can read."
+                alert.runModal()
+            }
         } else if sender == matchPaletteCheck {
             settings.set("paletteFromBackground",
                          matchPaletteCheck.state == .on ? "true" : "false")

@@ -1,4 +1,5 @@
 import AppKit
+import ImageIO
 
 // Tests for the settings panel.
 //
@@ -674,6 +675,98 @@ check("restore defaults clears everything", Settings.shared.queryString.isEmpty,
       "left '\(Settings.shared.queryString)'")
 check("cleared settings give the classic config",
       Settings.shared.effectiveConfig.font == "matrixcode")
+
+// MARK: - The background picture
+//
+// Every other control in this panel is covered by the sweep above, which drives
+// sliders and checkboxes. The popups are not, and the background source is a
+// popup: reported as "it will not import a picture and will not follow the
+// desktop", with the saver running black and no `background` setting stored on
+// either side despite the dim, blur and match-palette controls beside it
+// clearly having been used.
+
+Settings.shared.restoreDefaults()
+
+if let popup = control("backgroundPopup", as: NSPopUpButton.self) {
+    popup.selectItem(withTitle: "desktop")
+    fire(popup)
+    check("choosing the desktop picture is stored",
+          Settings.shared.value("background") == "desktop",
+          "background is \(Settings.shared.value("background") ?? "unset")")
+    check("and the config asks for it",
+          Settings.shared.effectiveConfig.background == "desktop",
+          "config says \(Settings.shared.effectiveConfig.background)")
+
+    popup.selectItem(withTitle: "none")
+    fire(popup)
+    check("and turning it off clears it", Settings.shared.value("background") == nil,
+          "left \(Settings.shared.value("background") ?? "nil")")
+} else {
+    check("the background source popup exists", false)
+}
+
+// The file case cannot open a panel here, so it drives what choosing a file
+// does: both halves have to land, since a path without a source shows nothing
+// and a source without a path shows nothing.
+Settings.shared.set("url", "/tmp/not-a-real-picture.png")
+Settings.shared.set("background", "file")
+check("a chosen file sets both the source and the path",
+      Settings.shared.effectiveConfig.background == "file"
+      && Settings.shared.effectiveConfig.backgroundImagePath == "/tmp/not-a-real-picture.png",
+      "source \(Settings.shared.effectiveConfig.background), "
+      + "path \(Settings.shared.effectiveConfig.backgroundImagePath ?? "nil")")
+
+// A picture is copied next to the settings rather than remembered by path,
+// because the installed screensaver runs in a sandbox container and cannot
+// open a file outside it. Remembering where the picture was is remembering
+// somewhere the saver will never be allowed to look.
+let sourcePicture = FileManager.default.temporaryDirectory
+    .appendingPathComponent("glyph-background-test.png")
+if let context = CGContext(data: nil, width: 8, height: 8, bitsPerComponent: 8,
+                           bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                           bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) {
+    context.setFillColor(red: 0.2, green: 0.6, blue: 0.9, alpha: 1)
+    context.fill(CGRect(x: 0, y: 0, width: 8, height: 8))
+    if let image = context.makeImage(),
+       let destination = CGImageDestinationCreateWithURL(
+        sourcePicture as CFURL, "public.png" as CFString, 1, nil) {
+        CGImageDestinationAddImage(destination, image, nil)
+        CGImageDestinationFinalize(destination)
+    }
+}
+
+let keepDirectory = FileManager.default.temporaryDirectory
+    .appendingPathComponent("glyph-background-keep", isDirectory: true)
+try? FileManager.default.removeItem(at: keepDirectory)
+if let kept = BackgroundImage.keep(sourcePicture, in: keepDirectory) {
+    check("a chosen picture is copied where the saver can read it",
+          FileManager.default.fileExists(atPath: kept.path)
+          && kept.path.hasPrefix(keepDirectory.path),
+          "copy landed at \(kept.path)")
+    // Choosing a second picture must not leave the first behind: the copy
+    // lives in a container nobody thinks to look in.
+    let second = keepDirectory.appendingPathComponent("background.jpg")
+    try? Data([0xFF]).write(to: second)
+    _ = BackgroundImage.keep(sourcePicture, in: keepDirectory)
+    let leftovers = (try? FileManager.default.contentsOfDirectory(atPath: keepDirectory.path))?
+        .filter { $0.hasPrefix("background.") } ?? []
+    check("and replaces the one before it rather than piling up",
+          leftovers.count == 1, "found \(leftovers.joined(separator: ", "))")
+} else {
+    check("a chosen picture is copied where the saver can read it", false,
+          "keep() returned nil")
+}
+
+// A picture that cannot be read has to say so, not store a path that shows
+// black. This is the iCloud Drive case: the path exists, the bytes do not.
+check("an unreadable picture is refused rather than stored",
+      BackgroundImage.keep(URL(fileURLWithPath: "/tmp/definitely-not-here-\(Int(1234)).png"),
+                           in: keepDirectory) == nil)
+
+try? FileManager.default.removeItem(at: keepDirectory)
+try? FileManager.default.removeItem(at: sourcePicture)
+
+Settings.shared.restoreDefaults()
 
 // MARK: - Looks saved for one part of the settings
 //
