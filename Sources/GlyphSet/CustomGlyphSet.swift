@@ -23,7 +23,7 @@ enum CustomGlyphSet {
     /// Bumped whenever the generator's output changes, so that old cached
     /// atlases are regenerated instead of quietly outliving the code that made
     /// them.
-    private static let generation = 2
+    private static let generation = 3
 
     struct Resolved {
         var atlasURL: URL

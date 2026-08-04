@@ -537,6 +537,38 @@ comes from the median of three channels disagreeing with itself, and a
 single-channel field cannot have them at all. That is an open question, not a
 decision.
 
+### The spikes
+
+The fault that actually mattered, and the one every measurement here missed
+until it was looked at.
+
+Nearly every letter shot a thin spike off itself along the line of one of its
+own edges — horizontally from the bar of an "f" or "t", diagonally from the leg
+of a "k". Letters made only of curves, "O" and "o", never did, which is what
+gave it away: a smooth contour has no corners, so it gets a plain single-channel
+field and none of the corner machinery.
+
+That machinery is the **pseudo-distance**. To keep a corner sharp, a channel
+past the end of its colour run stops measuring to the edge and starts measuring
+to that edge's *infinite line*, so two channels' zero crossings meet at the
+corner. But an infinite line is infinite: far out along the continuation of some
+stroke, it still runs close by while the glyph is nowhere near, so the channel
+reports a small distance where the truth is a large one. Where two channels do
+it, the median climbs towards the threshold, and a ridge appears.
+
+It never crossed the threshold — it reached **0.498** against a threshold of
+0.5. So every check asking "is this sample inside or outside" saw a perfect
+field. It did not need to cross: the shader's coverage function amplifies hard
+around the threshold, so a ridge that merely approaches it is ink you can see.
+
+The cure is that the extension is only ever needed near a corner, and a corner
+is close to the outline by definition. Past the field's own range the value
+saturates and carries no information, so refusing to extend there costs nothing
+and leaves nowhere for a ridge to form.
+
+`make test-glyphs` now asks how high the field climbs where it should be flat,
+rather than which side of the threshold it is on.
+
 ### Artifacts, measured
 
 Each glyph can be reconstructed from its finished field exactly as the GPU does

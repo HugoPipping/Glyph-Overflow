@@ -203,12 +203,12 @@ enum DistanceField {
                     if s.channels & blue != 0, d < best.b { best.b = d; winner.b = index }
                 }
 
-                pixels[offset] = encode(sign * pseudoDistance(segments, winner.r, best.r, x, y),
-                                        pxRange)
-                pixels[offset + 1] = encode(sign * pseudoDistance(segments, winner.g, best.g, x, y),
-                                            pxRange)
-                pixels[offset + 2] = encode(sign * pseudoDistance(segments, winner.b, best.b, x, y),
-                                            pxRange)
+                pixels[offset] = encode(
+                    sign * pseudoDistance(segments, winner.r, best.r, x, y, pxRange), pxRange)
+                pixels[offset + 1] = encode(
+                    sign * pseudoDistance(segments, winner.g, best.g, x, y, pxRange), pxRange)
+                pixels[offset + 2] = encode(
+                    sign * pseudoDistance(segments, winner.b, best.b, x, y, pxRange), pxRange)
                 pixels[offset + 3] = 255
             }
         }
@@ -219,11 +219,35 @@ enum DistanceField {
     /// Only beyond the *run* — a piece's own end inside a run has its
     /// neighbour carrying on from it, and that neighbour is already the nearer
     /// one there.
+    ///
+    /// ## Why the extension has to stop
+    ///
+    /// An edge's line is infinite and its distance to it is not the shape's
+    /// distance. Far out along the continuation of some stroke's edge, that
+    /// line runs close by while the glyph itself is nowhere near — so the
+    /// channel reports a small number where the truth is a large one, and where
+    /// two channels do it the median lands near the threshold. On screen that
+    /// is a **thin spike** shooting off the letter along the line of one of its
+    /// edges: horizontally from the bar of an "f" or "t", diagonally from the
+    /// leg of a "k". Letters with no straight edges at all — "O", "o" — never
+    /// showed one, which is what gave it away.
+    ///
+    /// It never crossed the threshold, so a test asking "is this texel inside
+    /// or outside" saw nothing wrong. It did not have to cross: both the
+    /// shader's coverage and the atlas debug view amplify hard around the
+    /// threshold, so a ridge that merely *approaches* it is visible ink.
+    ///
+    /// The cure is that the extension is only ever needed near a corner, and a
+    /// corner is by definition close to the outline. Past the field's range the
+    /// value saturates and carries no information anyway, so refusing to extend
+    /// there costs exactly nothing and there is nowhere left for a ridge to
+    /// form.
     @inline(__always)
     private static func pseudoDistance(_ segments: [Segment], _ index: Int,
                                        _ clamped: Double,
-                                       _ x: Double, _ y: Double) -> Double {
-        guard index >= 0 else { return clamped }
+                                       _ x: Double, _ y: Double,
+                                       _ pxRange: Double) -> Double {
+        guard index >= 0, clamped <= pxRange else { return clamped }
         let s = segments[index]
         let t = projection(s, x, y)
         if t < 0, s.startsRun { return lineDistance(s, x, y) }

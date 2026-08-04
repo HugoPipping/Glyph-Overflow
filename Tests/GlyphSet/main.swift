@@ -337,6 +337,71 @@ if let serif = try? FontOutlines.font(named: serifName, size: 256),
     print("  (\(serifName) is not installed; skipping the serif case)")
 }
 
+// MARK: - Spikes
+//
+// Every check above asks the same question: for this sample, does the field say
+// ink where the outline says ink? That question missed a fault that was plainly
+// visible on screen — thin spikes shooting off nearly every letter along the
+// line of one of its edges, horizontally from the bar of an "f", diagonally
+// from the leg of a "k". Letters made only of curves never had one.
+//
+// They were ridges in the field that climbed *towards* the threshold from below
+// without ever reaching it. Nothing was ever on the wrong side of the edge, so
+// nothing above noticed. It did not need to cross: both the shader's coverage
+// and the atlas view amplify hard around the threshold, so a ridge that merely
+// approaches it is ink you can see.
+//
+// So this asks a different question — not which side of the threshold a sample
+// is on, but **how far up it climbs where it should be flat**. Past the field's
+// own range the value carries no information and must be at the floor. Anything
+// else there is a ridge, whichever side of the edge it is on.
+
+func highestFarOutside(_ result: GlyphAtlasBuilder.Result, font: CTFont)
+    -> (character: Character, value: Double) {
+    var worst: (character: Character, value: Double) = (" ", 0)
+    let cell = GlyphAtlasBuilder.cellSize
+    let range = GlyphAtlasBuilder.pxRange
+
+    for (index, character) in result.characters.enumerated() {
+        guard let outline = FontOutlines.outline(of: character, in: font), !outline.isEmpty
+        else { continue }
+        let segments = GlyphAtlasBuilder.segments(
+            of: outline, transform: result.placement.transform(for: outline),
+            multiChannel: false)
+        let ox = (index % result.columns) * cell, oy = (index / result.columns) * cell
+
+        for sy in Swift.stride(from: 0.5, to: Double(cell), by: 1) {
+            for sx in Swift.stride(from: 0.5, to: Double(cell), by: 1) {
+                // Well outside: far enough that the field has nothing left to
+                // say and every channel should have bottomed out.
+                guard DistanceField.signedDistance(segments, x: sx, y: sy) < -range * 1.5
+                else { continue }
+                let value = median3(
+                    sample(result.pixels, stride: result.width * 4, originX: ox, originY: oy,
+                           size: cell, x: sx, y: sy, channel: 0),
+                    sample(result.pixels, stride: result.width * 4, originX: ox, originY: oy,
+                           size: cell, x: sx, y: sy, channel: 1),
+                    sample(result.pixels, stride: result.width * 4, originX: ox, originY: oy,
+                           size: cell, x: sx, y: sy, channel: 2))
+                if value > worst.value { worst = (character, value) }
+            }
+        }
+    }
+    return worst
+}
+
+print("")
+print("— spikes —")
+
+let spike = highestFarOutside(multi, font: font)
+print(String(format: "  highest the field climbs far outside a glyph: %.3f ('%@')",
+             spike.value, String(spike.character) as NSString))
+// A tenth. The threshold is a half, and the ridges this was written for reached
+// about 0.45 — close enough to it that the shader drew them as ink.
+check("the field stays flat far outside a glyph", spike.value < 0.1,
+      "reached \(String(format: "%.3f", spike.value)) on '\(spike.character)', "
+      + "which is a ridge running off the letter along one of its edges")
+
 // MARK: - Corners
 //
 // The measurement above cannot tell the two apart, and should not be expected
@@ -395,8 +460,8 @@ check("multi-channel corners are no worse than single-channel",
       multiCorners <= plainCorners,
       "multi \(String(format: "%.3f%%", multiCorners * 100)) vs "
       + "single \(String(format: "%.3f%%", plainCorners * 100))")
-print(String(format: "  (multi channel is %.0f%% better; at 64-pixel cells it was 3%%, "
-             + "and both were four times worse)",
+print(String(format: "  (multi channel is %.0f%% better \u{2014} the same margin as at "
+             + "64-pixel cells, where both figures were four times worse)",
              (1 - multiCorners / max(plainCorners, 1e-9)) * 100))
 
 // MARK: - Layout
