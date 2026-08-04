@@ -18,9 +18,9 @@
 	<key>CFBundlePackageType</key>
 	<string>BNDL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>0.10.0</string>
+	<string>0.0.0</string>
 	<key>CFBundleVersion</key>
-	<string>1</string>
+	<string>0.0.0</string>
 	<!-- Must match the @objc(...) name on the ScreenSaverView subclass. -->
 	<key>NSPrincipalClass</key>
 	<string>GlyphOverflowView</string>

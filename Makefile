@@ -42,6 +42,14 @@ $(BUILD)/default.metallib: $(AIR)
 	@mkdir -p $(BUILD)
 	xcrun -sdk macosx metallib $(AIR) -o $@
 
+# The version lives in VERSION below and nowhere else. Both Info.plists ship
+# 0.0.0 as an obvious placeholder and are stamped on the way into the bundle:
+# they used to carry a literal 0.10.0, which is what the Screen Saver list and
+# the Finder went on showing however far the project moved. Stamped before
+# codesign, because the signature covers the plist.
+STAMP = /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $(VERSION)" \
+                                -c "Set :CFBundleVersion $(VERSION)"
+
 # ---- screensaver bundle ------------------------------------------------
 
 $(BUNDLE): $(SWIFT_SRC) Resources/Info.plist $(BUILD)/default.metallib
@@ -50,6 +58,7 @@ $(BUNDLE): $(SWIFT_SRC) Resources/Info.plist $(BUILD)/default.metallib
 		-target arm64-apple-macos$(DEPLOY) $(SWIFT_SRC) \
 		-o $(BUNDLE)/Contents/MacOS/$(NAME)
 	cp Resources/Info.plist $(BUNDLE)/Contents/Info.plist
+	$(STAMP) $(BUNDLE)/Contents/Info.plist
 	cp $(BUILD)/default.metallib $(BUNDLE)/Contents/Resources/
 	rm -rf $(BUNDLE)/Contents/Resources/fonts $(BUNDLE)/Contents/Resources/textures
 	cp -R Resources/fonts Resources/textures $(BUNDLE)/Contents/Resources/
@@ -209,7 +218,7 @@ $(BUILD)/test-install: Tests/InstallCheck/main.swift
 		Tests/InstallCheck/main.swift -o $@
 
 test-install: $(BUILD)/test-install
-	@$(BUILD)/test-install
+	@GLYPH_SETTINGS_STORE="$(PWD)/$(BUILD)/test-install-store.plist" $(BUILD)/test-install
 
 # Atlas audit: re-derives each font's blank cells from the artwork and checks
 # them against Fonts.blankGlyphIndices, which the renderer uses to skip them.
@@ -239,6 +248,7 @@ $(APP): $(SWIFT_SRC) App/main.swift Resources/app/Info.plist $(BUILD)/default.me
 	swiftc $(SWIFTFLAGS) -target arm64-apple-macos$(DEPLOY) \
 		$(SWIFT_SRC) App/main.swift -o "$(APP)/Contents/MacOS/$(APPEXEC)"
 	cp Resources/app/Info.plist "$(APP)/Contents/Info.plist"
+	$(STAMP) "$(APP)/Contents/Info.plist"
 	cp Resources/app/AppIcon.icns "$(APP)/Contents/Resources/"
 	cp $(BUILD)/default.metallib "$(APP)/Contents/Resources/"
 	cp -R Resources/fonts Resources/textures "$(APP)/Contents/Resources/"
