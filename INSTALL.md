@@ -83,6 +83,13 @@ website, copy the address bar, paste it here.
   panel really does open, on a parent nobody can see. Nothing a saver does can
   reach it.
 
+- **The screensaver stops itself when nobody is looking.** macOS never tells a
+  third-party screensaver its session has ended, so it goes on drawing — often
+  several copies at once — until something kills the process. This one works it
+  out instead: input after it started means the session is over, so it stops
+  drawing, gives back its memory, and quits. Typing a password does not count,
+  since the saver is still on screen behind the prompt; nor does adjusting the
+  settings. The app is never affected.
 - **The screensaver may render on the desktop instead of full screen.** macOS
   14+ can use a screen saver as the desktop wallpaper. If that happens, open
   **System Settings → Wallpaper** and pick a normal wallpaper, then set the

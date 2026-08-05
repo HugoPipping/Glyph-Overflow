@@ -205,11 +205,19 @@ public final class GlyphOverflowView: ScreenSaverView {
 
     // MARK: - Animation
 
+    /// When this view was last told to start, which is what decides whether a
+    /// later keystroke belongs to our session or ended it. See `SaverLifetime`.
+    private var startedAt = Date()
+    /// How long we have been deciding that nobody is looking.
+    private var unseenSince: Date?
+
     public override func startAnimation() {
         super.startAnimation()
+        startedAt = Date()
+        unseenSince = nil
         // Settings may have changed while we were stopped — the panel writes
         // to preferences, it does not talk to the view directly.
-        if configuredQuery != Settings.shared.queryString {
+        if renderer == nil || configuredQuery != Settings.shared.queryString {
             rebuildRenderer()
         }
         updateDrawableSize()
@@ -218,6 +226,15 @@ public final class GlyphOverflowView: ScreenSaverView {
 
     public override func stopAnimation() {
         super.stopAnimation()
+        // Never actually called for an installed screensaver — macOS does not
+        // send it, which is the whole reason SaverLifetime exists — but it is
+        // the correct thing to do when it does arrive, and it costs nothing.
+        releaseRenderer()
+    }
+
+    private func releaseRenderer() {
+        renderer = nil
+        configuredQuery = nil
     }
 
     public override func animateOneFrame() {
@@ -231,13 +248,40 @@ public final class GlyphOverflowView: ScreenSaverView {
             }
         }
 
-        // Covered or minimised: skip the frame entirely. Every pass — the four
-        // state updates, the glyph pass and the bloom pyramid — would
-        // otherwise run to produce something nobody can see.
-        guard isVisibleOnScreen else { return }
+        // Is anyone still looking? macOS never tells a screensaver its session
+        // has ended, so the view has to work it out. See `SaverLifetime` for
+        // what does and does not answer that question.
+        let now = Date()
+        let situation = SaverLifetime.Situation(
+            isPreview: isPreview,
+            inSaverHost: SaverLifetime.inSaverHost,
+            hasWindow: window != nil,
+            occlusionSaysVisible: isVisibleOnScreen,
+            startedAt: startedAt,
+            lastInputAt: SaverLifetime.lastInput(now: now),
+            screenIsLocked: SaverLifetime.screenIsLocked,
+            beingConfigured: SaverLifetime.beingConfigured,
+            secondsUnseen: unseenSince.map { now.timeIntervalSince($0) } ?? 0,
+            now: now)
 
-        updateDrawableSize()
-        renderer?.draw()
+        switch SaverLifetime.verdict(for: situation) {
+        case .draw:
+            unseenSince = nil
+            if renderer == nil { rebuildRenderer() }
+            updateDrawableSize()
+            renderer?.draw()
+        case .skip:
+            if unseenSince == nil { unseenSince = now }
+        case .release:
+            if unseenSince == nil { unseenSince = now }
+            releaseRenderer()
+        case .quit:
+            // The host will not stop us and will not let go, so the only way to
+            // stop burning a GPU on something nobody can see is to leave. This
+            // is what the user was doing by hand in Activity Monitor.
+            releaseRenderer()
+            exit(0)
+        }
     }
 
     /// Drawing happens entirely through the Metal layer, so there is nothing

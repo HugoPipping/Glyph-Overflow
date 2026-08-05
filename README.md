@@ -370,6 +370,58 @@ So the tests for those two do not ask whether the effect happens. They ask
 whether, at the top of its control, it is big enough to be worth having a
 control for.
 
+## Knowing when nobody is looking
+
+macOS never calls `stopAnimation` on a third-party screensaver. It calls
+`startAnimation`, the session ends, and the view goes on rendering until
+something kills the process. Apple's own developer forums carry the same report
+from other savers, and their DTS puts it down to the compatibility shim that
+runs every `.saver` inside `legacyScreenSaver`. Instances pile up — three of
+ours in one host, on the machine this was found on — and between them they can
+eat most of a GPU drawing something nobody can see. The ExtensionKit
+screensaver API that Apple's own savers use, and which does not have this
+problem, is private and unavailable to third parties.
+
+So the saver has to work it out for itself. Measured from inside the real host,
+neither of the obvious signals can:
+
+- **Occlusion** never once reported `.visible` for a full-screen saver window —
+  not for leftovers, and not while the rain was genuinely on screen either. It
+  works only for the small preview inside the settings panel.
+- **Window level** is 0 for a leftover and 0 for the screensaver that is
+  actually being displayed. The only other value seen was the desktop level,
+  which is the wallpaper role.
+
+What does separate them is that **a screensaver session is always ended by
+input**. That is what a screensaver is. So if input has happened since we were
+started, the session we were started for is over — whatever the window claims.
+No threshold to tune, and it holds for the real screensaver, the full-screen
+Preview button and a leftover alike.
+
+Three exceptions, each for input that plainly does not mean *stop*:
+
+- **The password prompt.** The keystroke that wakes the machine puts it up with
+  the saver still running behind it, and the password is more input — more
+  still if it was mistyped. Without this the rain goes black behind the prompt,
+  and half a minute of a stubborn password would quit the process with the lock
+  screen up.
+- **The settings panel**, and **System Settings** in front. That input is
+  somebody turning the knobs.
+- Anything **outside the screensaver host** — the app and the full-screen view.
+
+A leftover cannot use the first two as a way back in: one that has already
+decided nobody is looking stays decided, so locking the screen wakes only the
+instance that was genuinely being drawn when it happened.
+
+Then it escalates rather than jumping: skip the frame, hand back the renderer's
+memory after five seconds, and leave after thirty. Leaving is blunt, and it is
+what a user otherwise does by hand in Activity Monitor.
+
+**One binary, two behaviours**, decided at runtime. The app and the saver are
+the same view class; `SaverLifetime.inSaverHost` tells them apart from the
+process it finds itself in. Two builds would be two things to keep in step and
+a chance to ship the wrong one.
+
 ## Faux 3D
 
 Flat sheets of rain behind and in front of the main one — **Faux 3D…** in the

@@ -676,6 +676,130 @@ check("restore defaults clears everything", Settings.shared.queryString.isEmpty,
 check("cleared settings give the classic config",
       Settings.shared.effectiveConfig.font == "matrixcode")
 
+// MARK: - Knowing when nobody is looking
+//
+// macOS never calls stopAnimation on a third-party screensaver, so a dismissed
+// saver goes on rendering until something kills the process. Measured from
+// inside the real host, neither of the obvious signals can tell a live saver
+// from a dead one: occlusion never reported `.visible` for a full-screen saver
+// window at all, and a leftover sits at exactly the same window level as the
+// screensaver that is actually on screen.
+//
+// What separates them is that a screensaver session is always ended by input.
+// These check that rule, and above all that it can never touch the app.
+
+let anHourAgo = Date().addingTimeInterval(-3600)
+func situation(preview: Bool = false, inHost: Bool = true, window: Bool = true,
+               occluded: Bool = false, startedSecondsAgo: Double = 60,
+               lastInputSecondsAgo: Double = 120,
+               unseen: Double = 0, locked: Bool = false,
+               configuring: Bool = false) -> SaverLifetime.Situation {
+    let now = Date()
+    return SaverLifetime.Situation(
+        isPreview: preview, inSaverHost: inHost, hasWindow: window,
+        occlusionSaysVisible: !occluded,
+        startedAt: now.addingTimeInterval(-startedSecondsAgo),
+        lastInputAt: now.addingTimeInterval(-lastInputSecondsAgo),
+        screenIsLocked: locked, beingConfigured: configuring,
+        secondsUnseen: unseen, now: now)
+}
+
+// The one that matters most. A false positive here quits the user's app while
+// they are using it, which is far worse than any amount of wasted GPU.
+check("the app is never stopped, whatever else is true",
+      [0.0, 1, 10, 3600].allSatisfy { unseen in
+          [0.0, 1, 600].allSatisfy { input in
+              SaverLifetime.verdict(for: situation(inHost: false,
+                                                   lastInputSecondsAgo: input,
+                                                   unseen: unseen)) == .draw
+          }
+      })
+
+// One binary, two behaviours, decided at runtime rather than at build time.
+// Two builds would mean two things to keep in step and a real chance of
+// shipping the wrong one; this cannot be got wrong because the app cannot
+// mistake itself for the screensaver host.
+check("this process is correctly not the screensaver host",
+      SaverLifetime.inSaverHost == false,
+      "detection fired outside the host, in \(ProcessInfo.processInfo.processName)")
+
+check("a screensaver with no input since it started draws",
+      SaverLifetime.verdict(for: situation(startedSecondsAgo: 30,
+                                           lastInputSecondsAgo: 90)) == .draw)
+
+// The click that starts the Preview button lands just before we do; it started
+// the session rather than ending it.
+check("the input that started us does not count as ending us",
+      SaverLifetime.verdict(for: situation(startedSecondsAgo: 5,
+                                           lastInputSecondsAgo: 6)) == .draw)
+
+check("input after we started means the session is over",
+      SaverLifetime.verdict(for: situation(startedSecondsAgo: 300,
+                                           lastInputSecondsAgo: 1)) == .skip)
+
+check("and it escalates in order, not all at once",
+      SaverLifetime.verdict(for: situation(startedSecondsAgo: 300,
+                                           lastInputSecondsAgo: 1, unseen: 1)) == .skip
+      && SaverLifetime.verdict(for: situation(startedSecondsAgo: 300,
+                                              lastInputSecondsAgo: 1, unseen: 10)) == .release
+      && SaverLifetime.verdict(for: situation(startedSecondsAgo: 300,
+                                              lastInputSecondsAgo: 1, unseen: 60)) == .quit)
+
+// Typing a password is input that does not mean stop: the prompt goes up with
+// the saver still running behind it, and a mistyped one is more input still.
+// Without this the rain goes black behind the password box, and half a minute
+// of getting it wrong would have quit the process with the lock screen up.
+check("a password being typed does not count as a dismissal",
+      SaverLifetime.verdict(for: situation(startedSecondsAgo: 300,
+                                           lastInputSecondsAgo: 0,
+                                           locked: true)) == .draw)
+check("and it keeps drawing however long the password takes",
+      SaverLifetime.verdict(for: situation(startedSecondsAgo: 3600,
+                                           lastInputSecondsAgo: 0,
+                                           locked: true)) == .draw)
+// Otherwise every leftover would come back to life the moment the machine
+// locked — which is exactly when it should be quietest.
+check("but a leftover does not wake up when the screen locks",
+      SaverLifetime.verdict(for: situation(startedSecondsAgo: 3600,
+                                           lastInputSecondsAgo: 0,
+                                           unseen: 10, locked: true)) == .release)
+check("and the session still ends once the screen is unlocked",
+      SaverLifetime.verdict(for: situation(startedSecondsAgo: 3600,
+                                           lastInputSecondsAgo: 0,
+                                           locked: false)) == .skip)
+
+// Adjusting the settings is input too, and a saver that switched itself off
+// halfway through being configured would be its own nuisance.
+check("working on the settings does not count as a dismissal",
+      SaverLifetime.verdict(for: situation(startedSecondsAgo: 300,
+                                           lastInputSecondsAgo: 0,
+                                           configuring: true)) == .draw)
+check("but a leftover cannot climb back in through the settings either",
+      SaverLifetime.verdict(for: situation(startedSecondsAgo: 300,
+                                           lastInputSecondsAgo: 0,
+                                           unseen: 40, configuring: true)) == .quit)
+check("and closing the settings lets the session end",
+      SaverLifetime.verdict(for: situation(startedSecondsAgo: 300,
+                                           lastInputSecondsAgo: 0,
+                                           configuring: false)) == .skip)
+
+// A preview is watched while the user works, so the input rule says nothing
+// about it. Occlusion does work for these, and it is all they need.
+check("a visible preview draws even while the user types",
+      SaverLifetime.verdict(for: situation(preview: true, startedSecondsAgo: 300,
+                                           lastInputSecondsAgo: 0)) == .draw)
+check("a hidden preview skips",
+      SaverLifetime.verdict(for: situation(preview: true, occluded: true)) == .skip)
+check("but a preview is never quit, however long it is hidden",
+      SaverLifetime.verdict(for: situation(preview: true, occluded: true,
+                                           unseen: 3600)) == .skip)
+
+// Losing the window is the one unambiguous case, and it escalates like the rest
+// rather than quitting on the spot.
+check("a saver with no window at all escalates",
+      SaverLifetime.verdict(for: situation(window: false, unseen: 0)) == .skip
+      && SaverLifetime.verdict(for: situation(window: false, unseen: 60)) == .quit)
+
 // MARK: - The background picture
 //
 // Every other control in this panel is covered by the sweep above, which drives

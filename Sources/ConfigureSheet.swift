@@ -686,6 +686,9 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
     /// whatever the settings say now — they may have been changed from one of
     /// the other windows, or by a pasted link, while the panel was away.
     func prepareToShow() {
+        // While this is up, a running screensaver must not take the clicks and
+        // keystrokes aimed at these controls for a dismissal. See SaverLifetime.
+        SaverLifetime.settingsPanelIsOpen = true
         reloadFromSettings()
         startPreview()
     }
@@ -694,6 +697,7 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
     /// timer and its Metal renderer would outlive the panel, and reopening
     /// settings would stack up another one each time.
     func teardown() {
+        SaverLifetime.settingsPanelIsOpen = false
         previewView?.stopAnimation()
         previewView?.removeFromSuperview()
         previewView = nil
