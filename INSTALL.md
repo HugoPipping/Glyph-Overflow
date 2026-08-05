@@ -92,7 +92,9 @@ website, copy the address bar, paste it here.
   third-party screensaver its session has ended, so it goes on drawing — often
   several copies at once — until something kills the process. This one works it
   out instead: input after it started means the session is over, so it stops
-  drawing, gives back its memory, and quits. Typing a password does not count,
+  drawing, gives back its memory, and goes quiet. It does not quit — macOS
+  relaunches the host at once, so quitting only trades a process that never
+  stops for a new one every half minute. Typing a password does not count,
   since the saver is still on screen behind the prompt; nor does adjusting the
   settings. The app is never affected.
 - **The screensaver may render on the desktop instead of full screen.** macOS

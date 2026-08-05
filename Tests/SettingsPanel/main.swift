@@ -706,6 +706,10 @@ func situation(preview: Bool = false, inHost: Bool = true, window: Bool = true,
 
 // The one that matters most. A false positive here quits the user's app while
 // they are using it, which is far worse than any amount of wasted GPU.
+// Renamed from "quit": quitting was tried, and macOS relaunched the host so
+// fast that one process rendering forever became a fresh one every half minute,
+// each paying its whole start-up cost. A process that draws nothing costs
+// nothing, so it sleeps instead.
 check("the app is never stopped, whatever else is true",
       [0.0, 1, 10, 3600].allSatisfy { unseen in
           [0.0, 1, 600].allSatisfy { input in
@@ -743,7 +747,7 @@ check("and it escalates in order, not all at once",
       && SaverLifetime.verdict(for: situation(startedSecondsAgo: 300,
                                               lastInputSecondsAgo: 1, unseen: 10)) == .release
       && SaverLifetime.verdict(for: situation(startedSecondsAgo: 300,
-                                              lastInputSecondsAgo: 1, unseen: 60)) == .quit)
+                                              lastInputSecondsAgo: 1, unseen: 60)) == .sleep)
 
 // Typing a password is input that does not mean stop: the prompt goes up with
 // the saver still running behind it, and a mistyped one is more input still.
@@ -777,7 +781,7 @@ check("working on the settings does not count as a dismissal",
 check("but a leftover cannot climb back in through the settings either",
       SaverLifetime.verdict(for: situation(startedSecondsAgo: 300,
                                            lastInputSecondsAgo: 0,
-                                           unseen: 40, configuring: true)) == .quit)
+                                           unseen: 40, configuring: true)) == .sleep)
 check("and closing the settings lets the session end",
       SaverLifetime.verdict(for: situation(startedSecondsAgo: 300,
                                            lastInputSecondsAgo: 0,
@@ -790,7 +794,7 @@ check("a visible preview draws even while the user types",
                                            lastInputSecondsAgo: 0)) == .draw)
 check("a hidden preview skips",
       SaverLifetime.verdict(for: situation(preview: true, occluded: true)) == .skip)
-check("but a preview is never quit, however long it is hidden",
+check("but a preview is never slept, however long it is hidden",
       SaverLifetime.verdict(for: situation(preview: true, occluded: true,
                                            unseen: 3600)) == .skip)
 
@@ -798,7 +802,7 @@ check("but a preview is never quit, however long it is hidden",
 // rather than quitting on the spot.
 check("a saver with no window at all escalates",
       SaverLifetime.verdict(for: situation(window: false, unseen: 0)) == .skip
-      && SaverLifetime.verdict(for: situation(window: false, unseen: 60)) == .quit)
+      && SaverLifetime.verdict(for: situation(window: false, unseen: 60)) == .sleep)
 
 // MARK: - The background picture
 //

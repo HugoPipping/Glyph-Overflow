@@ -237,6 +237,30 @@ public final class GlyphOverflowView: ScreenSaverView {
         configuredQuery = nil
     }
 
+    /// True while we have slowed the animation timer right down.
+    private var isDormant = false
+
+    /// Stop waking sixty times a second to decide there is still nothing to do.
+    ///
+    /// The check itself is cheap, but asking the window server for the idle
+    /// time at 60Hz is not free and neither is the timer. Once a second is
+    /// plenty to notice a session starting again.
+    private func goDormant() {
+        guard !isDormant else { return }
+        isDormant = true
+        animationTimeInterval = 1
+        super.stopAnimation()
+        super.startAnimation()
+    }
+
+    private func wakeUp() {
+        guard isDormant else { return }
+        isDormant = false
+        applyFrameRate()
+        super.stopAnimation()
+        super.startAnimation()
+    }
+
     public override func animateOneFrame() {
         super.animateOneFrame()
 
@@ -267,6 +291,7 @@ public final class GlyphOverflowView: ScreenSaverView {
         switch SaverLifetime.verdict(for: situation) {
         case .draw:
             unseenSince = nil
+            wakeUp()
             if renderer == nil { rebuildRenderer() }
             updateDrawableSize()
             renderer?.draw()
@@ -275,12 +300,14 @@ public final class GlyphOverflowView: ScreenSaverView {
         case .release:
             if unseenSince == nil { unseenSince = now }
             releaseRenderer()
-        case .quit:
-            // The host will not stop us and will not let go, so the only way to
-            // stop burning a GPU on something nobody can see is to leave. This
-            // is what the user was doing by hand in Activity Monitor.
+        case .sleep:
+            // Not exit(0). macOS relaunches the host straight away, so quitting
+            // turned one process rendering forever into a new one every half
+            // minute, each paying its start-up cost in CPU and a burst of GPU.
+            // A process that draws nothing costs nothing; this is that.
+            if unseenSince == nil { unseenSince = now }
             releaseRenderer()
-            exit(0)
+            goDormant()
         }
     }
 

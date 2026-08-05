@@ -105,8 +105,22 @@ enum SaverLifetime {
         case skip
         /// Skip it and give the GPU its memory back.
         case release
-        /// Nobody is looking and nobody is going to; leave.
-        case quit
+        /// Nobody is looking and nobody is going to: go properly quiet, and
+        /// stop asking so often.
+        ///
+        /// This used to be `quit`, and quitting was wrong. macOS relaunches the
+        /// host immediately — the wallpaper machinery wants one alive — so
+        /// instead of one process rendering forever there was a fresh one every
+        /// half minute, each paying its whole start-up cost: about twenty
+        /// percent of a core and a half-second of GPU to build a renderer it
+        /// would then never use. Measured on the machine it was meant to help:
+        /// one host lived ninety-five seconds, quit, and was replaced two
+        /// seconds later. Force-quitting had exactly the same effect, which is
+        /// why doing it by hand never helped for long either.
+        ///
+        /// A process that draws nothing costs nothing. Leaving it alone is
+        /// cheaper than killing it.
+        case sleep
     }
 
     /// Input arriving within this long of being started is taken to be the
@@ -119,10 +133,11 @@ enum SaverLifetime {
     /// float buffer for the tube is the thing worth avoiding.
     static let releaseAfter: TimeInterval = 5
 
-    /// How long before leaving altogether. Long enough that a session which is
-    /// merely paused — a display asleep, a space switched away from — is never
-    /// mistaken for one that is finished.
-    static let quitAfter: TimeInterval = 30
+    /// How long before going properly quiet — no renderer, and checking only
+    /// once a second rather than sixty times. Long enough that a session which
+    /// is merely paused — a display asleep, a space switched away from — is
+    /// never mistaken for one that is finished.
+    static let sleepAfter: TimeInterval = 30
 
     static func verdict(for s: Situation) -> Verdict {
         // Nothing outside the screensaver host may ever be stopped by this. The
@@ -160,7 +175,7 @@ enum SaverLifetime {
     }
 
     private static func escalate(_ s: Situation) -> Verdict {
-        if s.secondsUnseen >= quitAfter { return .quit }
+        if s.secondsUnseen >= sleepAfter { return .sleep }
         if s.secondsUnseen >= releaseAfter { return .release }
         return .skip
     }

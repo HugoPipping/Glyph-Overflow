@@ -418,8 +418,18 @@ decided nobody is looking stays decided, so locking the screen wakes only the
 instance that was genuinely being drawn when it happened.
 
 Then it escalates rather than jumping: skip the frame, hand back the renderer's
-memory after five seconds, and leave after thirty. Leaving is blunt, and it is
-what a user otherwise does by hand in Activity Monitor.
+memory after five seconds, and after thirty go properly quiet — no renderer, and
+checking once a second instead of sixty times.
+
+**Quitting was tried first and was worse.** `exit(0)` is what other savers do
+and what a user does by hand in Activity Monitor, but macOS relaunches the host
+immediately, so one process rendering forever became a fresh one every half
+minute — each paying its whole start-up cost, about twenty percent of a core and
+a burst of GPU to build a renderer it would never use. Measured: a host lived
+ninety-five seconds, quit, and was replaced two seconds later. Force-quitting
+had the same effect, which is why doing it by hand never helped for long either.
+Sleeping instead settles at **0.0% CPU** on the same machine, and the process
+stays put.
 
 **One binary, two behaviours**, decided at runtime. The app and the saver are
 the same view class; `SaverLifetime.inSaverHost` tells them apart from the
