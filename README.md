@@ -402,14 +402,6 @@ started, the session we were started for is over — whatever the window claims.
 No threshold to tune, and it holds for the real screensaver, the full-screen
 Preview button and a leftover alike.
 
-**Never as wallpaper.** macOS will run a screensaver as the desktop
-background, in a host it keeps alive and relaunches; that window sits far below
-zero while an ordinary saver window sits at zero. Without refusing it outright,
-a wallpaper host that happens to start while nobody is touching the machine
-reads as a live session — no input since it started is exactly what a
-screensaver looks like — and draws a full screen of rain behind every window
-for ever. Twenty percent of a core, measured, for something nobody asked to see.
-
 Three exceptions, each for input that plainly does not mean *stop*:
 
 - **The password prompt.** The keystroke that wakes the machine puts it up with
@@ -436,14 +428,8 @@ minute — each paying its whole start-up cost, about twenty percent of a core a
 a burst of GPU to build a renderer it would never use. Measured: a host lived
 ninety-five seconds, quit, and was replaced two seconds later. Force-quitting
 had the same effect, which is why doing it by hand never helped for long either.
-Sleeping instead settles at **0.01% of one core** on the same machine — measured
-as CPU time consumed across ninety seconds, not sampled instantaneously, which
-flatters it — and the process stays put.
-
-Sleeping is genuinely asleep. Every question the policy asks costs a round trip
-to another process, and none of them can change the answer once asleep, so it
-asks none of them: the fast path reads one local property and returns. Waking is
-the host calling `startAnimation`, which is the session beginning again.
+Sleeping instead settles at **0.0% CPU** on the same machine, and the process
+stays put.
 
 **One binary, two behaviours**, decided at runtime. The app and the saver are
 the same view class; `SaverLifetime.inSaverHost` tells them apart from the

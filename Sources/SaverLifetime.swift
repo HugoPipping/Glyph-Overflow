@@ -80,9 +80,6 @@ enum SaverLifetime {
         /// Running inside macOS's screensaver host rather than our own app.
         var inSaverHost: Bool
         var hasWindow: Bool
-        /// The window's level. Below zero means the desktop — the wallpaper
-        /// role — which is not something this screensaver is ever wanted for.
-        var windowLevel: Int
         /// Whether the window reports itself on screen. Only trustworthy for a
         /// preview; see above.
         var occlusionSaysVisible: Bool
@@ -157,18 +154,6 @@ enum SaverLifetime {
 
         guard s.hasWindow else { return escalate(s) }
 
-        // Never as wallpaper. macOS will happily run a screensaver as the
-        // desktop background, and does so in a host it keeps alive and
-        // relaunches; measured, that window sits far below zero while an
-        // ordinary saver window sits at zero and a real one higher still.
-        //
-        // Without this a wallpaper host that happens to start while nobody is
-        // touching the machine reads as a live session — no input since it
-        // started, which is exactly what a screensaver looks like — and draws a
-        // full screen of rain behind every window, for ever. Twenty percent of
-        // a core, measured, for something nobody asked to see.
-        if s.windowLevel < 0 { return escalate(s) }
-
         // A password is input that does not mean stop. While the prompt is up
         // the saver is still on screen behind it, and a mistyped password is
         // more input still. Only an instance that was being drawn when the
@@ -201,15 +186,11 @@ enum SaverLifetime {
     ///
     /// `Bundle.main` inside a loaded `.saver` is the *host's* bundle, not ours,
     /// which is what makes this answerable at all.
-    static let inSaverHost: Bool = {
-        // Worked out once. A process does not change what it is, and this was
-        // being asked — along with two cross-process queries — every frame.
-        let name = ProcessInfo.processInfo.processName
-        if name.contains("legacyScreenSaver") || name.contains("ScreenSaverEngine") {
-            return true
-        }
+    static var inSaverHost: Bool {
+        if ProcessInfo.processInfo.processName.contains("legacyScreenSaver") { return true }
+        if ProcessInfo.processInfo.processName.contains("ScreenSaverEngine") { return true }
         return Bundle.main.bundleIdentifier?.contains("ScreenSaver") ?? false
-    }()
+    }
 
     /// Whether the login window is covering the screen.
     ///

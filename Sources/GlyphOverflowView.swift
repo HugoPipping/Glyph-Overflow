@@ -212,16 +212,6 @@ public final class GlyphOverflowView: ScreenSaverView {
     private var unseenSince: Date?
 
     public override func startAnimation() {
-        // Wake first, and before `super`, so the timer starts at the real frame
-        // rate. Being told to start *is* the session beginning again, and it is
-        // the way back for a sleeping instance the host decides to reuse: the
-        // other way back reads occlusion, and occlusion never reports a
-        // full-screen saver window as visible. Forgetting this line leaves such
-        // an instance asleep at one frame every two seconds, returning early
-        // every time — which is to say, a black screensaver.
-        isDormant = false
-        applyFrameRate()
-
         super.startAnimation()
         startedAt = Date()
         unseenSince = nil
@@ -258,10 +248,7 @@ public final class GlyphOverflowView: ScreenSaverView {
     private func goDormant() {
         guard !isDormant else { return }
         isDormant = true
-        // Two seconds, not one. Nothing is being computed at each tick any
-        // more — see the fast path in animateOneFrame — so this is only how
-        // often the timer itself wakes the process at all.
-        animationTimeInterval = 2
+        animationTimeInterval = 1
         super.stopAnimation()
         super.startAnimation()
     }
@@ -285,29 +272,6 @@ public final class GlyphOverflowView: ScreenSaverView {
             }
         }
 
-        // Already asleep: there is nothing to work out.
-        //
-        // Every question the policy asks costs a round trip to another process
-        // — how long since the user touched anything, is the screen locked, is
-        // System Settings in front — and none of them can change the answer
-        // once we are asleep, because the exemptions only apply to an instance
-        // that was still being drawn. Asking them anyway, once a second,
-        // forever, was most of what a sleeping saver cost.
-        //
-        // Waking is somebody else's job: the host calls `startAnimation` when a
-        // session begins, and that resets everything. Occlusion is read as a
-        // second way back in — it is a local property with no round trip, and
-        // it is the one signal that works for a preview.
-        if isDormant {
-            guard window?.occlusionState.contains(.visible) == true else { return }
-            unseenSince = nil
-            wakeUp()
-            if renderer == nil { rebuildRenderer() }
-            updateDrawableSize()
-            renderer?.draw()
-            return
-        }
-
         // Is anyone still looking? macOS never tells a screensaver its session
         // has ended, so the view has to work it out. See `SaverLifetime` for
         // what does and does not answer that question.
@@ -316,7 +280,6 @@ public final class GlyphOverflowView: ScreenSaverView {
             isPreview: isPreview,
             inSaverHost: SaverLifetime.inSaverHost,
             hasWindow: window != nil,
-            windowLevel: window?.level.rawValue ?? 0,
             occlusionSaysVisible: isVisibleOnScreen,
             startedAt: startedAt,
             lastInputAt: SaverLifetime.lastInput(now: now),
