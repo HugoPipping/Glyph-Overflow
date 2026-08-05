@@ -690,13 +690,14 @@ check("cleared settings give the classic config",
 
 let anHourAgo = Date().addingTimeInterval(-3600)
 func situation(preview: Bool = false, inHost: Bool = true, window: Bool = true,
+               level: Int = 0,
                occluded: Bool = false, startedSecondsAgo: Double = 60,
                lastInputSecondsAgo: Double = 120,
                unseen: Double = 0, locked: Bool = false,
                configuring: Bool = false) -> SaverLifetime.Situation {
     let now = Date()
     return SaverLifetime.Situation(
-        isPreview: preview, inSaverHost: inHost, hasWindow: window,
+        isPreview: preview, inSaverHost: inHost, hasWindow: window, windowLevel: level,
         occlusionSaysVisible: !occluded,
         startedAt: now.addingTimeInterval(-startedSecondsAgo),
         lastInputAt: now.addingTimeInterval(-lastInputSecondsAgo),
@@ -726,6 +727,19 @@ check("the app is never stopped, whatever else is true",
 check("this process is correctly not the screensaver host",
       SaverLifetime.inSaverHost == false,
       "detection fired outside the host, in \(ProcessInfo.processInfo.processName)")
+
+// macOS will run a screensaver as the desktop background, in a host it keeps
+// alive and relaunches. One that starts while nobody is touching the machine
+// looks exactly like a live session — no input since it started — and would
+// draw a full screen of rain behind every window for ever.
+check("the wallpaper role never draws, however idle the machine is",
+      SaverLifetime.verdict(for: situation(level: -2147483625,
+                                           startedSecondsAgo: 5,
+                                           lastInputSecondsAgo: 600)) == .skip)
+check("and it sleeps rather than drawing on",
+      SaverLifetime.verdict(for: situation(level: -2147483625,
+                                           lastInputSecondsAgo: 600,
+                                           unseen: 60)) == .sleep)
 
 check("a screensaver with no input since it started draws",
       SaverLifetime.verdict(for: situation(startedSecondsAgo: 30,
