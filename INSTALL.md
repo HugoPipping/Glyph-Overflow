@@ -83,6 +83,11 @@ website, copy the address bar, paste it here.
   panel really does open, on a parent nobody can see. Nothing a saver does can
   reach it.
 
+- **The rain's background picture is chosen from a file, not your wallpaper.**
+  The screensaver runs in a sandbox and cannot read your wallpaper wherever it
+  happens to live, so the option is offered in the **Glyph Overflow** app only.
+  Pick the picture with *Choose Picture…* and a copy is kept somewhere the
+  screensaver can always read.
 - **The screensaver stops itself when nobody is looking.** macOS never tells a
   third-party screensaver its session has ended, so it goes on drawing — often
   several copies at once — until something kills the process. This one works it

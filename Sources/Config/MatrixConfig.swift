@@ -380,7 +380,8 @@ struct MatrixConfig {
     // Not in the original. The rain falls *over* a picture, rather than the
     // `image` effect's behaviour of revealing a picture only where rain is.
 
-    /// "none" · "desktop" (the current wallpaper) · "file" (uses `url`)
+    /// "none" · "desktop" (the current wallpaper, app only — the sandboxed
+    /// screensaver cannot read it) · "file" (uses `url`)
     var background = "none"
     /// How far the picture is darkened, 0 (untouched) to 1 (black).
     var backgroundDim: Double = 0.45

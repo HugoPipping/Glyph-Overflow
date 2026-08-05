@@ -141,12 +141,17 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
 
     private static let rotations = ["0", "90", "180", "270"]
 
-    /// "file" uses whatever picture has been chosen — copied next to the
-    /// settings, so the sandboxed screensaver can read it. "desktop" follows
-    /// the current wallpaper, which works in this app but only reaches the
-    /// installed screensaver when the wallpaper happens to sit somewhere its
-    /// sandbox allows.
-    private static let backgroundSources = ["none", "desktop", "file"]
+    /// "file" uses whatever picture has been chosen, copied next to the
+    /// settings so the sandboxed screensaver can read it.
+    ///
+    /// "desktop" follows the current wallpaper and is offered **only in the
+    /// app**. The installed screensaver cannot read a file outside its sandbox
+    /// container, so there it worked in the app and showed black in the saver.
+    /// Warning about it was the first attempt; not offering something that
+    /// cannot be honoured is the better one.
+    private static var backgroundSources: [String] {
+        SaverLifetime.inSaverHost ? ["none", "file"] : ["none", "desktop", "file"]
+    }
 
     /// Keys the curated controls own; anything else belongs in "extra".
     private static var handledKeys: Set<String> {
@@ -872,21 +877,6 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
         } else if sender == backgroundPopup {
             let source = backgroundPopup.titleOfSelectedItem ?? "none"
             settings.set("background", source == "none" ? nil : source)
-            // Following the desktop means reading the wallpaper file, and the
-            // installed screensaver is only allowed to read inside its own
-            // sandbox container. A wallpaper kept in Pictures or on iCloud
-            // Drive is one it will never open — so say that here rather than
-            // let the rain fall over black with no explanation.
-            if source == "desktop", let picture = BackgroundImage.desktopPictureURL(),
-               (try? Data(contentsOf: picture, options: .mappedIfSafe)) == nil {
-                let alert = NSAlert()
-                alert.messageText = "The screensaver will not be able to read this wallpaper"
-                alert.informativeText = "\(picture.lastPathComponent) sits outside the "
-                    + "sandbox the installed screensaver runs in, so it will show black "
-                    + "there. It works in this app. Choosing the picture with \u{201C}Choose "
-                    + "Picture\u{2026}\u{201D} instead keeps a copy the screensaver can read."
-                alert.runModal()
-            }
         } else if sender == matchPaletteCheck {
             settings.set("paletteFromBackground",
                          matchPaletteCheck.state == .on ? "true" : "false")

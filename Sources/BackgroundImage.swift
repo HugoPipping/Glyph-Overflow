@@ -7,9 +7,13 @@ import Foundation
 /// Two sources, and the distinction matters more than it looks:
 ///
 /// * **The desktop picture** — `NSWorkspace` hands over its file URL with no
-///   permission prompt. Opening it is another matter: the installed
-///   screensaver runs in a sandbox container, so a wallpaper kept in Pictures
-///   or on iCloud Drive is a file it will never be allowed to read.
+///   permission prompt. Opening it is another matter, and the answer differs
+///   between the two places this code runs: the app reads it fine, while the
+///   installed screensaver never can, because it lives in a sandbox container
+///   and a wallpaper kept in Pictures or on iCloud Drive is outside it. So the
+///   saver does not offer it at all — an option that cannot be honoured is
+///   better removed than explained — and this refuses it there even if an old
+///   preset or a pasted link asks.
 /// * **A screenshot** — would need Screen Recording permission, which a
 ///   screensaver cannot sensibly ask for. Not offered.
 enum BackgroundImage {
@@ -48,7 +52,11 @@ enum BackgroundImage {
     static func resolve(_ source: Source) -> URL? {
         switch source {
         case .none: return nil
-        case .desktop: return desktopPictureURL()
+        case .desktop:
+            // The saver is never allowed to read it, whatever a pasted link
+            // says. Returning nothing beats returning a path that will fail.
+            guard !SaverLifetime.inSaverHost else { return nil }
+            return desktopPictureURL()
         case .file(let path):
             let expanded = NSString(string: path).expandingTildeInPath
             guard FileManager.default.fileExists(atPath: expanded) else { return nil }

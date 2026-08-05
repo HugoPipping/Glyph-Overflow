@@ -178,7 +178,8 @@ enum ParameterReference {
 
             Entry(name: "background",
                   summary: "Where the picture comes from.",
-                  values: "none · desktop (follows your current wallpaper) · file (uses url)",
+                  values: "none · desktop (follows your current wallpaper; app only) · "
+                        + "file (uses url)",
                   defaultValue: "none",
                   note: "The picture is cropped to fill the screen, never stretched to "
                       + "its shape. A live screenshot is not offered: it would need "

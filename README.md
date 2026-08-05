@@ -207,16 +207,20 @@ Two adaptations for running offline as a screensaver:
 
 ## The background picture
 
+**Following the desktop wallpaper is offered in the app only.** The installed
+screensaver cannot read a file outside its sandbox container, and a wallpaper
+in Pictures or on iCloud Drive is outside it — so it worked in the app and
+showed black in the saver. Warning about that was the first attempt; not
+offering something that cannot be honoured is the better one. A preset or
+pasted link asking for it in the saver resolves to nothing rather than to a
+path that will fail.
+
 **A chosen picture is copied**, not remembered by path. The installed
 screensaver runs inside a sandbox container and cannot open a file anywhere
 else, so a path into Pictures or iCloud Drive is one it will never be allowed
 to read — the rain would fall over black with nothing to say why. Choosing the
 file is the single moment access exists, so that is when the copy is taken,
-into the same directory the settings already live in. Following the *desktop*
-cannot be fixed the same way: it means reading the wallpaper wherever it
-happens to live, which works in the app and reaches the screensaver only when
-the wallpaper sits somewhere its sandbox allows. The panel says so rather than
-letting it go quietly black.
+into the same directory the settings already live in. 
 
 `background=desktop` follows the current wallpaper — which, unlike a
 screenshot, needs no permission to read. `background=file` with `url=` takes any

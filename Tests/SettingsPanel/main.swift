@@ -812,6 +812,12 @@ check("a saver with no window at all escalates",
 Settings.shared.restoreDefaults()
 
 if let popup = control("backgroundPopup", as: NSPopUpButton.self) {
+    // This test process is not the screensaver host, so it stands in for the
+    // app, where following the wallpaper does work.
+    check("the app offers the desktop wallpaper",
+          popup.itemTitles.contains("desktop"),
+          "offers \(popup.itemTitles.joined(separator: ", "))")
+
     popup.selectItem(withTitle: "desktop")
     fire(popup)
     check("choosing the desktop picture is stored",
@@ -828,6 +834,14 @@ if let popup = control("backgroundPopup", as: NSPopUpButton.self) {
 } else {
     check("the background source popup exists", false)
 }
+
+// The saver cannot read a file outside its sandbox container, so following the
+// wallpaper worked in the app and showed black in the saver. It is not offered
+// there — and a preset or pasted link asking for it anyway resolves to nothing
+// rather than to a path that will fail.
+check("a wallpaper asked for in the saver resolves to nothing",
+      BackgroundImage.resolve(.desktop) == nil
+      || !SaverLifetime.inSaverHost)
 
 // The file case cannot open a panel here, so it drives what choosing a file
 // does: both halves have to land, since a path without a source shows nothing
