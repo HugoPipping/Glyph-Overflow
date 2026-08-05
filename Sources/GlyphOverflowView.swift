@@ -276,15 +276,16 @@ public final class GlyphOverflowView: ScreenSaverView {
         // has ended, so the view has to work it out. See `SaverLifetime` for
         // what does and does not answer that question.
         let now = Date()
+        let around = SaverLifetime.surroundings(now: now)
         let situation = SaverLifetime.Situation(
             isPreview: isPreview,
             inSaverHost: SaverLifetime.inSaverHost,
             hasWindow: window != nil,
             occlusionSaysVisible: isVisibleOnScreen,
             startedAt: startedAt,
-            lastInputAt: SaverLifetime.lastInput(now: now),
-            screenIsLocked: SaverLifetime.screenIsLocked,
-            beingConfigured: SaverLifetime.beingConfigured,
+            lastInputAt: around.lastInput,
+            screenIsLocked: around.screenIsLocked,
+            beingConfigured: around.beingConfigured,
             secondsUnseen: unseenSince.map { now.timeIntervalSince($0) } ?? 0,
             now: now)
 

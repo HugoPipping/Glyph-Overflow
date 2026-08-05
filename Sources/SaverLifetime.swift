@@ -186,10 +186,54 @@ enum SaverLifetime {
     ///
     /// `Bundle.main` inside a loaded `.saver` is the *host's* bundle, not ours,
     /// which is what makes this answerable at all.
-    static var inSaverHost: Bool {
-        if ProcessInfo.processInfo.processName.contains("legacyScreenSaver") { return true }
-        if ProcessInfo.processInfo.processName.contains("ScreenSaverEngine") { return true }
+    static let inSaverHost: Bool = {
+        // Worked out once: a process does not change what it is, and this was
+        // being asked every frame.
+        let name = ProcessInfo.processInfo.processName
+        if name.contains("legacyScreenSaver") || name.contains("ScreenSaverEngine") {
+            return true
+        }
         return Bundle.main.bundleIdentifier?.contains("ScreenSaver") ?? false
+    }()
+
+    // MARK: - Asking the system, but not sixty times a second
+    //
+    // Each of the three questions below is a round trip to another process, and
+    // the view asks all three every frame. None of them can meaningfully change
+    // inside a second — they are all measured in seconds — so the answers are
+    // kept for one, and every instance in the process shares them. With three
+    // leftover views in a host, as happens, that is one set of queries a second
+    // between them instead of a hundred and eighty.
+    //
+    // Deliberately **not** a change to when anything is drawn. Deciding that
+    // less often, or from a shortcut, is what blanked the screensaver: the
+    // window of a saver that is genuinely on screen looks exactly like the
+    // window of one that is not.
+
+    private struct Surroundings {
+        var takenAt: Date
+        var lastInput: Date
+        var screenIsLocked: Bool
+        var beingConfigured: Bool
+    }
+
+    private static var cached: Surroundings?
+
+    /// How stale an answer may be. Well under `startGrace`, so a cached idle
+    /// time can never turn "input that started us" into "input that ended us".
+    static let cacheFor: TimeInterval = 1
+
+    static func surroundings(now: Date = Date())
+        -> (lastInput: Date, screenIsLocked: Bool, beingConfigured: Bool) {
+        if let cached, now.timeIntervalSince(cached.takenAt) < cacheFor,
+           now >= cached.takenAt {
+            return (cached.lastInput, cached.screenIsLocked, cached.beingConfigured)
+        }
+        let fresh = Surroundings(takenAt: now, lastInput: lastInput(now: now),
+                                 screenIsLocked: screenIsLocked,
+                                 beingConfigured: beingConfigured)
+        cached = fresh
+        return (fresh.lastInput, fresh.screenIsLocked, fresh.beingConfigured)
     }
 
     /// Whether the login window is covering the screen.

@@ -428,8 +428,24 @@ minute — each paying its whole start-up cost, about twenty percent of a core a
 a burst of GPU to build a renderer it would never use. Measured: a host lived
 ninety-five seconds, quit, and was replaced two seconds later. Force-quitting
 had the same effect, which is why doing it by hand never helped for long either.
-Sleeping instead settles at **0.0% CPU** on the same machine, and the process
-stays put.
+Sleeping instead settles at **0.08% of one core** on the same machine — measured
+as CPU time consumed across ninety seconds rather than sampled instantaneously,
+which flatters it — and the process stays put.
+
+Most of what a sleeping saver used to cost was asking. Each of the three
+questions is a round trip to another process, and it asked all three every
+frame; the answers are now kept for a second and shared by every instance in the
+host, so three leftover views cost one set of queries a second between them
+instead of a hundred and eighty.
+
+**What deliberately did not change is when it draws.** Two attempts to be
+cleverer about that both blanked the screensaver. The instructive one: refusing
+to draw in desktop-level windows, on the grounds that this is the wallpaper role
+nobody asked for — and the screensaver went black, which is how we learned that
+on macOS 14+ the screensaver *is* the wallpaper layer. That is why the process is
+called `legacyScreenSaver (Wallpaper)`. The window of a saver genuinely on
+screen and the window of a leftover are the same window, and no property of it
+tells them apart. Only the input rule does.
 
 **One binary, two behaviours**, decided at runtime. The app and the saver are
 the same view class; `SaverLifetime.inSaverHost` tells them apart from the
