@@ -1042,7 +1042,10 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
         if let parent = window.sheetParent {
             parent.endSheet(window)
         } else {
-            NSApp.stopModal()
+            // Only the preview harness runs this modally. In the app it is an
+            // ordinary window, and stopping a session that was never started
+            // is a complaint in the log for nothing.
+            if NSApp.modalWindow === window { NSApp.stopModal() }
             window.orderOut(nil)
         }
     }

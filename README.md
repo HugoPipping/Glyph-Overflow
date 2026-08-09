@@ -173,10 +173,64 @@ tracks frame rate almost exactly, so `fps=30` roughly halves it. And a heavy
 volumetric configuration costs no more CPU than the classic one, because the
 extra work is 480,000 quads on the GPU, not more work for the processor.
 
+**Blurring the near columns is the one feature with a real price**, and it is
+paid on the GPU where the table above cannot see it. Timed instead as
+milliseconds a frame, over 800 frames at 1280x800:
+
+| Configuration | Blur off | Blur on |
+|---|---|---|
+| volumetric, 80 columns | 4.2 ms | 6.2 ms |
+| volumetric, 400 columns, density 3 | 10.5 ms | 15.3 ms |
+
+About half again either way, because the grid is drawn once per band of depth
+rather than once. The bottom row is the thing to know: 15.3 ms against a 16.7 ms
+budget at 60 fps leaves very little room, so a four-hundred-column volumetric
+rain with the blur on wants `fps=30`. Everything else has room to spare.
+
 Resident memory is about 75 MB either way.
 
 The view also skips drawing entirely when its window is covered or minimised,
 rather than rendering frames nobody can see.
+
+## What a link may say
+
+Settings travel as a query string — the original's "link fu", and the same
+names. A link can arrive from anywhere: a friend, the address bar, a typo, a
+preset saved by an older build. So the rule is that **nothing in one may leave
+the config in a state the renderer cannot survive**. A bad value falls back to
+the default or is clamped into range, and the rain keeps falling.
+
+That rule did not hold, and one case was not cosmetic. `numColumns=0` asked
+Metal for a texture of height zero, and `numColumns=-1` for one of height
+18,446,744,073,709,551,615. Metal does not throw when a texture descriptor is
+impossible — it asserts, and the process is gone. One number in a pasted link
+took the whole screensaver down with it.
+
+Three things now stand in the way:
+
+- **Every number has a ceiling.** Most settings named their own range; the rest
+  had none at all, so `fallSpeed=1e309` stored *infinity* and every frame
+  afterwards multiplied by it. Anything without a stated range is now clamped to
+  a million either way — far outside anything meaningful here, and no honest
+  value is anywhere near it.
+- **The grid has a range of its own**, 1 to 4096 cells, because it is the one
+  that sizes textures rather than describing a look.
+- **And the grid is clamped again where it is used.** A config assembled in
+  code — a preset, a default, anything built by hand — never passes through the
+  parameter table at all, so the guard has to be at the point of use as well as
+  at the door.
+
+Checked by throwing 33 hostile values at all 180 parameters — empty strings,
+`NaN`, `inf`, `1e309`, `-0`, `0x10`, Arabic-Indic digits, four hundred nines, a
+four-thousand-character word — and asserting that every number in the resulting
+config is finite and inside its bounds. Driven by reflection over the whole
+config rather than by a list of fields, so a setting added next year is covered
+the day it is added.
+
+Then the same values are put through the renderer, because a sane config and a
+sane *texture* are different claims. A failure there is not a red line in the
+test output: it is the whole test binary aborting, which is its own
+unmistakable signal, and is exactly what happens if the second clamp is removed.
 
 ## Effects
 
@@ -221,6 +275,18 @@ else, so a path into Pictures or iCloud Drive is one it will never be allowed
 to read — the rain would fall over black with nothing to say why. Choosing the
 file is the single moment access exists, so that is when the copy is taken,
 into the same directory the settings already live in. 
+
+**The copy always has the same name.** It lands at `background.<kind>` beside
+the settings, because there is only ever one and leaving the old one behind
+would hoard a copy of every picture ever chosen inside a container nobody
+thinks to look in. That has one consequence worth writing down: choosing a
+second picture of the same kind leaves the *path* exactly as it was. Decoded
+pictures were cached by path, so the second choice was handed the first
+picture's texture — the panel accepted the new picture, stored it, and went on
+showing the old one, apparently stuck on the first picture ever chosen. The
+cache is now keyed by what the file holds as well as where it is, its size and
+modification date, and the entry for the picture that is no longer there is
+dropped, so this cannot hoard a texture per picture either.
 
 `background=desktop` follows the current wallpaper — which, unlike a
 screenshot, needs no permission to read. `background=file` with `url=` takes any
@@ -452,6 +518,136 @@ the same view class; `SaverLifetime.inSaverHost` tells them apart from the
 process it finds itself in. Two builds would be two things to keep in step and
 a chance to ship the wrong one.
 
+The panel itself is the one place they are presented differently. The
+screensaver host gets a **sheet**, because that is what it asks for. The app
+opens the same panel as **a window of its own**, movable, with its position
+remembered. A sheet is bolted to the top of the window it belongs to, and macOS
+lays a scrim over that window while one is up — so in the app a sheet both
+pinned the panel over the rain and dimmed the very thing being adjusted. The
+point of the panel is to move a slider and see the effect at real size, at
+once, and a sheet is the one presentation that prevents it.
+
+### A version's glint needs a glyph set that has one
+
+`trinity`, `morpheus` and `bugs` all set `isolateGlint`, which asks for a second
+atlas saying *which part of each glyph is the shiny part*. Exactly one glyph set
+carries one: `resurrections`, whose `resurrections_glint_msdf` ships beside it.
+
+Isolating the glint belongs to the **version** and the atlas belongs to the
+**glyph set**, so any of those three against any other glyph set asks for
+something that does not exist. The original has the same two tables and no guard
+between them. Here the missing texture resolved to a 1×1 placeholder, which
+reads as full coverage in every cell, and the screen filled with blown-out
+streaks — a mean brightness of 0.60 where rain sits under 0.20.
+
+So the glint is **switched off when there is no atlas for it**. Glinting off the
+glyph atlas instead — the whole glyph glints — was tried and washed the picture
+out at these versions' glint intensities of two and three. Without the atlas
+there is no answer to which part of a glyph is shiny, and a version's palette
+and rain are worth more than a guess at it.
+
+### One blur, in two places
+
+Both blurs in this build are the same method, and neither happens inside the
+glyph. That is the whole story, and it took three attempts to arrive at.
+
+**Why not inside the glyph.** The rain draws one glyph per grid cell, and a blur
+tap that wanders out of the cell has to return nothing: the neighbouring cell of
+the atlas holds an unrelated character, and sampling it would drag a piece of
+some other glyph in. But the screen cell and the atlas cell are the same cell,
+so light could never cross a boundary. Every blurred glyph was clipped to its
+own square, and past about a third of a cell the squares tiled the screen. No
+kernel fixes that — a blur has to spread light past the thing it is blurring.
+
+**The method.** Whatever is to be blurred is drawn into a target of its own, at
+half size, and given a separable Gaussian. Separable because a Gaussian is the
+one blur that can be done as a horizontal pass and then a vertical one and come
+out identical to the round kernel, turning a disc of r² taps into two lines of
+r. Half size because the thing is about to be blurred, so the detail thrown away
+is detail that would not have survived. Then it is added back: the blending is
+additive, which is also why the order things arrive in does not matter, and that
+is what allows the blurred parts to be pulled out of the main pass and put back
+afterwards.
+
+**A faux-3D sheet** is out of focus as a whole, so it is one such target.
+
+**The volumetric mode** blurs by depth, and rests on a fact about this renderer:
+
+```metal
+float startDepth = randomFloat(float2(aPosition.x, 0.0));
+quadDepth = fract(startDepth + u.time * u.animationSpeed * u.forwardSpeed);
+```
+
+`aPosition.x` is the column index and nothing else feeds that hash, so **every
+glyph in a column shares one depth** and the column slides forward as a body.
+A band of depth is therefore a set of whole columns — something that can be
+drawn on its own and blurred as a picture, exactly as a sheet is.
+
+Depth 1 is at the lens and 0 is furthest: `pos.z = quadDepth`, then a
+translation of −1, then a perspective matrix whose third column ends in `-1`, so
+`w = -z`. Worth writing down, because it was reasoned backwards twice.
+
+There is no focal plane any more. Nothing in the distance blurs. A column blurs
+once it is nearer than `nearBlurFrom` and goes on blurring the nearer it gets,
+up to `nearBlur` — one threshold and one linear ramp.
+
+### Four bands that hand over
+
+The near range is cut into four bands, and the bands **overlap by half their
+width**. A column is always shared between two of them, and its share of each
+rises and falls linearly across the same stretch of depth, so the two shares sum
+to one and its light slides from the narrower blur to the wider one as it comes
+on. Four bands therefore read as a continuous ramp rather than as four steps.
+
+The ramps have to be *centred on the band edges*, not laid outside them. Laid
+outside, two neighbouring bands both draw a column at full strength where they
+overlap and it brightens as it passes.
+
+The last edge is the exception, and is left as it is on purpose: it sits at the
+lens, where there is no band beyond to take over, so a column fades out over the
+final stretch and arrives at about three quarters of its brightness. The rain
+already fades *in* from the far distance — brightness runs with depth — so a
+fade out at the near end is of a piece with it. Closing it costs three lines and
+made no visible difference.
+
+The radius is in **screen pixels**, a share of the height, not in cells. This is
+the unit that made an earlier attempt fail: a column at the lens is many cells
+tall, so a blur measured in cells is a rounding error on its own size, and the
+glyphs came out sharp with a faint halo. The perspective has already made a near
+column large, so a screen measure needs no correction.
+
+### What was tried and dropped
+
+**Scatter as gather** — a proper circle of confusion per pixel, the textbook
+depth of field. It was built, it worked, and it looked worse. Two structural
+reasons: where a sharp glyph and a blurred one land on the same pixel the wider
+disc wins and the sharp one is smeared; and sampling a large disc affordably
+needs a shrunken buffer, which blocks at small radii. Bands have neither problem
+— each is blurred in isolation and then added, so a near blurred column crossing
+a far sharp one leaves it alone.
+
+### Measuring it
+
+Four checks, each with the injection that matches its claim:
+
+- **It blurs.** Curvature over the lit parts, 0.65 of the sharp frame's. Drawing
+  the bands without blurring them reads 0.75, and bands that tile instead of
+  handing over read 0.77 — so the bar sits at 0.70. A band that is drawn and not
+  blurred is not fully sharp either, because it is still drawn at half size.
+- **The hand-over loses nothing it should not.** 73% of the frame's light,
+  which is the deliberate fade at the lens and nothing else; a ramp wrong
+  anywhere else loses or doubles far more.
+- **It does not step.** This one needed three attempts at the *measurement*. The
+  obvious way — let the rain move, watch the change from frame to frame — cannot
+  see it: one column's step is a pixel or two against the enormous smooth change
+  of columns growing as they approach, and tiled bands measure the same as
+  handed-over ones. What works is to hold the scene completely still and **move
+  the bands instead**, nudging `nearBlurFrom` a hundredth at a time, so
+  consecutive frames differ only by the blur. Handed over: the worst nudge moves
+  1.2× the typical one. Tiled: 10.7×.
+- **Off is off.** With the threshold at the lens the frame matches one with the
+  blur switched off outright, so nothing pays for a feature it is not using.
+
 ## Faux 3D
 
 Flat sheets of rain behind and in front of the main one — **Faux 3D…** in the
@@ -497,14 +693,16 @@ code — the time emerges as a silhouette made of rain. It works with any glyph
 set, including the film's, because it only ever says which cells are
 emphasised, never what they draw.
 
-**Letters** writes one character per cell, at the rain's own scale. That needs
+**Glyphs** — called `letters` until it was called `glyphs`, and links saying so
+are still read as meaning the same thing — writes one character per cell, at the
+rain's own scale. That needs
 Latin glyphs, so it draws from a second atlas built the same way as a custom
 glyph set. The rain keeps the film's glyphs while the message is in a typeface
 anyone can read.
 
 ### How a word arrives
 
-In letters style, `wordReveal=cursor` — the default — writes a word one
+In glyphs style, `wordReveal=cursor` — the default — writes a word one
 character at a time behind a falling cursor and erases it the same way, with
 the leading character in the cursor's colour. That is how the film does it, and
 it means the timings become guidelines: a long phrase is given longer to write
@@ -513,6 +711,68 @@ word up at once, which is easier to read.
 
 Spaces inside a phrase hold their cells blank rather than leaving them to the
 rain, so code does not fall through the gaps between words.
+
+### Punctuation, written downward
+
+A clock can be written down a single column, and both of its marks are drawn for
+a line rather than a column.
+
+A full stop sits on the baseline. Along a line that separates two numbers; down
+a column it sits *under the digit above* rather than between two. That is not a
+matter of taste — measured in the atlas, the full stop's ink centres on 54 of
+64 while every digit centres on 31.5, so it is more than a third of a cell adrift
+of where a separator belongs. A colon's two stacked dots have the opposite
+problem: in a stack of digits they are simply two more things stacked, saying
+nothing about division.
+
+Unicode keeps a block for exactly this — **Vertical Forms, U+FE10–FE1F** — whose
+vertical colon lays the two dots side by side, and fonts switch these in through
+the OpenType `vert` feature. Japanese vertical setting does the same sort of
+thing by moving 。 and 、 out of the baseline into the top-right of the em box.
+
+So the clock's alphabet grew from twelve marks to fourteen, and both new ones
+are still the film's own code rather than anything borrowed:
+
+- **`·`** is cell 19 of the matrix code atlas — a single mark already centred on
+  the very line the digits are centred on. Nothing had to be moved to make it
+  fit; it was measured to check, and it lands within a tenth of a pixel.
+- **`︓`** is the clock's colon turned a quarter. Rotating a multi-channel
+  distance field is safe for the same reason flipping it is: a rotation is a
+  rigid motion, so every channel's distances move together and stay consistent.
+
+The substitution happens only in the vertical layout, and is one character for
+one, so no count or offset anywhere downstream moves. Only the clock's own code
+atlas is built with these, so drawing **falls back to the upright mark** when the
+atlas cannot supply the vertical one — a typeface named in `clockFont` will have
+the middle dot, since every Mac font does, and almost certainly not the turned
+colon, and an empty cell would be a hole in the middle of the time.
+
+`Tests/AtlasAudit` measures all of this against the shipped PNG rather than
+against intent, since it is geometry: where each mark's ink centres, and whether
+the upright colon is taller than wide while the turned one is wider than tall.
+
+### How many clocks
+
+`clockEvery` is a **rate**, the way `messageEvery` is: a clock becomes due every
+so many seconds and goes up as soon as there is somewhere to put it, whatever
+became of the one before. It used to be a wait — the timer did not start until
+the previous clock had finished fading — so a long stay and a short gap gave you
+one clock rather than the screenful they plainly ask for.
+
+**Nought is not a rate and never was.** It means what it has always meant: one
+clock, always on, replaced the moment the last has gone. That is what a clock is
+usually for, and it is the default.
+
+Three things keep the crowd honest. A clock whose position is settled in advance
+— centred, top, bottom, or horizontal — has exactly one place to be, so a second
+one is refused those cells and stays due until the first has left; asking for
+another every three seconds cannot mean another on top of it. A clock that never
+finds its rain gives up, on the same patience a phrase has, rather than holding
+its cells for ever. And there is a hard ceiling of sixteen, which exists because
+taking the nought rule out to see what the tests would say produced no answer at
+all: a clock still waiting for rain holds no cells, so nothing refuses it, and a
+gap of a hundredth of a second made one every frame until the run stopped
+finishing.
 
 ### Legibility
 
@@ -527,6 +787,91 @@ behaviours that are both in the shader at once:
 The held part has to be a floor rather than something added: by that point an
 empty cell sits at `baseBrightness`, around -0.5, and adding to that just gives
 a less negative number that still clamps away to nothing.
+
+### Where a phrase lands in 3D
+
+In volumetric mode a phrase is written down one column, and a column's distance
+is decided by the column alone — the shader draws it from `rand(vec2(x, 0.))`.
+So **which column a phrase lands in is how far away it is**, and choosing that
+column well is the whole of this.
+
+With a ninety degree field of view the projection reduces to `f = 1`, and the
+rest follows from two lines:
+
+```
+screenX = x_world / (aspect · (1 − depth))
+screenY = y_world / (1 − depth)
+```
+
+Both edges of the frame therefore close in as a column approaches. Three bounds
+come straight out of that, and together they are the whole safe area:
+
+| bound | rule |
+|---|---|
+| on screen, across | `\|x\| ≤ 0.9 · aspect · (1 − depth)` |
+| the phrase fits, down | `depth ≤ 1 − cells · spacing / (0.9 · rows)` |
+| big enough to read | `depth ≥ 1 − 1 / (floor · rows)` |
+
+The two ends fail for quite different reasons, which is why only one of them is
+really a bound. Near the lens it is geometry: past the fit line the phrase is
+taller than the screen and you are reading two letters of eleven. Far away it is
+only dimness — the shader scales brightness by depth itself — so a distant
+phrase is small and faint but perfectly legible, and rather the point of a
+corridor. The size floor is a preference rather than a fact, so it is worth a
+thousand to one against and no more: where nothing clears it, a small phrase
+still beats no phrase.
+
+On the panel that distance reads **backwards on purpose**: 1 is the lens and 0
+is the far wall, but nearer belongs on the left, so the knob is mirrored and the
+stored value is not. Links and presets are untouched, and the settings tests
+drive the knob to both ends rather than to the middle — where a mirror is
+indistinguishable from no mirror.
+
+The requested distance is **brought back to what the phrase can occupy** rather
+than refused. Asking for 0.9 with a twenty-cell phrase asks for something that
+cannot be drawn, and the old code answered by never anchoring at all — which
+from the front looks exactly like a slider that does nothing.
+
+#### Score the drops, do not filter for them
+
+The old way round fixed a row when the phrase became due and then waited for a
+drop to arrive at *that* row in a column that also passed the distance test.
+That is rejection sampling with a wretched acceptance rate, and it is why
+phrases in the corridor were so rare — on most frames not one of the handful of
+drops on screen was in the right row.
+
+So it is turned around. The drops that exist this frame are the candidates, each
+is scored, and one is drawn in proportion to its score by
+[weighted reservoir sampling](https://doi.org/10.1016/j.ipl.2005.11.003) — one
+pass, one candidate held, nothing allocated. Written as a race between
+exponentials (`−ln u / w`, keep the smallest) rather than the more familiar
+`u^(1/w)`, which underflows to exactly zero for small weights and then cannot
+win even when it is the only candidate there is.
+
+The score is where the column sits in the distance band, softly, multiplied by
+how near the middle of the *screen* it is — sharpening as it approaches, because
+a near column off to one side is both enormous and halfway out of frame. An
+earlier version measured "centre" on column index, which in a corridor is a
+random scatter across the picture: the middle of the grid is only the middle of
+the view for something far away.
+
+#### Holding out
+
+One thing the weights alone could not fix. Near the lens there are genuinely few
+places and far away there are always plenty, so a phrase that takes the best
+thing going on the frame it becomes due takes a distant column nearly every
+time — not because the weights say so, but because on most frames that is the
+only thing there is. Measured: asking for 0.75 and landing at 0.65.
+
+So a phrase holds out. For the first moments only a good place will do; the
+longer nothing turns up the less it insists, until by half its patience it takes
+whatever the band allows. Waiting costs nothing, since nothing is drawn wrong
+meanwhile. With it, asking for 0.25 and 0.75 lands phrases at 0.23 and 0.67,
+gathered about those distances rather than smeared across the band.
+
+An availability correction — dividing the weight by how many places exist at
+each distance — was tried first and removed: principled, and worth nothing once
+phrases hold out, which the measurements said plainly enough.
 
 ### Sizing
 

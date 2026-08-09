@@ -52,6 +52,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         rainView?.stopAnimation()
     }
 
+    /// Closing the rain closes the app, even with the settings window still
+    /// up. Settings on their own are not something to leave an app running
+    /// for, and while settings were a sheet this could not arise at all.
+    func windowWillClose(_ notification: Notification) {
+        guard notification.object as AnyObject? === window else { return }
+        NSApp.terminate(nil)
+    }
+
     // Pause while minimised or hidden — no reason to keep a GPU busy drawing
     // something nobody can see.
     func windowDidMiniaturize(_ notification: Notification) { rainView?.stopAnimation() }
@@ -120,13 +128,46 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         FullScreenPreview.show(allScreens: true)
     }
 
+    /// Settings in a window of its own, not a sheet.
+    ///
+    /// A sheet is bolted to the top of the window it belongs to, so it cannot
+    /// be moved off the rain it is there to adjust — and macOS lays a scrim
+    /// over the host while one is up, which dims the very thing you are
+    /// tuning. Both are exactly wrong here: the whole point is to move a
+    /// slider and see the effect at real size, immediately.
+    ///
+    /// The screensaver host still gets a sheet; that is its call to make, and
+    /// `ConfigureSheet.closeSheet` already handles either.
     @objc private func showSettings() {
-        guard settingsSheet == nil else { return }
-        let sheet = ConfigureSheet()
-        settingsSheet = sheet
-        window.beginSheet(sheet.window) { [weak self] _ in
-            self?.settingsSheet = nil
+        // Built once and shown again, the same as the screensaver host does.
+        // Only the live preview does not survive being put away, which is
+        // what `prepareToShow` rebuilds.
+        let panel = settingsSheet ?? ConfigureSheet()
+        settingsSheet = panel
+
+        if panel.window.isVisible {
+            panel.window.makeKeyAndOrderFront(nil)
+            return
         }
+
+        // A sheet has no close button because it has a Done button. Standing
+        // on its own it needs the red one too, or the only way out is a
+        // button someone has to go looking for.
+        panel.window.styleMask.insert(.closable)
+        panel.window.isMovableByWindowBackground = false
+        panel.prepareToShow()
+
+        // Once placed, the position is the user's — hence the autosave. Only
+        // the very first appearance is arranged, and it is arranged up and to
+        // the left of the rain so that both are reachable at once.
+        let placement = "GlyphOverflowSettingsWindow"
+        panel.window.setFrameAutosaveName(placement)
+        if !panel.window.setFrameUsingName(placement) {
+            panel.window.setFrameOrigin(
+                NSPoint(x: max(0, window.frame.minX - 60),
+                        y: window.frame.maxY - panel.window.frame.height + 60))
+        }
+        panel.window.makeKeyAndOrderFront(nil)
     }
 
     @objc private func showAbout() {

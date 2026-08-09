@@ -109,10 +109,12 @@ final class LayersWindow: NSObject, NSWindowDelegate {
         y -= 38
 
         func slider(_ title: String, key: String, min: Double, max: Double,
-                    decimals: Int = 2) {
+                    decimals: Int = 2, reversed: Bool = false, note: String? = nil) {
             label(title)
-            let control = ValueSlider(key: key, min: min, max: max, decimals: decimals)
+            let control = ValueSlider(key: key, min: min, max: max, decimals: decimals,
+                                      reversed: reversed)
                 { [weak self] key, text in self?.sliderChanged(key, text) }
+            control.toolTip = note
             control.place(in: content, x: controlX, y: y, width: 300)
 
             var columnsLabel: NSTextField?
@@ -129,23 +131,51 @@ final class LayersWindow: NSObject, NSWindowDelegate {
             y -= 28
         }
 
-        func sheet(_ title: String, prefix: String, sizeKey: String) {
+        // The size slider runs the way the sheet's own depth does, which is not
+        // the same direction for a sheet behind and a sheet in front.
+        //
+        // The number underneath is a multiple of the main column count, and
+        // more columns means smaller glyphs — so the number counts *smallness*,
+        // and a slider that follows it raw would make "more" mean "less" on
+        // every one of these rows. What the eye reads instead is distance: drag
+        // a sheet behind further right and it goes further back, drag the sheet
+        // in front further right and it comes further forward. Both are "more
+        // of what this sheet is for", which is what a slider ought to mean.
+        //
+        // So the two behind keep the raw sense and the one in front is
+        // mirrored. Only the knob moves; the stored multiple is untouched, so
+        // links and presets are unaffected either way.
+        func sheet(_ title: String, prefix: String, sizeKey: String, inFront: Bool) {
             label(title, bold: true)
             y -= 26
-            // Under 1 is bigger glyphs, over 1 is smaller: the multiple is of
-            // the column count, and more columns means each glyph is smaller.
-            slider("Size", key: sizeKey, min: 0.2, max: 5)
-            slider("Brightness", key: "\(prefix)Brightness", min: 0.02, max: 1.5)
-            slider("Fall speed", key: "\(prefix)FallSpeed", min: 0.05, max: 3)
-            slider("Drop spacing", key: "\(prefix)Drops", min: 0.2, max: 5)
-            slider("Glyph cycling", key: "\(prefix)CycleSpeed", min: 0.05, max: 3)
-            slider("Blur", key: "\(prefix)Blur", min: 0, max: 1)
+            slider("Size", key: sizeKey, min: 0.2, max: 5, reversed: inFront,
+                   note: inFront
+                     ? "Right brings the sheet forward: fewer, larger glyphs. The number "
+                       + "is a multiple of the main column count, so it falls as the "
+                       + "sheet comes nearer."
+                     : "Right pushes the sheet further back: more, smaller glyphs. The "
+                       + "number is a multiple of the main column count.")
+            slider("Brightness", key: "\(prefix)Brightness", min: 0.02, max: 1.5,
+                   note: "A sheet that is meant to sit behind the rain has to be dimmer "
+                       + "than it, or it reads as a second wall rather than as distance.")
+            slider("Fall speed", key: "\(prefix)FallSpeed", min: 0.05, max: 3,
+                   note: "A multiple of the main fall speed. Slower reads as further "
+                       + "away, which is most of what makes a flat sheet look deep.")
+            slider("Drop spacing", key: "\(prefix)Drops", min: 0.2, max: 5,
+                   note: "How far apart the drops are. Sparser keeps a distant sheet "
+                       + "from becoming a second wall of noise.")
+            slider("Glyph cycling", key: "\(prefix)CycleSpeed", min: 0.05, max: 3,
+                   note: "A multiple of the main cycling speed — how often a glyph "
+                       + "changes into another.")
+            slider("Blur", key: "\(prefix)Blur", min: 0, max: 1,
+                   note: "0 is perfectly sharp. Every glyph on the sheet is blurred by "
+                       + "the same amount, since a flat sheet has only one distance.")
             y -= 10
         }
 
-        sheet("Behind — first sheet", prefix: "layer1", sizeKey: "layer1Scale")
-        sheet("Behind — second sheet", prefix: "layer2", sizeKey: "layer2Scale")
-        sheet("In front", prefix: "front", sizeKey: "frontScale")
+        sheet("Behind — first sheet", prefix: "layer1", sizeKey: "layer1Scale", inFront: false)
+        sheet("Behind — second sheet", prefix: "layer2", sizeKey: "layer2Scale", inFront: false)
+        sheet("In front", prefix: "front", sizeKey: "frontScale", inFront: true)
 
         warningLabel = NSTextField(labelWithString: "")
         warningLabel.font = .systemFont(ofSize: 11)

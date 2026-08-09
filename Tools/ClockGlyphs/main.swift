@@ -65,6 +65,13 @@ enum Turn {
     case flip
     /// Half a turn, which is what makes a 6 out of a 9.
     case half
+    /// A quarter turn clockwise, which lays a colon's two dots side by side.
+    ///
+    /// As safe as the half turn above and for the same reason: a rotation is a
+    /// rigid motion of the plane, so every channel's distances move together
+    /// and stay consistent with one another. The cell is square, so a quarter
+    /// turn maps it onto itself and nothing is cropped.
+    case quarter
 }
 
 /// Which cell of the matrix code atlas each character comes from, and what has
@@ -97,6 +104,19 @@ let recipe: [(character: Character, cell: Int, turn: Turn, cut: Cut?, drop: Int)
     // a colon, which is exactly what this leaves — so it is the code's own
     // mark rather than something borrowed from a typeface.
     (".", 7, .asIs, Cut(at: 35, keeps: .below, spare: nil), 9),
+    // Two marks for a clock written *downward*, where both of the above are
+    // wrong. A full stop on the baseline sits under the digit above it rather
+    // than between two, and a colon's stacked dots are simply more things in a
+    // stack. Unicode keeps a whole block for this problem — Vertical Forms,
+    // U+FE10–FE1F — and what its vertical colon does is lay the two dots side
+    // by side. These are the same idea in the film's own code.
+    //
+    // The middle dot is not derived at all: cell 19 of the matrix code is a
+    // single mark already centred on the very line every digit is centred on.
+    // Measured, not assumed — see the report this tool prints.
+    ("·", 19, .asIs, nil, 0),
+    // The colon, turned. Same mark, same weight, lying across the column.
+    ("︓", 7, .quarter, nil, 0),
 ]
 
 /// The same range the atlas was built with; see GlyphAtlasBuilder.
@@ -105,7 +125,7 @@ let pxRange = 4.0
 let sourceCells = 8            // the matrix code atlas is 8 by 8
 let cell = 64                  // pixels per cell, 512 / 8
 let outColumns = 4
-let outRows = 3
+let outRows = 4                // fourteen marks; the last two cells go unused
 
 func load(_ path: String) -> (pixels: [UInt8], width: Int, height: Int)? {
     guard let image = NSImage(contentsOfFile: path),
@@ -163,6 +183,7 @@ func place(sourceCell: Int, at destination: Int, turn: Turn, cut: Cut?, drop: In
             case .mirror: rx = cell - 1 - x
             case .flip: ry = cell - 1 - lifted
             case .half: rx = cell - 1 - x; ry = cell - 1 - lifted
+            case .quarter: rx = lifted; ry = cell - 1 - x
             }
             let from = ((sy + ry) * source.width + (sx + rx)) * 4
             let to = ((dy + y) * outColumns * cell + (dx + x)) * 4
@@ -186,6 +207,51 @@ for (index, entry) in recipe.enumerated() where entry.cell >= 0 {
 
 let atlasWidth = outColumns * cell
 let atlasHeight = outRows * cell
+
+// Where every mark actually ended up.
+//
+// The reason this is printed rather than assumed: a full stop is *supposed* to
+// sit low, and for a clock along a line that is right. Written downward it is
+// wrong, and how wrong was not obvious until it was measured — 54 against the
+// digits' 31.5, which is not between two digits at all but under the one above.
+// The same measurement is what says the middle dot needs no adjusting: cell 19
+// of the film's code is already on the digits' own line. Read the same way the
+// shader reads it, median of three channels, inside above a half.
+func inkBox(ofCell index: Int) -> (top: Int, bottom: Int, left: Int, right: Int)? {
+    let ox = (index % outColumns) * cell, oy = (index / outColumns) * cell
+    var top = cell, bottom = -1, left = cell, right = -1
+    for y in 0..<cell {
+        for x in 0..<cell {
+            let offset = ((oy + y) * atlasWidth + ox + x) * 4
+            let r = Double(atlas[offset]) / 255
+            let g = Double(atlas[offset + 1]) / 255
+            let b = Double(atlas[offset + 2]) / 255
+            guard max(min(r, g), min(max(r, g), b)) > 0.5 else { continue }
+            top = min(top, y); bottom = max(bottom, y)
+            left = min(left, x); right = max(right, x)
+        }
+    }
+    return bottom < 0 ? nil : (top, bottom, left, right)
+}
+
+var digitCentres: [Double] = []
+for (index, entry) in recipe.enumerated() where entry.character.isNumber {
+    if let box = inkBox(ofCell: index) {
+        digitCentres.append(Double(box.top + box.bottom) / 2)
+    }
+}
+let digitLine = digitCentres.reduce(0, +) / Double(max(1, digitCentres.count))
+print(String(format: "digits centre on %.1f", digitLine))
+for (index, entry) in recipe.enumerated() where !entry.character.isNumber {
+    guard let box = inkBox(ofCell: index) else {
+        print("  \(entry.character): blank — that is a hole in the clock")
+        continue
+    }
+    print(String(format: "  %@ centres on %.1f (%+.1f from the digits), %d wide by %d tall",
+                 String(entry.character), Double(box.top + box.bottom) / 2,
+                 Double(box.top + box.bottom) / 2 - digitLine,
+                 box.right - box.left + 1, box.bottom - box.top + 1))
+}
 guard write(atlas, width: atlasWidth, height: atlasHeight,
             to: outDirectory + "/clockcode_msdf.png") else {
     FileHandle.standardError.write(Data("could not write the atlas\n".utf8))

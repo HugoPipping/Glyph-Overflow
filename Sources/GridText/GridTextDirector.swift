@@ -47,12 +47,18 @@ final class GridTextDirector {
         var text: String
         var placement: GridText.Placement
         let vertical: Bool
-        /// The top row of the phrase. Fixed when it becomes due. For a vertical
-        /// phrase placed at random the *column* is not — see `anchor`.
-        let topRow: Int
+        /// The top row of the phrase. Settled when it becomes due, except in
+        /// the corridor, where the drop that writes the phrase brings its row
+        /// along with its column — see `anchor`.
+        var topRow: Int
         /// True when the column was chosen in advance rather than being left to
         /// whichever drop turns up first.
         let columnIsFixed: Bool
+        /// True when the row was, likewise.
+        let rowIsFixed: Bool
+        /// Asked to sit centrally, which in a corridor is a stronger pull
+        /// towards the middle of the screen rather than one column of the grid.
+        var wantsCentre: Bool = false
         /// When the gap timer ran out and it started looking for rain.
         var dueAt: Double
         /// When the rain first touched it. Nil while it is still waiting.
@@ -92,6 +98,277 @@ final class GridTextDirector {
     /// a vertical phrase at that cell for ever.
     private static let cursorReach = 3
 
+    // MARK: - How far away a column is
+    //
+    // Volumetric only. Every column of the corridor is at its own distance, and
+    // that distance is a pure function of the column and the clock — so it can
+    // be worked out here rather than asked of the GPU:
+    //
+    //     depth = fract(randomFloat(column, 0) + time · animationSpeed · forwardSpeed)
+    //
+    // Which matters because in volumetric mode a phrase is written down a
+    // single column, so the column it lands in *is* how far away it is. Left to
+    // chance, a phrase spawns at the far end of the corridor as often as
+    // anywhere else, and by the time anyone notices it, it is a few pixels
+    // tall. So a column is only accepted if it is currently within the band the
+    // settings ask for.
+
+    /// The shader's own hash, in Swift.
+    ///
+    /// Kept in `Float` throughout, deliberately. The point is to agree with
+    /// `randomFloat` in Rain.metal about which column sits where, and doing the
+    /// arithmetic at double precision would quietly disagree.
+    static func randomFloat(_ x: Float, _ y: Float) -> Float {
+        let a: Float = 12.9898, b: Float = 78.233, c: Float = 43758.5453
+        let dt = x * a + y * b
+        let sn = fmod(dt, Float.pi)
+        let value = sin(sn) * c
+        return value - value.rounded(.down)
+    }
+
+    /// Where a column is in the corridor, 0 furthest away and 1 at the lens.
+    func columnDepth(_ column: Int, at time: Double) -> Double {
+        if corridor.holds(column, at: time) { return corridor.depth[column] }
+        return GridTextDirector.depth(ofColumn: column, at: time,
+                                      speed: config.animationSpeed * config.forwardSpeed)
+    }
+
+    private static func depth(ofColumn column: Int, at time: Double,
+                              speed: Double) -> Double {
+        depth(fromHash: randomFloat(Float(column), 0), at: time, speed: speed)
+    }
+
+    private static func depth(fromHash hash: Float, at time: Double,
+                              speed: Double) -> Double {
+        let travelled = Float(time * speed)
+        let depth = hash + travelled
+        return Double(depth - depth.rounded(.down))
+    }
+
+    // MARK: - The corridor, one frame at a time
+    //
+    // Where a column is and where it lands on screen are pure functions of the
+    // column and the clock, and both are wanted for every column, by every
+    // phrase waiting to anchor, on every frame. Working them out once a frame
+    // and keeping them costs an array of the column count; not doing so costs a
+    // `sinf` per column per phrase per frame.
+    //
+    // `hash` and `jitter` never change at all — they are the two per-column
+    // draws the vertex shader makes — so they survive until the grid is resized.
+
+    private struct Corridor {
+        var columns = 0
+        var hash: [Float] = []
+        var jitter: [Float] = []
+        var depth: [Double] = []
+        var screenX: [Double] = []
+        var time = Double.nan
+
+        func holds(_ column: Int, at moment: Double) -> Bool {
+            time == moment && column >= 0 && column < columns
+        }
+    }
+    private var corridor = Corridor()
+
+    /// Nine tenths rather than the whole frame: a glyph has size of its own,
+    /// and one whose centre is just inside the edge is half outside it.
+    static let screenMargin = 0.9
+
+    private func refreshCorridor(at time: Double) {
+        let columns = max(1, lastColumnCount)
+        if corridor.columns != columns {
+            corridor.columns = columns
+            corridor.hash = (0..<columns).map { GridTextDirector.randomFloat(Float($0), 0) }
+            corridor.jitter = (0..<columns).map { GridTextDirector.randomFloat(Float($0), 1) }
+            corridor.depth = [Double](repeating: 0, count: columns)
+            corridor.screenX = [Double](repeating: 0, count: columns)
+            corridor.time = .nan
+        }
+        guard corridor.time != time else { return }
+        corridor.time = time
+        let speed = config.animationSpeed * config.forwardSpeed
+        let width = Double(columns)
+        let stretch = 2 / max(0.0001, config.glyphHeightToWidth)
+        for column in 0..<columns {
+            let depth = GridTextDirector.depth(fromHash: corridor.hash[column],
+                                               at: time, speed: speed)
+            corridor.depth[column] = depth
+            let across = (Double(column) + 0.5) / width - 0.5
+            corridor.screenX[column] = across * stretch / (lastAspect * distance(at: depth))
+        }
+    }
+
+    /// How far the eye is from a column. Right at the lens everything is off
+    /// screen except dead centre, and dividing by nothing helps nobody.
+    private func distance(at depth: Double) -> Double { max(1 - depth, 0.02) }
+
+    private func columnJitter(_ column: Int) -> Double {
+        guard column >= 0, column < corridor.jitter.count else {
+            return Double(GridTextDirector.randomFloat(Float(column), 1))
+        }
+        return Double(corridor.jitter[column])
+    }
+
+    /// Where a column lands across the screen, ±1 at the edges of the frame.
+    ///
+    /// A quad's horizontal position is fixed in the *world*; how far across the
+    /// screen it lands depends on how near it is. The model transform is a
+    /// translation of one along z and the camera a right-handed perspective
+    /// with a ninety degree field of view, so `f` is 1 and the whole projection
+    /// comes to
+    ///
+    ///     x_screen = x_world / (aspect · (1 − depth))
+    ///
+    /// which means a column sweeps outward as it approaches and leaves the
+    /// frame at the side. Every column does, eventually.
+    func screenX(_ column: Int, at time: Double) -> Double {
+        if corridor.holds(column, at: time) { return corridor.screenX[column] }
+        let across = (Double(column) + 0.5) / Double(max(1, lastColumnCount)) - 0.5
+        let world = across * 2 / max(0.0001, config.glyphHeightToWidth)
+        return world / (lastAspect * distance(at: columnDepth(column, at: time)))
+    }
+
+    /// Where one cell of a column lands down the screen, ±1 at top and bottom.
+    ///
+    /// The row is spaced by `glyphVerticalSpacing` and the whole column is
+    /// nudged by its own draw of the hash — both of which `rainVertex` does and
+    /// neither of which the old horizontal-only test knew about.
+    func screenY(column: Int, row: Int, at time: Double) -> Double {
+        let rows = Double(max(1, lastRowCount))
+        let down = (Double(row) * config.glyphVerticalSpacing + 0.5
+                    + columnJitter(column)) / rows
+        return (1 - 2 * down) / distance(at: columnDepth(column, at: time))
+    }
+
+    /// How tall a glyph in this column is, as a share of the screen's height.
+    func glyphShare(_ column: Int, at time: Double) -> Double {
+        (1 / Double(max(1, lastRowCount))) / distance(at: columnDepth(column, at: time))
+    }
+
+    /// Whether every cell of a phrase written here would be inside the frame.
+    func phraseFits(column: Int, topRow: Int, cells: Int, at time: Double) -> Bool {
+        guard config.volumetric else { return true }
+        guard abs(screenX(column, at: time)) <= GridTextDirector.screenMargin else { return false }
+        // Only the two ends need testing: between them the rows run monotonically
+        // down the screen.
+        return abs(screenY(column: column, row: topRow, at: time))
+                <= GridTextDirector.screenMargin
+            && abs(screenY(column: column, row: topRow + cells - 1, at: time))
+                <= GridTextDirector.screenMargin
+    }
+
+    /// Whether a glyph here is big enough to be worth writing on.
+    func glyphIsBigEnough(_ column: Int, at time: Double) -> Bool {
+        guard config.volumetric else { return true }
+        return glyphShare(column, at: time) >= config.volumetricTextMinGlyph
+    }
+
+    /// The nearest a phrase of this many cells can be and still fit.
+    ///
+    /// Its height on screen is `cells / (rows · (1 − depth))`, so asking for a
+    /// depth past this asks for something that cannot be drawn. The old code
+    /// answered by never anchoring at all, which from the front is exactly what
+    /// a slider that does nothing looks like.
+    func deepestThatFits(cells: Int) -> Double {
+        guard cells > 0 else { return 1 }
+        let span = Double(cells) * max(0.0001, config.glyphVerticalSpacing)
+        return 1 - span / (GridTextDirector.screenMargin * Double(max(1, lastRowCount)))
+    }
+
+    /// The distance actually aimed at: what was asked for, brought back to
+    /// somewhere this particular phrase can be drawn.
+    func targetDepth(cells: Int) -> Double {
+        guard config.volumetric else { return config.volumetricTextDepth }
+        return min(max(0, config.volumetricTextDepth), max(0, deepestThatFits(cells: cells)))
+    }
+
+    /// How many phrases have been started since this director was made.
+    ///
+    /// The thing worth asserting about a phrase that can never anchor is not
+    /// what it draws — it draws nothing either way — but whether the *next* one
+    /// ever gets its turn. This counts turns.
+    private(set) var phrasesStartedForTesting = 0
+
+    /// The column the first live phrase settled on, for tests to check against.
+    ///
+    /// Exposed because the thing worth asserting is not that the arithmetic is
+    /// right but that the column a phrase *actually lands in* is inside the
+    /// band — and that is decided several layers down, in the anchor.
+    var anchoredColumnForTesting: Int? {
+        active.first { $0.anchoredAt != nil }
+            .map { Int($0.placement.centreColumn.rounded()) }
+    }
+
+    /// Every phrase that has settled somewhere, as it settled.
+    ///
+    /// Recorded rather than read back off the live list because what is worth
+    /// measuring is the *distribution* — where a few hundred phrases chose to
+    /// go — and by the time anyone looks, most of them have left.
+    struct Landing {
+        let column: Int
+        let topRow: Int
+        let cells: Int
+        let at: Double
+    }
+    private(set) var landingsForTesting: [Landing] = []
+
+    /// How much harder a phrase that asked to sit centrally is pulled in.
+    ///
+    /// "Centre" in a corridor cannot be a column. An earlier version took the
+    /// middle third of the *grid*, which in a corridor is a random scatter
+    /// across the screen — the middle of the grid is only the middle of the
+    /// picture for a column that is far away. So asking for centre now asks for
+    /// more of the same pull every phrase gets, measured where it belongs, on
+    /// the screen.
+    static let centreBonus = 1.5
+
+    /// Whether a column at its current depth would land on the screen at all.
+    ///
+    /// This is the part that cannot be guessed at, and the reason placing text
+    /// evenly across the grid is wrong in a corridor. A quad's horizontal
+    /// position is fixed in the *world*; how far across the screen it lands
+    /// depends on how near it is. Working the projection through — the model
+    /// transform is a translation of one along z, and the camera a right-handed
+    /// perspective with a ninety degree field of view, so `f` is 1 — gives
+    ///
+    ///     x_screen = x_world / (aspect · (1 − depth))
+    ///
+    /// so the band of columns that is on screen narrows to nothing as a column
+    /// approaches the lens. A column near the edge of the grid is off the side
+    /// of the screen long before it arrives, which is why text placed evenly
+    /// appeared "way off in the distance" most of the time: the near columns
+    /// where it would have been big were exactly the ones that had left the
+    /// frame.
+    ///
+    /// Biasing towards the middle falls out of this rather than being a
+    /// preference: the closer a phrase is, the closer to the centre it has to
+    /// be to be seen at all.
+    func columnIsOnScreen(_ column: Int, at time: Double) -> Bool {
+        guard config.volumetric else { return true }
+        return abs(screenX(column, at: time)) <= GridTextDirector.screenMargin
+    }
+
+    /// Whether a column is close enough to the depth text is asked to sit at.
+    ///
+    /// Only ever false in volumetric mode; flat rain has one plane and every
+    /// column is as good as another. The comparison wraps, because the corridor
+    /// does: a column at 0.98 is near one at 0.02, not the whole depth away.
+    ///
+    /// The fence is centred on `targetDepth`, not on the raw setting, so that a
+    /// narrow spread around a distance no phrase of this length could occupy
+    /// does not simply refuse everything.
+    func depthAllows(column: Int, at time: Double, cells: Int = 0) -> Bool {
+        guard config.volumetric else { return true }
+        return depthGap(column, at: time, cells: cells) <= config.volumetricTextDepthSpread
+    }
+
+    /// How far a column is from the distance being aimed at, the short way
+    /// round the corridor.
+    private func depthGap(_ column: Int, at time: Double, cells: Int) -> Double {
+        let gap = abs(columnDepth(column, at: time) - targetDepth(cells: cells))
+        return min(gap, 1 - gap)
+    }
+
     /// A long stop for a phrase that is only allowed to leave by being wiped.
     /// In principle no drop need ever come; without this the screen could
     /// slowly fill with phrases nothing is able to take away.
@@ -103,10 +380,20 @@ final class GridTextDirector {
     /// every frame and is handed no view of its own. A phrase anchored to a
     /// column nobody can see would wait for rain, be written, and never appear.
     private var visibleColumns: Range<Int> = 0..<1
+    /// The shape of the screen and the width of the grid, kept from the last
+    /// frame so the corridor's geometry can be worked out where a column is
+    /// chosen — which happens in `observe`, and is handed neither.
+    private var lastAspect: Double = 16.0 / 9
+    private var lastColumnCount: Int = 1
+    /// How many rows the grid has. Taken from `observe`, which is handed the
+    /// whole cursor bitmap and so knows both dimensions exactly.
+    private var lastRowCount: Int = 1
 
     /// Where the clock sits when its position is random — chosen once per
     /// appearance, not per frame.
     private var clockPlacement: GridText.Placement?
+    /// Which appearance the random placement was rolled for — a count, not a
+    /// moment.
     private var clockShownAt: Double = 0
 
     // MARK: - The clock, once the rain has written it
@@ -121,13 +408,29 @@ final class GridTextDirector {
     // `clockEvery` seconds have passed it gives up its column and is written
     // somewhere else. Everything fixed — centred, top, bottom, or horizontal —
     // stays where it was first written.
+    //
+    // There can be more than one at a time. `clockEvery` is a **rate**, the way
+    // `messageEvery` is: a clock becomes due every so many seconds and goes up
+    // as soon as there is somewhere to put it, whatever became of the last one.
+    // It used to be a wait — the timer did not even start until the previous
+    // clock had finished fading — so a long stay and a short gap gave you one
+    // clock rather than the screenful they plainly ask for. Nought still means
+    // what it always meant, one clock always on, because that is what a clock
+    // is usually for.
 
     private struct WrittenClock {
         var placement: GridText.Placement
         let vertical: Bool
+        /// When this one was made, so it can give up waiting on its own clock
+        /// rather than on a shared one that the next arrival would reset.
+        let createdAt: Double
         /// True when the column was settled in advance rather than left to
         /// whichever drop arrived first.
         let columnIsFixed: Bool
+        /// True when the row was. False only in the corridor, where the drop
+        /// brings the row too and `clockPosition` becomes a leaning rather
+        /// than a rule.
+        let rowIsFixed: Bool
         /// When a drop reached each cell of the block, in reading order.
         var writtenAt: [Double?]
         var anchoredAt: Double?
@@ -143,13 +446,19 @@ final class GridTextDirector {
         var wiped: [Bool] = []
         var isWriting: Bool { finishedAt == nil }
     }
-    private var writtenClock: WrittenClock?
-    /// When the clock may next look for rain.
+    /// Every clock the rain is writing, holding, or taking away. Usually one.
+    private var writtenClocks: [WrittenClock] = []
+    /// When the next clock may look for rain.
     private var clockDueAt: Double = 0
+
+    /// How many clocks are up, for tests to count. The distribution is the
+    /// thing worth asserting, and by the time a scan of the grid could tell
+    /// two blocks apart they may have merged into one region of lit cells.
+    var writtenClockCountForTesting: Int { writtenClocks.count }
 
     /// True when the clock is written into the rain rather than drawn over it.
     private var clockIsWritten: Bool {
-        config.clock && config.clockStyle == "letters"
+        config.clock && config.clockStyle == "glyphs"
     }
 
     /// Where each character of the clock sits, in reading order.
@@ -172,7 +481,8 @@ final class GridTextDirector {
             let column = Int(placement.centreColumn.rounded())
             let top = placement.centreRow - Double(characters.count - 1) / 2
             for (offset, character) in characters.enumerated() {
-                layout.append((character, column, Int((top + Double(offset)).rounded())))
+                layout.append((GridTextDirector.verticalMark(character),
+                               column, Int((top + Double(offset)).rounded())))
             }
         } else {
             var row = placement.centreRow
@@ -189,36 +499,185 @@ final class GridTextDirector {
         return layout
     }
 
-    /// Start the clock looking for rain, or let go of one whose time is up.
+    /// The form of a mark for text that runs downward.
+    ///
+    /// Both of the clock's marks are drawn for a line and are wrong in a
+    /// column. A full stop sits on the baseline: along a line that separates
+    /// two numbers, but down a column it sits under the digit above rather than
+    /// between two — measured at 54 of 64 against the digits' own 31.5, which
+    /// is not "a bit low", it is in the wrong cell's worth of space. A colon's
+    /// two dots stacked are simply two more things in a stack of digits, saying
+    /// nothing about division.
+    ///
+    /// Unicode keeps a block for exactly this — Vertical Forms, U+FE10–FE1F —
+    /// whose vertical colon lays the dots side by side, and fonts switch these
+    /// in through the OpenType `vert` feature. These are the same two
+    /// substitutions, made in the film's own code: `·` is the matrix code's own
+    /// centred dot, and `︓` is the colon turned a quarter.
+    ///
+    /// Always one character for one, so no layout, count or offset moves.
+    static func verticalMark(_ character: Character) -> Character {
+        switch character {
+        case ".": return "·"
+        case ":": return "︓"
+        default: return character
+        }
+    }
+
+    /// And back again, for an atlas that cannot draw the vertical form.
+    ///
+    /// Only the clock's own code atlas is built with these. A real typeface
+    /// named in `clockFont` will have `·`, since every Mac font does, and will
+    /// almost certainly not have `︓` — and a character the atlas cannot draw
+    /// leaves the cell empty, which is a hole in the middle of the time. Far
+    /// better a colon standing upright than no colon at all.
+    static func flatMark(_ character: Character) -> Character {
+        switch character {
+        case "·": return "."
+        case "︓": return ":"
+        default: return character
+        }
+    }
+
+    /// True when another clock is due to start looking for rain.
+    ///
+    /// Split out because `signature` has to ask the same question. The grid is
+    /// only rebuilt when the signature changes, and starting a clock happens in
+    /// `grid()` — so if the two ever disagree, a clock that is due never gets
+    /// made. That is exactly the bug the phrases had once; see `signature`.
+    /// A ceiling on how many clocks may be waiting or up at once.
+    ///
+    /// Found by taking the nought-is-not-a-rate rule out to see what the tests
+    /// would say: they said nothing, because the run never finished. Nothing
+    /// else bounds this. A clock still waiting for rain holds no cells, so the
+    /// occupancy check cannot refuse it, and a gap of a hundredth of a second
+    /// would make one every frame for the twenty seconds it takes patience to
+    /// start retiring them — two thousand clocks, none of them yet drawn.
+    /// Sixteen is more than anyone could read and costs nothing to hold.
+    static let clockLimit = 16
+
+    private func clockIsDue(at time: Double) -> Bool {
+        guard clockIsWritten, writtenClocks.count < GridTextDirector.clockLimit else {
+            return false
+        }
+        // Nought is not a rate at all. It has always meant "keep it on screen",
+        // so it keeps meaning one clock, replaced the moment the last has gone.
+        guard max(0, config.clockEvery) > 0 else { return writtenClocks.isEmpty }
+        return time >= clockDueAt
+    }
+
+    /// How much of the grid a written clock covers: rows down, columns across.
+    ///
+    /// Vertical is one column and a cell per character; horizontal is the
+    /// longest line across and two rows per line, less the gap after the last.
+    private func writtenClockExtent(vertical: Bool) -> (down: Int, across: Int) {
+        let lines = clockLines().map { $0.text }
+        guard !lines.isEmpty else { return (0, 0) }
+        if vertical {
+            return (lines.reduce(0) { $0 + $1.count } + lines.count - 1, 1)
+        }
+        return (max(1, lines.count * 2 - 1), lines.map(\.count).max() ?? 1)
+    }
+
+    /// Retire the clocks that have gone, and start another if one is due.
     private func updateWrittenClock(in seen: GridText.Visible, gridRows: Int,
                                     heightScale: Double, time: Double) {
-        guard clockIsWritten else { writtenClock = nil; return }
+        guard clockIsWritten else { writtenClocks.removeAll(); return }
 
         let vertical = config.clockOrientation == "vertical"
         let atRandom = config.clockPosition == "random"
-        if let clock = writtenClock {
-            // `clock.vertical != vertical` catches the setting being changed
-            // underneath a clock that is already up.
-            let gone = clock.finishedAt != nil
-                && rainWritten(view(ofClock: clock), time: time).fades.allSatisfy { $0 <= 0 }
-            guard gone || clock.vertical != vertical else { return }
-            writtenClock = nil
-            clockDueAt = time + max(0, config.clockEvery)
-        }
-        guard time >= clockDueAt else { return }
+        // The orientation being changed underneath one that is already up.
+        writtenClocks.removeAll { $0.vertical != vertical }
+        writtenClocks.removeAll { hasLeft(clock: $0, time: time) }
 
-        let placement = placementForClock(in: seen, heightScale: heightScale, time: time)
-        let count = clockLayout(at: placement, vertical: vertical).count
-        guard count > 0 else { return }
-        writtenClock = WrittenClock(placement: placement, vertical: vertical,
-                                    columnIsFixed: !vertical || !atRandom,
-                                    writtenAt: [Double?](repeating: nil, count: count),
-                                    anchoredAt: nil, finishedAt: nil)
+        guard clockIsDue(at: time) else { return }
+
+        // A fresh roll for each one. The cached placement is for the drawn
+        // clock, which asks for it every frame and would otherwise wander.
+        var placement = placementForClock(in: seen, heightScale: heightScale,
+                                          time: time, fresh: true,
+                                          extent: writtenClockExtent(vertical: vertical))
+        var layout = clockLayout(at: placement, vertical: vertical)
+        guard !layout.isEmpty else { return }
+
+        // Every cell needs a row beneath it for the drop that writes it. That
+        // row only has to exist — it may be below the last one on screen — but
+        // below the last one in the *grid* there is nothing at all, and a clock
+        // ending there could never be finished.
+        let lowest = layout.map(\.row).max() ?? 0
+        let highest = layout.map(\.row).min() ?? 0
+        let shift = min(0, gridRows - 2 - lowest) - min(0, highest)
+        if shift != 0 {
+            placement.centreRow += Double(shift)
+            layout = clockLayout(at: placement, vertical: vertical)
+        }
+
+        let columnIsFixed = !vertical || (!atRandom && !config.volumetric)
+        let rowIsFixed = !vertical || !config.volumetric
+        // Where both are settled here, the cells have to be free — otherwise a
+        // second clock at a fixed position would be written straight over the
+        // first. Where they are not, the anchor makes the same check with the
+        // real cells once a drop has offered some. Refusing leaves it due, so
+        // it goes up the moment there is room: a centred clock therefore stays
+        // one at a time however short the gap, which is the only sane reading
+        // of "another clock, in the same place".
+        if columnIsFixed, rowIsFixed {
+            let taken = occupiedCells(forClockAt: nil)
+            let clash = layout.contains {
+                taken.contains(CellKey(column: $0.column, row: $0.row))
+            }
+            if clash { return }
+        }
+
+        // Due on the schedule's own clock, not on whichever frame noticed. If
+        // it has fallen a long way behind — the clock switched off for an hour
+        // — start from now rather than playing catch-up through clocks that
+        // are already over.
+        let every = max(0, config.clockEvery)
+        let stale = max(0, config.clockHold) + max(0, config.messageCorrupt)
+        let due = (time - clockDueAt) < stale ? clockDueAt : time
+        clockDueAt = due + every
+
+        writtenClocks.append(
+            WrittenClock(placement: placement, vertical: vertical, createdAt: time,
+                         columnIsFixed: columnIsFixed, rowIsFixed: rowIsFixed,
+                         writtenAt: [Double?](repeating: nil, count: layout.count),
+                         anchoredAt: nil, finishedAt: nil))
     }
 
-    /// Light whatever the rain has reached of the clock.
+    /// Has this clock finished leaving — or given up arriving?
+    ///
+    /// The mirror of `hasLeft(_ phrase:)`, and it needs the same escape hatch:
+    /// a clock that can never be written would otherwise hold its cells for
+    /// ever and every clock after it would be refused them.
+    private func hasLeft(clock: WrittenClock, time: Double) -> Bool {
+        if clock.finishedAt == nil {
+            // Waiting for a drop that may never come — a fixed column the rain
+            // avoids, or a distance band nothing currently satisfies.
+            if clock.vertical, clock.anchoredAt == nil {
+                return time > clock.createdAt + GridTextDirector.anchorPatience
+            }
+            // Part-written. A horizontal clock needs a drop in every column it
+            // occupies, which is slower and worth much more patience.
+            return time > clock.createdAt + GridTextDirector.exitPatience
+        }
+        if rainWritten(view(ofClock: clock), time: time).fades.allSatisfy({ $0 <= 0 }) {
+            return true
+        }
+        return time > (clock.corruptAt.max() ?? time) + GridTextDirector.exitPatience
+    }
+
+    /// Light whatever the rain has reached of each clock.
     private func advanceWrittenClock(time: Double) {
-        guard clockIsWritten, var clock = writtenClock, clock.isWriting else { return }
+        guard clockIsWritten else { return }
+        for index in writtenClocks.indices where writtenClocks[index].isWriting {
+            var clock = writtenClocks[index]
+            advance(&clock, at: index, time: time)
+            writtenClocks[index] = clock
+        }
+    }
+
+    private func advance(_ clock: inout WrittenClock, at index: Int, time: Double) {
         var layout = clockLayout(at: clock.placement, vertical: clock.vertical)
         guard !layout.isEmpty else { return }
         // The time can change length while it is being written — a date can go
@@ -231,18 +690,27 @@ final class GridTextDirector {
         }
 
         if clock.vertical, clock.anchoredAt == nil {
-            let row = layout[0].row + 1
-            let column: Int?
-            if clock.columnIsFixed {
-                let fixed = layout[0].column
-                column = isCursor(column: fixed, row: row) ? fixed : nil
-            } else {
-                column = visibleColumns.clamped(to: 0..<max(1, cursorColumns))
-                    .filter { isCursor(column: $0, row: row) }
-                    .randomElement()
-            }
-            guard let column else { writtenClock = clock; return }
-            clock.placement.centreColumn = Double(column)
+            // The same question a phrase asks, so the clock gets the same
+            // answer: the distance band, the whole block on screen, and the
+            // pull towards the middle. It also gets the two things it never
+            // had — the cells other phrases hold, so it stops being written
+            // straight over one, and a limit on how long it may wait.
+            let wanted = layout[0].row
+            let landing = anchor(cells: layout.count,
+                                 fixedTopRow: clock.rowIsFixed ? wanted : nil,
+                                 fixedColumn: clock.columnIsFixed ? layout[0].column : nil,
+                                 preferredRow: clock.rowIsFixed ? nil : wanted,
+                                 extraBias: config.clockPosition == "random"
+                                     ? 0 : GridTextDirector.centreBonus,
+                                 waited: time - clock.createdAt,
+                                 avoiding: occupiedCells(forClockAt: index), at: time)
+            // Nothing it may use has come. It keeps waiting, and `hasLeft`
+            // lets it go once its patience is spent — which is where every
+            // other way of leaving is decided too.
+            guard let landing else { return }
+            clock.placement.centreColumn = Double(landing.column)
+            clock.placement.centreRow = Double(landing.topRow)
+                + Double(layout.count - 1) / 2
             layout = clockLayout(at: clock.placement, vertical: true)
             clock.anchoredAt = time
             clock.writtenAt[0] = time
@@ -285,22 +753,24 @@ final class GridTextDirector {
             }
             clock.wiped = [Bool](repeating: false, count: clock.writtenAt.count)
         }
-        writtenClock = clock
     }
 
     /// A drop through a corrupted clock takes it away, exactly as it would a
     /// message.
     private func advanceClockWiping(time: Double) {
-        guard config.messageExit != "fade", var clock = writtenClock,
-              clock.finishedAt != nil, !clock.corruptAt.isEmpty,
-              clock.corruptAt.allSatisfy({ time >= $0 }) else { return }
-        let layout = clockLayout(at: clock.placement, vertical: clock.vertical)
-        for (offset, cell) in layout.enumerated() where offset < clock.wiped.count {
-            if !clock.wiped[offset], isCursor(column: cell.column, row: cell.row) {
-                clock.wiped[offset] = true
+        guard config.messageExit != "fade" else { return }
+        for index in writtenClocks.indices {
+            var clock = writtenClocks[index]
+            guard clock.finishedAt != nil, !clock.corruptAt.isEmpty,
+                  clock.corruptAt.allSatisfy({ time >= $0 }) else { continue }
+            let layout = clockLayout(at: clock.placement, vertical: clock.vertical)
+            for (offset, cell) in layout.enumerated() where offset < clock.wiped.count {
+                if !clock.wiped[offset], isCursor(column: cell.column, row: cell.row) {
+                    clock.wiped[offset] = true
+                }
             }
+            writtenClocks[index] = clock
         }
-        writtenClock = clock
     }
 
     private func view(ofClock clock: WrittenClock) -> ActiveWordView {
@@ -309,11 +779,17 @@ final class GridTextDirector {
                        wiped: clock.wiped)
     }
 
-    /// Draws the clock as far as the rain has got with it, and as far into
+    /// Draws each clock as far as the rain has got with it, and as far into
     /// leaving as it has gone.
     private func drawWrittenClock(into clock: inout GridText.Grid, time: Double,
                                   indexOfCharacter: (Character) -> Int?) {
-        guard let state = writtenClock else { return }
+        for state in writtenClocks {
+            draw(state, into: &clock, time: time, indexOfCharacter: indexOfCharacter)
+        }
+    }
+
+    private func draw(_ state: WrittenClock, into clock: inout GridText.Grid,
+                      time: Double, indexOfCharacter: (Character) -> Int?) {
         let layout = clockLayout(at: state.placement, vertical: state.vertical)
         let written = rainWritten(view(ofClock: state), time: time)
         for (offset, cell) in layout.enumerated() {
@@ -332,7 +808,13 @@ final class GridTextDirector {
             } else if cell.character.isWhitespace {
                 clock[cell.column, cell.row] = GridText.Cell(emphasis: Float(min(1, fade)),
                                                              letter: GridText.Cell.blank)
-            } else if let index = indexOfCharacter(cell.character) {
+            } else if let index = indexOfCharacter(cell.character)
+                        ?? indexOfCharacter(GridTextDirector.flatMark(cell.character)) {
+                // The vertical form first, the mark it stands for second. Only
+                // the clock's own code atlas is built with the vertical forms;
+                // a typeface named in `clockFont` will not have the turned
+                // colon, and drawing nothing there would leave a hole in the
+                // middle of the time. See `flatMark`.
                 clock[cell.column, cell.row] = GridText.Cell(emphasis: Float(min(1, fade)),
                                                              letter: index)
             }
@@ -353,7 +835,7 @@ final class GridTextDirector {
     /// True when phrases are written into the rain by the rain's own drops,
     /// rather than simply fading up where they are placed.
     private var isRainWritten: Bool {
-        config.messageStyle == "letters" && config.messageReveal == "cursor"
+        config.messageStyle == "glyphs" && config.messageReveal == "cursor"
     }
 
     /// The phrases to show right now: the list, unless it is switched off.
@@ -416,7 +898,7 @@ final class GridTextDirector {
     /// scale. Shape style draws letterforms with CoreText and so needs a real
     /// typeface, whatever the clock is otherwise set to.
     private var clockIsCode: Bool {
-        config.clockUsesCode && config.clockStyle == "letters"
+        config.clockUsesCode && config.clockStyle == "glyphs"
     }
 
     /// Builds the grid for this moment.
@@ -443,6 +925,8 @@ final class GridTextDirector {
         // The grid is as tall as it is; only placement is confined.
         let seen = visible ?? GridText.Visible.all(columns: columns, rows: rows)
         visibleColumns = seen.firstColumn..<(seen.lastColumn + 1)
+        lastAspect = Double(screenAspect)
+        lastColumnCount = columns
         // Shape style is sized as a fraction of the *grid*, so a shape asked to
         // be a quarter of it covers more than a quarter of what is on screen.
         // Placement has to allow for that or a large shape would be pushed off
@@ -465,7 +949,7 @@ final class GridTextDirector {
                 var clock = GridText.Grid(columns: columns, rows: rows)
                 let placement = placementForClock(in: seen, heightScale: heightScale,
                                                   time: time)
-                if config.clockStyle == "letters" {
+                if config.clockStyle == "glyphs" {
                     // Written by the rain, not drawn over it — see
                     // `updateWrittenClock`. Nothing here fades: a cell is lit
                     // the moment a drop has passed it, as the rain's own
@@ -541,15 +1025,22 @@ final class GridTextDirector {
                 // to show here: the grid is only rebuilt when this changes, so
                 // anything the clock is in the middle of doing has to be
                 // visible in it or it would stop halfway.
-                if let state = writtenClock {
+                for (index, state) in writtenClocks.enumerated() {
                     let reached = state.writtenAt.filter { $0 != nil }.count
                     let written = rainWritten(view(ofClock: state), time: time)
                     let lit = (written.fades.reduce(0, +) * 8).rounded()
                     let rotted = written.corrupted.filter { $0 }.count
-                    parts.append("c:\(clockText()):\(reached):\(lit):\(rotted)")
-                } else if time >= clockDueAt {
-                    parts.append("c:due")
+                    parts.append("c\(index):\(clockText()):\(reached):\(lit):\(rotted)")
                 }
+                // Asked of the same helper `updateWrittenClock` guards on, and
+                // for the same reason the phrases' "due" is below: this is what
+                // gets grid() called at all, so if the two conditions ever
+                // disagree the clock that is due is never made. It used to be
+                // written out here as `else if time >= clockDueAt`, which said
+                // nothing at all while a clock was up — harmless when there
+                // could only be one, and fatal now that a second may be due
+                // while the first is still on screen.
+                if clockIsDue(at: time) { parts.append("c:due") }
             } else {
                 let fade = (clockFade(at: time) * 32).rounded()
                 if fade > 0 { parts.append("c:\(clockText()):\(fade)") }
@@ -579,8 +1070,15 @@ final class GridTextDirector {
         // changes, so anything the schedule needs to do has to show up in it or
         // it would never be done. The condition deliberately mirrors
         // `updatePhrases`, since that is the work it exists to trigger.
-        if !phrases.isEmpty, time >= nextDueAt,
-           !active.contains(where: { $0.displayEndsAt == nil }) {
+        //
+        // This mirroring is load-bearing and has been got wrong once: when the
+        // gap became a rate rather than a wait, `updatePhrases` stopped
+        // requiring that nothing else was arriving and this did not — so once
+        // one phrase was up the signature never said "due" again, the grid was
+        // never rebuilt, and the schedule froze after a single phrase. If the
+        // condition below and the guards in `updatePhrases` ever disagree, that
+        // is the bug.
+        if !phrases.isEmpty, time >= nextDueAt {
             parts.append("due")
         }
         return parts.joined(separator: "|")
@@ -596,6 +1094,16 @@ final class GridTextDirector {
         var characters = "0123456789:"
         if !clockIsCode { characters += "APM " }
         if config.clockDate { characters += "." }
+        // A clock written downward asks for the vertical forms of its marks.
+        // Offered to the atlas whatever the face is: a real typeface will have
+        // the middle dot even if it has no turned colon, and `draw` falls back
+        // for whichever it cannot supply.
+        if config.clockOrientation == "vertical" {
+            characters += String(characters.compactMap {
+                let mark = GridTextDirector.verticalMark($0)
+                return mark == $0 ? nil : mark
+            })
+        }
         return characters
     }
 
@@ -630,6 +1138,15 @@ final class GridTextDirector {
     func observe(cursors flags: [Bool], columns: Int, time: Double) {
         cursors = flags
         cursorColumns = columns
+        // The bitmap knows both dimensions, and `observe` is where a column is
+        // chosen — so take them from here rather than waiting for the next
+        // `grid`, which is throttled and may be a tenth of a second behind.
+        if columns > 0 {
+            lastColumnCount = columns
+            lastRowCount = max(1, flags.count / columns)
+        }
+        refreshCorridor(at: time)
+        if wantsAnchor { collectCursorCells() } else { cursorCells.removeAll(keepingCapacity: true) }
         advanceWrittenClock(time: time)
         advanceClockWiping(time: time)
         guard isRainWritten else { return }
@@ -638,11 +1155,14 @@ final class GridTextDirector {
         // cells the *other* phrases hold, and reading the array while an
         // element of it is being modified in place is an exclusivity violation.
         // It is also a real question: the answer depends on the others.
-        let snapshot = active
+        //
+        // Read from `active` and not from a copy taken before the loop: two
+        // phrases waiting on the same frame can now be offered the same drop,
+        // and the second must see where the first has just settled.
         for index in active.indices {
             var phrase = active[index]
             if phrase.isWriting {
-                let taken = occupiedCells(of: snapshot, excluding: index)
+                let taken = occupiedCells(of: active, excluding: index)
                 advanceWriting(&phrase, avoiding: taken, time: time)
             } else {
                 advanceWiping(&phrase, time: time)
@@ -654,7 +1174,7 @@ final class GridTextDirector {
     /// True while a phrase is waiting for the rain or part-written by it.
     /// The renderer stops throttling the rasteriser while this holds.
     var isWritingNow: Bool {
-        if let clock = writtenClock, clock.isWriting { return true }
+        if writtenClocks.contains(where: { $0.isWriting }) { return true }
         guard isRainWritten else { return false }
         return active.contains { $0.isWriting }
     }
@@ -664,6 +1184,184 @@ final class GridTextDirector {
         let index = row * cursorColumns + column
         guard index >= 0, index < cursors.count else { return false }
         return cursors[index]
+    }
+
+    // MARK: - Choosing where a phrase lands
+    //
+    // The old way round was to fix a row when the phrase became due and then
+    // wait for a drop to arrive at that exact row in a column that also passed
+    // the distance test. That is rejection sampling with a wretched acceptance
+    // rate, and it is why phrases in the corridor were so rare: almost every
+    // frame, none of the handful of drops that existed was in the right row.
+    //
+    // So it is turned around. The drops that exist this frame *are* the
+    // candidates; each is scored, and one is drawn in proportion to its score.
+    // Which means a phrase can only ever land somewhere the rain actually is.
+
+    /// The live cursor cells, as flat indices into `cursors`.
+    ///
+    /// Collected once a frame and shared by every phrase and the clock, since
+    /// they would otherwise each walk the whole bitmap. Only collected at all
+    /// when something is waiting to anchor.
+    private var cursorCells: [Int32] = []
+
+    private var wantsAnchor: Bool {
+        if writtenClocks.contains(where: { $0.vertical && $0.anchoredAt == nil }) { return true }
+        guard isRainWritten else { return false }
+        return active.contains { $0.vertical && $0.anchoredAt == nil }
+    }
+
+    private func collectCursorCells() {
+        cursorCells.removeAll(keepingCapacity: true)
+        guard cursorColumns > 0 else { return }
+        for index in cursors.indices where cursors[index] {
+            cursorCells.append(Int32(index))
+        }
+    }
+
+    /// Keeps one candidate out of a stream, in proportion to its weight.
+    ///
+    /// Weighted reservoir sampling, after Efraimidis and Spirakis: give each
+    /// candidate a key drawn from its own distribution and keep the best one.
+    /// One pass, one candidate held, nothing allocated — which matters because
+    /// this runs over every drop on screen, for every phrase waiting, every
+    /// frame.
+    ///
+    /// Their key is `u^(1/w)`, kept largest. This is the same thing written as
+    /// a race between exponentials, kept smallest, which behaves better at the
+    /// bottom: a weight of a millionth underflows `u^(1/w)` to exactly zero, and
+    /// a candidate whose key is zero can never win even when it is the only one
+    /// there is.
+    struct WeightedPick {
+        private var best = -1
+        private var bestKey = Double.infinity
+
+        mutating func offer(_ candidate: Int, weight: Double) {
+            guard weight > 0, weight.isFinite else { return }
+            let key = -Foundation.log(Double.random(in: 0..<1).nextUp) / weight
+            if key < bestKey { bestKey = key; best = candidate }
+        }
+        var chosen: Int? { best >= 0 ? best : nil }
+    }
+
+    /// How good a place this column would be, from 0 to 1.
+    ///
+    /// Two shapes multiplied. The first is where the column sits in the band —
+    /// soft, so the distance asked for is the distance usually got rather than
+    /// merely a permitted one. A hard gate with a flat interior was the old
+    /// behaviour, and at the default spread that let half the corridor through
+    /// with nothing to choose between any of it.
+    ///
+    /// The second is how near the middle of the *screen* the column is. Its
+    /// sharpness rises with depth, because a column near the lens that is off
+    /// to one side is both enormous and halfway out of frame, while a distant
+    /// one at the same screen position is small and unobtrusive.
+    private func quality(column: Int, cells: Int, extraBias: Double,
+                         at time: Double) -> Double {
+        guard config.volumetric else { return 1 }
+        let reach = min(depthGap(column, at: time, cells: cells)
+                        / max(0.001, config.volumetricTextDepthSpread), 1)
+        let across = min(abs(screenX(column, at: time)) / GridTextDirector.screenMargin, 1)
+        let power = max(0, config.volumetricTextCentreBias + extraBias)
+            * (0.5 + 1.5 * columnDepth(column, at: time))
+        return (1 - reach * reach) * Foundation.pow(max(0, 1 - across * across), power)
+    }
+
+    /// Pick a drop for a phrase of `cells` cells to be written in the wake of.
+    ///
+    /// A cursor at row *r* offers a phrase whose top cell is at *r − 1*: a
+    /// character lights in the cell the drop has just left, so the bright head
+    /// stays the rain's own and the text follows behind it.
+    ///
+    /// Returns the column and the top row together, because in the corridor the
+    /// row is no longer settled in advance — the drop brings it.
+    /// How good a place has to be before a phrase will take it.
+    ///
+    /// Near the lens there are genuinely few places, and far away there are
+    /// always plenty. A phrase that takes the best thing going on the frame it
+    /// becomes due therefore takes a distant, off-centre column almost every
+    /// time — not because the weights say so, but because on most frames that
+    /// is the only thing there is. Measured: asking for 0.75 and landing at
+    /// 0.65.
+    ///
+    /// So it holds out. For the first moments only a good place will do; the
+    /// longer nothing turns up the less it insists, until by half the patience
+    /// it will take whatever the band allows. Waiting a few frames costs
+    /// nothing — nothing is drawn wrong meanwhile — and it is the difference
+    /// between a setting that is obeyed and one that is merely consulted.
+    private func goodEnough(_ waited: Double) -> Double {
+        guard config.volumetric else { return 0 }
+        return max(0, 0.8 * (1 - max(0, waited) / (0.5 * GridTextDirector.anchorPatience)))
+    }
+
+    private func anchor(cells: Int, fixedTopRow: Int?, fixedColumn: Int?,
+                        preferredRow: Int?, extraBias: Double, waited: Double,
+                        avoiding taken: Set<CellKey>,
+                        at time: Double) -> (column: Int, topRow: Int)? {
+        guard cells > 0, cursorColumns > 0, !cursorCells.isEmpty else { return nil }
+        let columns = cursorColumns
+        let visible = visibleColumns.clamped(to: 0..<columns)
+        // The cursor that writes a character sits one row below it, and that row
+        // only has to be simulated, not seen — so the limit is the grid's, not
+        // the screen's.
+        let lowestTop = max(0, lastRowCount - cells - 1)
+
+        let keepInFrame = config.volumetric && config.volumetricTextOnScreen
+        let bar = goodEnough(waited)
+        var pick = WeightedPick()
+        for packed in cursorCells {
+            let index = Int(packed)
+            let column = index % columns
+            let topRow = index / columns - 1
+            if let fixedColumn, column != fixedColumn { continue }
+            if let fixedTopRow, topRow != fixedTopRow { continue }
+            guard topRow >= 0, topRow <= lowestTop else { continue }
+            guard fixedColumn != nil || visible.contains(column) else { continue }
+            guard depthAllows(column: column, at: time, cells: cells) else { continue }
+            if keepInFrame {
+                guard phraseFits(column: column, topRow: topRow,
+                                 cells: cells, at: time) else { continue }
+            } else if fixedColumn == nil {
+                guard columnIsOnScreen(column, at: time) else { continue }
+            }
+            if occupies(column: column, topRow: topRow, cells: cells, taken) { continue }
+
+            // Never exactly zero: when everything is a poor choice something
+            // still has to win, and a phrase that waits for ever is a phrase
+            // nobody sees.
+            var weight = quality(column: column, cells: cells,
+                                 extraBias: extraBias, at: time) + 1e-6
+            if keepInFrame, !glyphIsBigEnough(column, at: time) {
+                // The smallest-glyph floor is about legibility, not about what
+                // can be drawn, so it is a thousand to one against rather than
+                // a refusal. Where there is anything above the floor it wins by
+                // a mile; where there is nothing, a small phrase still beats no
+                // phrase — and it gives way gradually rather than in a step.
+                weight *= 0.001
+            }
+            if let preferredRow {
+                // A leaning, not a rule: the row comes from the drop now, so a
+                // clock asked to sit at the top tends that way rather than
+                // insisting on it.
+                let off = Double(abs(topRow - preferredRow))
+                    / (0.2 * Double(max(1, lastRowCount)))
+                weight /= 1 + off * off
+            }
+            pick.offer(index, weight: weight)
+        }
+        guard let index = pick.chosen else { return nil }
+        let column = index % columns
+        // Good enough, or wait for better.
+        guard quality(column: column, cells: cells, extraBias: extraBias,
+                      at: time) >= bar else { return nil }
+        return (column: column, topRow: index / columns - 1)
+    }
+
+    private func occupies(column: Int, topRow: Int, cells: Int,
+                          _ taken: Set<CellKey>) -> Bool {
+        guard !taken.isEmpty else { return false }
+        return (0..<cells).contains { taken.contains(CellKey(column: column,
+                                                             row: topRow + $0)) }
     }
 
     /// The cell each character of a phrase occupies.
@@ -719,39 +1417,31 @@ final class GridTextDirector {
     private func advanceVertical(_ phrase: inout ActivePhrase, avoiding taken: Set<CellKey>,
                                  time: Double) {
         let count = phrase.writtenAt.count
-        let row = phrase.topRow + 1
 
         guard phrase.anchoredAt != nil else {
-            // One row below the top cell: a character lights in the cell the
-            // cursor has just *left*, so the drop's head stays the rain's own
-            // and the text follows in its wake.
-            let column: Int?
-            if phrase.columnIsFixed {
-                let fixed = Int(phrase.placement.centreColumn.rounded())
-                column = isCursor(column: fixed, row: row) ? fixed : nil
-            } else {
-                // The height was chosen when the phrase became due; the column
-                // is whichever drop reaches that height first, so the phrase
-                // starts as near its due moment as the rain allows. Several
-                // drops can arrive on the same frame, and taking the first
-                // would line every phrase up against the left-hand edge.
-                // Only columns where the whole phrase would have room. A drop
-                // arriving over a message that has not finished leaving is not
-                // an invitation to write on top of it.
-                column = visibleColumns.clamped(to: 0..<max(1, cursorColumns))
-                    .filter { candidate in
-                        guard isCursor(column: candidate, row: row) else { return false }
-                        return !(0..<count).contains { offset in
-                            taken.contains(CellKey(column: candidate,
-                                                   row: phrase.topRow + offset))
-                        }
-                    }
-                    .randomElement()
-            }
-            guard let column else { return }
+            // Where a phrase may be written comes down to one question asked of
+            // every drop on screen — see `anchor`. The row is fixed here only
+            // when it was settled in advance; in the corridor the drop brings
+            // it, which is what stops a phrase waiting for one particular row
+            // to be visited.
+            let landing = anchor(cells: count,
+                                 fixedTopRow: phrase.rowIsFixed ? phrase.topRow : nil,
+                                 fixedColumn: phrase.columnIsFixed
+                                     ? Int(phrase.placement.centreColumn.rounded()) : nil,
+                                 preferredRow: nil,
+                                 extraBias: phrase.wantsCentre
+                                     ? GridTextDirector.centreBonus : 0,
+                                 waited: time - phrase.dueAt,
+                                 avoiding: taken, at: time)
+            guard let landing else { return }
+            let column = landing.column
+            phrase.topRow = landing.topRow
             phrase.placement.centreColumn = Double(column)
+            phrase.placement.centreRow = Double(landing.topRow) + Double(count - 1) / 2
             phrase.anchoredAt = time
             phrase.writtenAt[0] = time
+            landingsForTesting.append(Landing(column: column, topRow: landing.topRow,
+                                              cells: count, at: time))
             // Vertical text is written by one drop at the rain's own pace, so
             // the whole phrase is up moments after it starts. The display timer
             // can start here, as asked.
@@ -797,9 +1487,7 @@ final class GridTextDirector {
     /// phrase leaving, so a phrase that is still corrupting and fading does not
     /// hold up the next one.
     private func startDisplayTimer(_ phrase: inout ActivePhrase, at time: Double) {
-        let ends = time + max(0, config.messageHold)
-        phrase.displayEndsAt = ends
-        nextDueAt = ends + max(0, config.messageEvery)
+        phrase.displayEndsAt = time + max(0, config.messageHold)
     }
 
     /// The last character has landed.
@@ -943,7 +1631,7 @@ final class GridTextDirector {
     /// laid over the top. Shape style is not written by the rain and keeps its
     /// slider.
     private func fadeSeconds(style: String, shapeFade: Double) -> Double {
-        style == "letters" ? config.rainTrailSeconds : max(0.01, shapeFade)
+        style == "glyphs" ? config.rainTrailSeconds : max(0.01, shapeFade)
     }
 
     // MARK: - Scheduling
@@ -969,8 +1657,13 @@ final class GridTextDirector {
                          fade: fadeSeconds(style: config.clockStyle, shapeFade: config.clockFade))
     }
 
+    /// `fresh` rolls a new spot rather than reusing this appearance's. The
+    /// drawn clock asks for its placement every frame and must get the same
+    /// answer each time; a written one asks once, when it is made, and each new
+    /// clock wants a spot of its own.
     private func placementForClock(in seen: GridText.Visible, heightScale: Double,
-                                   time: Double) -> GridText.Placement {
+                                   time: Double, fresh: Bool = false,
+                                   extent: (down: Int, across: Int)? = nil) -> GridText.Placement {
         let columns = seen.columns
         let rows = seen.rows
         func at(_ across: Double, _ down: Double) -> GridText.Placement {
@@ -983,6 +1676,20 @@ final class GridTextDirector {
         case "bottom":
             return at(0.5, 0.78)
         case "random":
+            if fresh {
+                // `clockSize` is the drawn clock's height as a share of the
+                // screen, and it is no measure at all of a written one — which
+                // is as tall as its own cells and exactly one column wide. Used
+                // as a margin it is usually past a half, and a margin past a
+                // half has only one place to put anything: dead centre. Every
+                // clock in a screenful of them therefore landed on the same
+                // row, in a neat line nobody asked for.
+                let marginX = extent.map { Double($0.across) / 2 / Double(max(1, seen.columns)) }
+                    ?? config.clockSize * heightScale
+                let marginY = extent.map { Double($0.down) / 2 / Double(max(1, seen.rows)) }
+                    ?? config.clockSize * heightScale
+                return randomPlacement(in: seen, marginX: marginX, marginY: marginY)
+            }
             // Re-rolled once per appearance rather than per frame, or the
             // clock would scatter itself across the screen.
             let cycle = max(1, config.clockEvery > 0 ? config.clockEvery : 3600)
@@ -1002,10 +1709,18 @@ final class GridTextDirector {
     private func updatePhrases(words: [String], in seen: GridText.Visible, gridRows: Int,
                                heightScale: Double, time: Double) {
         active.removeAll { hasLeft($0, time: time) }
-        // Only ever one phrase on its way in. The gap timer does not even start
-        // until the one before it has been read, so the only overlap possible
-        // is with phrases that are already on their way out.
-        guard !active.contains(where: { $0.displayEndsAt == nil }) else { return }
+        // The gap timer means what it says: one phrase becomes due every so
+        // many seconds, and it goes up as soon as there is somewhere to put it.
+        //
+        // It used to mean something narrower — one phrase in flight at a time,
+        // with the timer not even starting until the one before had been read —
+        // so the interval was a floor rather than a rate, and how often anything
+        // appeared depended on how long phrases took to write and how long they
+        // stayed. Several at once is now the user's to choose: set a short gap
+        // and a long stay and the screen fills up.
+        //
+        // Nothing lands on anything else: `start` refuses a placement that
+        // collides with a phrase already there or with the clock.
         guard time >= nextDueAt else { return }
         // A phrase becomes due on the schedule's own clock, not on the clock of
         // whichever frame happened to notice. Otherwise its fade-in would start
@@ -1022,8 +1737,28 @@ final class GridTextDirector {
         advancePhraseIndex(in: words)
     }
 
+    /// How long a phrase may wait for a drop before giving up on this turn.
+    ///
+    /// Without this one phrase that never finds a column stops every phrase
+    /// after it, for ever. The schedule only starts the next when nothing is
+    /// still arriving, and "still arriving" means a phrase whose display timer
+    /// has not started — which is a phrase that has not anchored. One that can
+    /// never anchor therefore holds the queue open permanently.
+    ///
+    /// It could always never anchor: a fixed column whose drops never come, or,
+    /// in the corridor, a distance band that nothing currently satisfies. So a
+    /// phrase that has waited this long stands down and the schedule moves on
+    /// to the next, which will pick its own column and may do better.
+    static let anchorPatience: Double = 20
+
     /// Has this phrase finished leaving?
     private func hasLeft(_ phrase: ActivePhrase, time: Double) -> Bool {
+        // Never anchored, and out of patience: it is not leaving, it never
+        // arrived. Letting it go is what keeps the queue moving.
+        if phrase.anchoredAt == nil,
+           time > phrase.dueAt + GridTextDirector.anchorPatience {
+            return true
+        }
         guard isRainWritten else {
             return time >= phrase.dueAt + config.messageHold
                 + fadeSeconds(style: config.messageStyle, shapeFade: config.messageFade) * 2
@@ -1067,13 +1802,38 @@ final class GridTextDirector {
         occupiedCells(of: active, excluding: nil)
     }
 
+    /// The same, plus every other clock — so clocks stop landing on each other.
+    ///
+    /// Deliberately not folded into the plain `occupiedCells`, which the
+    /// phrases use. A clock at the centre is up permanently by default, and
+    /// making the phrases avoid it would leave a centred message with nowhere
+    /// to go at all rather than merely overlapping one.
+    private func occupiedCells(forClockAt skip: Int?) -> Set<CellKey> {
+        var taken = occupiedCells()
+        for (index, clock) in writtenClocks.enumerated() where index != skip {
+            // One that has neither column nor row yet holds nothing, the same
+            // as an unanchored phrase.
+            guard clock.anchoredAt != nil
+                || (clock.columnIsFixed && clock.rowIsFixed) else { continue }
+            for cell in clockLayout(at: clock.placement, vertical: clock.vertical) {
+                taken.insert(CellKey(column: cell.column, row: cell.row))
+            }
+        }
+        return taken
+    }
+
     private func occupiedCells(of phrases: [ActivePhrase],
                                excluding index: Int?) -> Set<CellKey> {
         var taken: Set<CellKey> = []
         for (position, phrase) in phrases.enumerated() where position != index {
             // A phrase still waiting for its rain holds its place too:
             // otherwise the one after it could be given the same cells before
-            // either had been written.
+            // either had been written. Unless it has no place to hold — in the
+            // corridor a phrase has neither column nor row until a drop gives
+            // it both, and reserving the cells it happens to have been
+            // initialised with would block a corner of the grid for nothing.
+            guard phrase.anchoredAt != nil
+                || (phrase.columnIsFixed && phrase.rowIsFixed) else { continue }
             for cell in cells(for: phrase.text, placement: phrase.placement,
                               vertical: phrase.vertical) {
                 taken.insert(CellKey(column: cell.column, row: cell.row))
@@ -1120,8 +1880,18 @@ final class GridTextDirector {
             if clear || attempt == GridTextDirector.placementAttempts - 1 { break }
         }
         guard clear else { return false }
+        phrasesStartedForTesting += 1
+        // The next one is due a fixed interval after this one was, whatever
+        // becomes of this one — which is what makes the interval a rate.
+        nextDueAt = due + max(0, config.messageEvery)
 
-        if vertical, !centred {
+        // In the corridor neither the column nor the row is settled here: both
+        // come from whichever drop the anchor picks. Choosing a row in advance
+        // and then waiting for a drop to visit it is what made phrases so rare
+        // — on most frames not one of the drops on screen was in that row.
+        let rowIsFixed = !vertical || !config.volumetric
+
+        if vertical, rowIsFixed, !centred {
             // The height is chosen now and the column later, so pick a top row
             // that leaves room for the whole phrase below it.
             let lowest = max(0, seen.rows - count - 1)
@@ -1131,7 +1901,7 @@ final class GridTextDirector {
 
         var topRow = Int((placement.centreRow
                           - (vertical ? Double(count - 1) / 2 : 0)).rounded())
-        if isRainWritten {
+        if isRainWritten, rowIsFixed {
             // Two different limits, and they are not the same row.
             //
             // Every cell of the phrase has to be somewhere the screen shows, or
@@ -1147,7 +1917,12 @@ final class GridTextDirector {
             placement.centreRow = Double(topRow) + (vertical ? Double(count - 1) / 2 : 0)
         }
         var phrase = ActivePhrase(text: text, placement: placement, vertical: vertical,
-                                  topRow: topRow, columnIsFixed: centred || !vertical,
+                                  topRow: topRow,
+                                  // Centre is a pull in the corridor, not a
+                                  // column — see `centreBonus`.
+                                  columnIsFixed: (centred && !config.volumetric) || !vertical,
+                                  rowIsFixed: rowIsFixed,
+                                  wantsCentre: centred && vertical && config.volumetric,
                                   dueAt: due, anchoredAt: nil,
                                   writtenAt: [Double?](repeating: nil, count: count),
                                   finishedAt: nil, displayEndsAt: nil,
@@ -1178,7 +1953,7 @@ final class GridTextDirector {
             let cells = Double(text.count)
             let horizontalMargin: Double
             let verticalMargin: Double
-            if config.messageStyle == "letters" {
+            if config.messageStyle == "glyphs" {
                 horizontalMargin = (vertical ? 1 : cells / 2) / Double(columns)
                 verticalMargin = (vertical ? cells / 2 : 1) / Double(rows)
             } else {
@@ -1223,7 +1998,7 @@ final class GridTextDirector {
                       placement: GridText.Placement, vertical: Bool, fade: Double,
                       into grid: inout GridText.Grid, screenAspect: Float,
                       indexOfCharacter: (Character) -> Int?) {
-        if style == "letters" {
+        if style == "glyphs" {
             GridText.letters(text, in: &grid, placement: placement, vertical: vertical,
                              fade: fade, indexOfCharacter: indexOfCharacter)
         } else {

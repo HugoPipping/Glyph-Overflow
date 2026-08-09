@@ -148,27 +148,70 @@ enum ParameterReference {
                   values: "any number above 0", defaultValue: "1"),
             Entry(name: "forwardSpeed", summary: "How fast the rain travels toward you. Only in 3D.",
                   values: "any number", defaultValue: "0.25"),
+            Entry(name: "volumetricTextDepth",
+                  summary: "Where a written phrase is placed in the corridor: 0 is the far "
+                         + "end, 1 is right at the lens. In 3D a phrase is written down one "
+                         + "column, and a column's distance is fixed by which column it is "
+                         + "— so where it lands is how far away it reads. Left to chance it "
+                         + "spawns at the far end as often as anywhere else, a few pixels "
+                         + "tall.",
+                  values: "0 to 1", defaultValue: "0.65",
+                  note: "Not in the original, which writes nothing into the rain. Brought "
+                      + "back to whatever this particular phrase can occupy: a long one "
+                      + "cannot come as near as a short one without being taller than the "
+                      + "screen."),
+            Entry(name: "volumetricTextDepthSpread",
+                  summary: "How far off that distance a column may be and still be used, "
+                         + "and how sharply the preference falls away inside that. A column "
+                         + "at the asked-for distance is far likelier to be picked than one "
+                         + "at the edge of the band.",
+                  values: "0.01 to 1", defaultValue: "0.25",
+                  note: "The corridor wraps, so half of it either way already reaches "
+                      + "everywhere; past that the preference flattens instead of widening. "
+                      + "Not in the original."),
+            Entry(name: "volumetricTextOnScreen",
+                  summary: "Keeps every cell of a written phrase inside the frame. The two "
+                         + "ends of the corridor fail differently: near the lens a phrase "
+                         + "grows taller than the screen, which is geometry, while far away "
+                         + "it is only small and faint, which is rather the point.",
+                  values: "true or false", defaultValue: "true",
+                  note: "Not in the original."),
+            Entry(name: "volumetricTextCentreBias",
+                  summary: "How strongly a phrase is drawn toward the middle of the screen. "
+                         + "Sharpens as a column nears the lens, where an off-centre phrase "
+                         + "is both enormous and halfway out of frame. 0 spreads them evenly "
+                         + "across whatever is in view.",
+                  values: "0 to 4", defaultValue: "1.5",
+                  note: "Not in the original."),
+            Entry(name: "volumetricTextMinGlyph",
+                  summary: "The smallest a glyph may be and still be written on, as a share "
+                         + "of the screen's height. Depends on the column count and nothing "
+                         + "else: at 80 columns a glyph is a fortieth of the screen at the "
+                         + "far end, at 400 a two-hundredth.",
+                  values: "0 to 0.04", defaultValue: "0.015",
+                  note: "Gives way when it and the bound above would together leave a "
+                      + "phrase nowhere at all — small beats absent."),
             Entry(name: "isometric", summary: "Views the 3D scene from a tilted, flattened angle.",
-                  values: "true or false", defaultValue: "false"),
+                  values: "true or false", defaultValue: "false",
+                  note: "No longer offered in the settings panel — it reads as a slab "
+                      + "rather than a corridor and looks poor. Still honoured here, so "
+                      + "an older link keeps working."),
 
-            Entry(name: "dofStrength",
-                  summary: "Depth of field: how much glyphs away from the focus point blur. "
+            Entry(name: "nearBlur",
+                  summary: "How far the nearest columns blur as they come at the camera. "
                          + "0 keeps everything sharp.",
                   values: "0 to 1", defaultValue: "0",
                   note: "Not in the original. 3D only — in 2D every glyph is the same "
-                      + "distance away, so there is nothing to focus between."),
+                      + "distance away, so there is nothing to come closer."),
 
-            Entry(name: "focalDepth",
-                  summary: "Where the sharp plane sits. 0 is the far distance, 1 is right "
-                         + "at the lens.",
-                  values: "0 to 1", defaultValue: "0.65",
-                  note: "Not in the original."),
+            Entry(name: "nearBlurFrom",
+                  summary: "The depth blurring starts at. 0 is the far distance, 1 is "
+                         + "right at the lens; nothing further away than this softens.",
+                  values: "0 to 0.99", defaultValue: "0.6",
+                  note: "Not in the original. Replaced dofStrength, focalDepth and "
+                      + "focalRange, which described a focal plane with sharpness either "
+                      + "side of it. Those names are no longer recognised."),
 
-            Entry(name: "focalRange",
-                  summary: "How much depth either side of that stays sharp. Small values "
-                         + "give a shallow, photographic focus.",
-                  values: "0.01 to 1", defaultValue: "0.2",
-                  note: "Not in the original."),
         ]),
 
         Section(title: "Background picture", blurb:
@@ -214,7 +257,7 @@ enum ParameterReference {
             "Text written into the rain's own grid of cells. None of this is in the "
             + "original. Two styles throughout: shape draws the text large and picks its "
             + "letterforms out of the falling code, which works with any glyph set; "
-            + "letters writes one character per cell at the rain's own scale, in a "
+            + "glyphs writes one character per cell at the rain's own scale, in a "
             + "typeface of its own. Shape style needs a reasonably fine grid — around 40 "
             + "columns — before a letter has enough cells to be made of.\n\n"
             + "These settings were called words, wordStyle, wordEvery and so on until "
@@ -225,7 +268,7 @@ enum ParameterReference {
             Entry(name: "clock", summary: "Show the time.",
                   values: "true or false", defaultValue: "false"),
             Entry(name: "clockStyle", summary: "How the time is drawn.",
-                  values: "shape · letters", defaultValue: "shape"),
+                  values: "shape · glyphs", defaultValue: "shape"),
             Entry(name: "clock24", summary: "24-hour rather than am/pm.",
                   values: "true or false", defaultValue: "true"),
             Entry(name: "clockSeconds", summary: "Include seconds.",
@@ -240,11 +283,11 @@ enum ParameterReference {
                          + "down a column and carries the date on down the same column "
                          + "below it.",
                   values: "horizontal · vertical", defaultValue: "horizontal",
-                  note: "Letters style only; a shape is drawn as a shape either way."),
+                  note: "Glyphs style only; a shape is drawn as a shape either way."),
             Entry(name: "clockDateSize",
                   summary: "The date's size, as a share of the time's.",
                   values: "0.1 to 1.5", defaultValue: "0.42",
-                  note: "Shape style only. In letters style everything is one character "
+                  note: "Shape style only. In glyphs style everything is one character "
                       + "per cell and there is no size to set."),
             Entry(name: "clockDateGap",
                   summary: "How far the date sits below the time, as a share of the "
@@ -268,7 +311,9 @@ enum ParameterReference {
                          + "so switching them off keeps what you wrote.",
                   values: "true · false", defaultValue: "true"),
             Entry(name: "messageStyle", summary: "How each message is drawn.",
-                  values: "letters · shape", defaultValue: "letters"),
+                  values: "glyphs · shape", defaultValue: "glyphs",
+                  note: "This style was called \"letters\" until it was called glyphs, and "
+                      + "links saying so are still read as meaning the same thing."),
             Entry(name: "messageSize",
                   summary: "How tall a word is in shape style, as a share of the screen.",
                   values: "0.05 to 1", defaultValue: "0.25"),
@@ -288,7 +333,7 @@ enum ParameterReference {
                          + "picked at random.",
                   values: "sequential · random", defaultValue: "sequential"),
             Entry(name: "messageReveal",
-                  summary: "How a word arrives and leaves, in letters style. cursor hands "
+                  summary: "How a word arrives and leaves, in glyphs style. cursor hands "
                          + "the phrase to the rain: it waits for one of the simulation's "
                          + "own drops and lights each character as that drop falls past "
                          + "it. Once the hold is over the letters are released back into "
@@ -344,7 +389,7 @@ enum ParameterReference {
                          + "that is what a letter has to reach to sit in the rain rather "
                          + "than beside it. Latin letters carry more detail per glyph than "
                          + "the code does, so matching exactly can read as shouting, which "
-                         + "is why this is a setting. Letters style only. Baked into the "
+                         + "is why this is a setting. Glyphs style only. Baked into the "
                          + "alphabet, so changing it builds a new one, and anything that "
                          + "would push a font's ascenders or descenders out of their cells "
                          + "is quietly held back.",
@@ -353,7 +398,7 @@ enum ParameterReference {
                   summary: "Seconds of fade at each end of an appearance. Shape style "
                          + "only.",
                   values: "0.05 to 10", defaultValue: "0.8",
-                  note: "In letters style there is nothing to set: the clock fades over "
+                  note: "In glyphs style there is nothing to set: the clock fades over "
                       + "the rain's own trail, the time a cell takes to go dark once a "
                       + "drop has passed it."),
             Entry(name: "clockFont",
@@ -390,7 +435,7 @@ enum ParameterReference {
                   summary: "Seconds of fade at each end of an appearance. Shape style "
                          + "only.",
                   values: "0.05 to 10", defaultValue: "0.8",
-                  note: "In letters style there is nothing to set: a phrase lights the "
+                  note: "In glyphs style there is nothing to set: a phrase lights the "
                       + "instant the drop leaves the cell and fades over the rain's own "
                       + "trail."),
             Entry(name: "messageFont",

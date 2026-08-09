@@ -15,12 +15,15 @@ final class VolumetricWindow: NSObject, NSWindowDelegate {
 
     private var form: FormLayout!
     private var onCheck: NSButton!
-    private var isometricCheck: NSButton!
+    private var textDepthSlider: ValueSlider!
+    private var textSpreadSlider: ValueSlider!
+    private var onScreenCheck: NSButton!
+    private var centreBiasSlider: ValueSlider!
+    private var minGlyphSlider: ValueSlider!
     private var densitySlider: ValueSlider!
     private var approachSlider: ValueSlider!
-    private var defocusSlider: ValueSlider!
-    private var focusDistanceSlider: ValueSlider!
-    private var focusDepthSlider: ValueSlider!
+    private var nearBlurSlider: ValueSlider!
+    private var nearBlurFromSlider: ValueSlider!
 
     @discardableResult
     static func show() -> VolumetricWindow {
@@ -37,7 +40,7 @@ final class VolumetricWindow: NSObject, NSWindowDelegate {
 
     override init() {
         window = EditableSheetWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 560, height: 380),
+            contentRect: NSRect(x: 0, y: 0, width: 560, height: 540),
             styleMask: [.titled, .closable], backing: .buffered, defer: false)
         window.title = "3D"
         super.init()
@@ -52,7 +55,7 @@ final class VolumetricWindow: NSObject, NSWindowDelegate {
     }
 
     private func build() {
-        form = FormLayout(width: 560, height: 380, target: self,
+        form = FormLayout(width: 560, height: 540, target: self,
                           action: #selector(changed(_:))) { [weak self] key, text in
             self?.sliderChanged(key, text)
         }
@@ -62,9 +65,6 @@ final class VolumetricWindow: NSObject, NSWindowDelegate {
         onCheck = form.check("3D (volumetric)", "volumetricCheck", width: 200)
         onCheck.toolTip = "Glyphs on a grid in space rather than a flat sheet. Switching "
             + "this on puts the faux-3D sheets away: they are the other kind of depth."
-        isometricCheck = form.check("Isometric", "isometricCheck", width: 200)
-        isometricCheck.toolTip = "No perspective — parallel lines stay parallel, and the "
-            + "rain reads as a slab rather than a corridor."
         densitySlider = form.slider("Density", "density", min: 0.25, max: 4)
         densitySlider.toolTip = "How many columns are packed into the grid's width. Above "
             + "1 they overlap, which is what makes the depth read."
@@ -72,35 +72,72 @@ final class VolumetricWindow: NSObject, NSWindowDelegate {
                                      decimals: 3)
 
         form.gap()
-        form.heading("Depth of field")
-        form.note("Applied per glyph rather than as a screen-space pass: the rain is drawn "
-                  + "additively with no depth buffer, so there is no single depth per pixel.")
-        defocusSlider = form.slider("Defocus", "dofStrength", min: 0, max: 1)
-        defocusSlider.toolTip = "0 turns the whole thing off."
-        focusDistanceSlider = form.slider("Focus distance", "focalDepth", min: 0, max: 1)
-        focusDistanceSlider.toolTip = "0 is furthest away, 1 is right at the lens."
-        focusDepthSlider = form.slider("Focus depth", "focalRange", min: 0.01, max: 1)
-        focusDepthSlider.toolTip = "How much depth either side of that stays sharp."
+        form.heading("Messages")
+        form.note("Written down one column, so where it lands is how far away it is. "
+                  + "Left is near, right is far.")
+        textDepthSlider = form.slider("Text distance", "volumetricTextDepth",
+                                      min: 0, max: 1, reversed: true)
+        textDepthSlider.toolTip = "Left is right at the lens, right is the far end of the "
+            + "corridor. Brought back to whatever this phrase can occupy: a long one cannot "
+            + "come as near as a short one without being taller than the screen."
+        textSpreadSlider = form.slider("Allowed either side", "volumetricTextDepthSpread",
+                                       min: 0.01, max: 1)
+        textSpreadSlider.toolTip = "How far off that distance a column may be, and how "
+            + "sharply the preference falls away inside that. A column at the asked-for "
+            + "distance is far likelier to be picked than one at the edge of the band. "
+            + "Half the corridor either way is already all of it, since the corridor wraps; "
+            + "past that the preference itself flattens, until at 1 distance barely counts."
+        centreBiasSlider = form.slider("Pull to the middle", "volumetricTextCentreBias",
+                                       min: 0, max: 4, decimals: 1)
+        centreBiasSlider.toolTip = "Sharpens as a column nears the lens, where an off-centre "
+            + "phrase is both enormous and halfway out of frame. 0 spreads them evenly "
+            + "across whatever is in view."
+        onScreenCheck = form.check("Keep phrases on screen", "textOnScreenCheck", width: 220)
+        onScreenCheck.toolTip = "Every cell inside the frame. Bites near the lens, where a "
+            + "phrase grows taller than the screen; does nothing at the far end, where it is "
+            + "only small and faint."
+        minGlyphSlider = form.slider("Smallest glyph", "volumetricTextMinGlyph",
+                                     min: 0, max: 0.04, decimals: 3)
+        minGlyphSlider.toolTip = "As a share of the screen's height. Depends on the column "
+            + "count and nothing else: at 80 columns a glyph is a fortieth of the screen at "
+            + "the far end, at 400 a two-hundredth. Gives way rather than leave a phrase "
+            + "nowhere to go."
+
+        form.gap()
+        form.heading("Blur up close")
+        form.note("Nothing in the distance softens. A column blurs once it is nearer "
+                  + "than the depth below, and goes on blurring the nearer it gets.")
+        nearBlurSlider = form.slider("Blur", "nearBlur", min: 0, max: 1)
+        nearBlurSlider.toolTip = "How soft the nearest columns get. 0 turns it off."
+        nearBlurFromSlider = form.slider("Starts at", "nearBlurFrom", min: 0, max: 0.99)
+        nearBlurFromSlider.toolTip = "0 is the far distance, 1 is right at the lens. "
+            + "Lower starts the blur sooner and so blurs more of the rain."
     }
 
     func reload() {
         let config = settings.effectiveConfig
         onCheck.state = config.volumetric ? .on : .off
-        isometricCheck.state = config.isometric ? .on : .off
+        textDepthSlider.value = config.volumetricTextDepth
+        textSpreadSlider.value = config.volumetricTextDepthSpread
+        centreBiasSlider.value = config.volumetricTextCentreBias
+        minGlyphSlider.value = config.volumetricTextMinGlyph
+        onScreenCheck.state = config.volumetricTextOnScreen ? .on : .off
         densitySlider.value = config.density
         approachSlider.value = config.forwardSpeed
-        defocusSlider.value = config.dofStrength
-        focusDistanceSlider.value = config.focalDepth
-        focusDepthSlider.value = config.focalRange
+        nearBlurSlider.value = config.nearBlur
+        nearBlurFromSlider.value = config.nearBlurFrom
 
         // Everything below the switch needs depths to act on.
-        isometricCheck.isEnabled = config.volumetric
-        for slider in [densitySlider, approachSlider, defocusSlider,
-                       focusDistanceSlider, focusDepthSlider] {
+        for slider in [densitySlider, approachSlider, nearBlurSlider,
+                       nearBlurFromSlider,
+                       textDepthSlider, textSpreadSlider, centreBiasSlider,
+                       minGlyphSlider] {
             slider?.isEnabled = config.volumetric
         }
-        focusDistanceSlider.isEnabled = config.volumetric && config.dofStrength > 0
-        focusDepthSlider.isEnabled = config.volumetric && config.dofStrength > 0
+        onScreenCheck.isEnabled = config.volumetric
+        // Nothing to keep small when nothing is being kept on screen.
+        minGlyphSlider.isEnabled = config.volumetric && config.volumetricTextOnScreen
+        nearBlurFromSlider.isEnabled = config.volumetric && config.nearBlur > 0
     }
 
     private func sliderChanged(_ key: String, _ text: String) {
@@ -112,6 +149,9 @@ final class VolumetricWindow: NSObject, NSWindowDelegate {
 
     @objc private func changed(_ sender: NSControl) {
         switch sender {
+        case onScreenCheck:
+            settings.set("volumetricTextOnScreen",
+                         onScreenCheck.state == .on ? "true" : "false")
         case onCheck:
             settings.set("volumetric", onCheck.state == .on ? "true" : "false")
             // The faux 3D sheets are the other kind of depth; switching this on
@@ -120,8 +160,6 @@ final class VolumetricWindow: NSObject, NSWindowDelegate {
                 settings.set("layers", nil)
                 settings.set("frontLayer", nil)
             }
-        case isometricCheck:
-            settings.set("isometric", isometricCheck.state == .on ? "true" : nil)
         default:
             break
         }

@@ -178,7 +178,7 @@ check("a character with no glyph is left out, not drawn wrong",
 let longPhrase = "FOLLOW THE WHITE RABBIT AND SEE HOW DEEP IT GOES"
 var config0 = MatrixConfig()
 config0.messages = longPhrase
-config0.messageStyle = "letters"
+config0.messageStyle = "glyphs"
 config0.messageOrientation = "vertical"
 config0.messageReveal = "fade"
 config0.messagePlacement = "random"
@@ -284,7 +284,7 @@ check("and the whole simulation running at double speed halves it",
 
 var wordConfig = MatrixConfig()
 wordConfig.messages = "WAKE UP|FOLLOW THE RABBIT"
-wordConfig.messageStyle = "letters"
+wordConfig.messageStyle = "glyphs"
 // A long gap and a short stay, so "shown" and "gone" are far enough apart to
 // be told from each other without the schedule being raced.
 wordConfig.messageEvery = 30
@@ -318,9 +318,10 @@ check("it stays the same word while it is up", letters(at: 2.0) == first)
 // fading out again.
 check("a word does not stay forever", letters(at: 8).isEmpty)
 
-// And another one along later: the gap is thirty seconds, so the next word is
-// up around thirty-five.
-check("another word comes along", !letters(at: 36).isEmpty)
+// And another one along later. The gap is a *rate*: the next phrase is due
+// thirty seconds after the last one was, not thirty seconds after it finished
+// being read. So the second word is up at about thirty-one.
+check("another word comes along", !letters(at: 31.5).isEmpty)
 
 var idle = MatrixConfig()
 check("nothing configured means nothing to do",
@@ -358,7 +359,7 @@ print("— written by the rain's own cursor —")
 
 var cursorConfig = MatrixConfig()
 cursorConfig.messages = "WAKE"
-cursorConfig.messageStyle = "letters"
+cursorConfig.messageStyle = "glyphs"
 cursorConfig.messageOrientation = "vertical"
 cursorConfig.messageReveal = "cursor"
 cursorConfig.messagePlacement = "centre"
@@ -523,7 +524,7 @@ check("a drop through a corrupted phrase wipes it away",
 // on, and a phrase that waited its turn should get it however long that takes.
 var patient = MatrixConfig()
 patient.messages = "WAKE"
-patient.messageStyle = "letters"
+patient.messageStyle = "glyphs"
 patient.messageReveal = "cursor"
 patient.messageEvery = 0
 let patientDirector = GridTextDirector(config: patient, now: { moment(12, 0) })
@@ -546,12 +547,12 @@ check("a phrase with no rain to write it keeps waiting",
 
 var bandConfig = MatrixConfig()
 bandConfig.messages = "ABCDEFGH"
-bandConfig.messageStyle = "letters"
+bandConfig.messageStyle = "glyphs"
 bandConfig.messageOrientation = "vertical"
 bandConfig.messageReveal = "fade"
 bandConfig.messagePlacement = "random"
 bandConfig.clock = true
-bandConfig.clockStyle = "letters"
+bandConfig.clockStyle = "glyphs"
 bandConfig.clockPosition = "bottom"
 
 // A 16:9 screen on a forty-cell grid: rows 7 to 32, centred.
@@ -651,7 +652,7 @@ check("a vertical phrase placed at random uses whichever column the rain reaches
 
 var rowConfig = MatrixConfig()
 rowConfig.messages = "WAKE"
-rowConfig.messageStyle = "letters"
+rowConfig.messageStyle = "glyphs"
 rowConfig.messageOrientation = "horizontal"
 rowConfig.messageReveal = "cursor"
 rowConfig.messagePlacement = "centre"
@@ -731,7 +732,7 @@ check("a vertical one waits for all of itself, then leaves as a block",
 
 var vClock = MatrixConfig()
 vClock.clock = true
-vClock.clockStyle = "letters"
+vClock.clockStyle = "glyphs"
 vClock.clockOrientation = "vertical"
 vClock.clockPosition = "centre"
 vClock.clockDate = true
@@ -777,6 +778,197 @@ check("then goes back to code a cell at a time",
 check("and leaves, the way a message does",
       clockLife.contains { $0.lit == 0 },
       "least lit was \(clockLife.map { $0.lit }.min() ?? -1)")
+
+// MARK: - More than one clock at a time
+//
+// `clockEvery` is a rate, the way `messageEvery` is: a clock becomes due every
+// so many seconds whatever became of the last one. It used to be a wait — the
+// timer did not start until the previous clock had finished fading — so a long
+// stay and a short gap gave you one clock rather than the screenful they ask
+// for. Nought is not a rate and never was: it means one clock, always on.
+
+/// Runs a written clock through a sweep of rain and reports what was up at
+/// once: the most clocks the director held, and the most distinct columns the
+/// clock's own cells occupied in any single frame. Two columns in one frame is
+/// two clocks side by side, which a scan of lit cells alone could not tell from
+/// one clock that had moved.
+let clockBand = GridText.Visible(firstColumn: 0, lastColumn: gridSize - 1,
+                                 firstRow: 5, lastRow: 34)
+
+func clockRun(_ c: MatrixConfig, seconds: Double) -> (most: Int, columns: Int, tops: Int) {
+    let director = GridTextDirector(config: c, now: { moment(9, 5, 7) })
+    var time = 0.0, most = 0, widest = 0, row = 0
+    var tops = Set<Int>()
+    while time < seconds {
+        time += 0.05
+        director.observe(cursors: rainAcross(row: row % gridSize),
+                         columns: gridSize, time: time)
+        // With a visible band, as the renderer hands it: the shader divides the
+        // vertical coordinate by `glyphHeightToWidth`, so the screen shows
+        // about three quarters of the grid's rows. That ratio is exactly what
+        // made the placement margin overflow into "dead centre only", so a test
+        // that leaves it out cannot see the bug at all.
+        let g = director.grid(columns: gridSize, rows: gridSize, visible: clockBand,
+                              time: time, screenAspect: 1.6, indexOfCharacter: index)
+        most = max(most, director.writtenClockCountForTesting)
+        var columns = Set<Int>()
+        // The topmost clock cell in each column, which for a vertical clock is
+        // where that clock begins.
+        var topOfColumn: [Int: Int] = [:]
+        for cell in g.cells.indices
+        where g.cells[cell].fromClock && g.cells[cell].emphasis > 0.01 {
+            let column = cell % gridSize, line = cell / gridSize
+            columns.insert(column)
+            topOfColumn[column] = min(topOfColumn[column] ?? line, line)
+        }
+        widest = max(widest, columns.count)
+        tops.formUnion(topOfColumn.values)
+        row += 1
+    }
+    return (most, widest, (tops.max() ?? 0) - (tops.min() ?? 0))
+}
+
+var manyClocks = MatrixConfig()
+manyClocks.clock = true
+manyClocks.clockStyle = "glyphs"
+manyClocks.clockOrientation = "vertical"
+manyClocks.clockPosition = "random"
+manyClocks.clockSeconds = true
+manyClocks.clockEvery = 3
+manyClocks.clockHold = 40
+
+let crowd = clockRun(manyClocks, seconds: 25)
+check("a clock every few seconds gives several clocks at once",
+      crowd.most >= 3, "most at once was \(crowd.most)")
+check("and they stand in columns of their own, not on top of each other",
+      crowd.columns >= 3, "widest frame used \(crowd.columns) columns")
+// They were all placed dead centre once, in a neat line across the screen: the
+// random placement was given `clockSize` as its margin, which for a written
+// clock is past a half, and a margin past a half leaves only the middle.
+check("and at heights of their own, not in a line",
+      crowd.tops >= 10, "they began within \(crowd.tops) rows of each other")
+
+var oneClock = manyClocks
+oneClock.clockEvery = 0
+check("nought still means one clock, always on",
+      clockRun(oneClock, seconds: 25).most == 1,
+      "most at once was \(clockRun(oneClock, seconds: 25).most)")
+
+// A clock whose position is settled in advance has exactly one place to be, so
+// asking for another every three seconds cannot mean another on top of it. The
+// new one stays due instead, and goes up when the old one has gone.
+var pinned = manyClocks
+pinned.clockPosition = "centre"
+check("one that is pinned in place stays one at a time",
+      clockRun(pinned, seconds: 25).most == 1,
+      "most at once was \(clockRun(pinned, seconds: 25).most)")
+
+// The signature is what gets the grid rebuilt, and making a clock happens
+// during that rebuild. So it has to keep saying "due" while a clock is already
+// up — it used to say it only when there was none, which was harmless when
+// there could only ever be one and fatal now.
+let dueDirector = GridTextDirector(config: manyClocks, now: { moment(9, 5, 7) })
+var dueTime = 0.0
+for row in 0..<80 {
+    dueTime += 0.05
+    dueDirector.observe(cursors: rainAcross(row: row % gridSize),
+                        columns: gridSize, time: dueTime)
+    _ = dueDirector.grid(columns: gridSize, rows: gridSize, time: dueTime,
+                         screenAspect: 1.6, indexOfCharacter: index)
+}
+check("a clock is up to be asked about", dueDirector.writtenClockCountForTesting >= 1,
+      "\(dueDirector.writtenClockCountForTesting) clocks")
+check("and the signature still says another is due while it stands",
+      dueDirector.signature(time: dueTime + 4).contains("c:due"),
+      dueDirector.signature(time: dueTime + 4))
+
+// MARK: - Punctuation for a clock written downward
+//
+// Both of the clock's marks are drawn for a line and are wrong in a column. A
+// full stop sits on the baseline, which down a column puts it under the digit
+// above rather than between two — 54 of 64 against the digits' own 31.5, which
+// the atlas audit measures. A colon's stacked dots are two more things in a
+// stack of digits. Unicode keeps a block for this (Vertical Forms, U+FE10–FE1F)
+// and its vertical colon lays the dots side by side; these are the same two
+// substitutions in the film's own code.
+
+/// Runs a written clock to completion and reports which marks the atlas was
+/// asked for. Asking is the observable act: the substitution happens in the
+/// layout, and what reaches the atlas is the only evidence of it from outside.
+func clockMarks(vertical: Bool, alphabet: [Character]) -> (asked: Set<Character>, lit: Int) {
+    var c = MatrixConfig()
+    c.clock = true
+    c.clockStyle = "glyphs"
+    c.clockOrientation = vertical ? "vertical" : "horizontal"
+    c.clockPosition = "centre"
+    c.clockDate = true
+    c.clockSeconds = true
+    let director = GridTextDirector(config: c, now: { moment(9, 5, 7) })
+    var asked = Set<Character>()
+    func ask(_ character: Character) -> Int? {
+        asked.insert(character)
+        return alphabet.firstIndex(of: character)
+    }
+    var time = 0.0
+    var grid = GridText.Grid(columns: gridSize, rows: gridSize)
+    for row in 0..<(gridSize * 3) {
+        time += 0.05
+        director.observe(cursors: rainAcross(row: row % gridSize),
+                         columns: gridSize, time: time)
+        grid = director.grid(columns: gridSize, rows: gridSize, time: time,
+                             screenAspect: 1.6, indexOfCharacter: ask)
+    }
+    return (asked, grid.cells.filter { $0.fromClock && $0.emphasis > 0.01 }.count)
+}
+
+let wholeAlphabet = Array("0123456789:.·︓ ")
+let downward = clockMarks(vertical: true, alphabet: wholeAlphabet)
+check("written downward, the clock asks for the vertical marks",
+      downward.asked.contains("·") && downward.asked.contains("︓"),
+      "asked for \(downward.asked.sorted())")
+check("and never for the ones drawn for a line",
+      !downward.asked.contains(".") && !downward.asked.contains(":"),
+      "asked for \(downward.asked.sorted())")
+
+let along = clockMarks(vertical: false, alphabet: wholeAlphabet)
+check("along a line it asks for the marks it always did",
+      along.asked.contains(".") && along.asked.contains(":"),
+      "asked for \(along.asked.sorted())")
+check("and never for the vertical ones",
+      !along.asked.contains("·") && !along.asked.contains("︓"),
+      "asked for \(along.asked.sorted())")
+
+// One character stands in for one, so nothing downstream shifts: the block is
+// the same seventeen cells it was, and every offset into it still lines up.
+check("the substitution costs no cells", downward.lit == 17, "\(downward.lit) cells")
+
+// Only the clock's own code atlas is built with the vertical forms. A typeface
+// named in `clockFont` will have the middle dot — every Mac font does — and
+// almost certainly not the turned colon. Drawing nothing there would leave a
+// hole in the middle of the time, so it falls back to the upright one.
+let poorAlphabet = Array("0123456789:. ")
+let fallback = clockMarks(vertical: true, alphabet: poorAlphabet)
+check("a face without the vertical marks still draws a whole clock",
+      fallback.lit == 17, "\(fallback.lit) of 17 cells lit")
+check("having asked for the vertical form first and settled for the plain one",
+      fallback.asked.contains("︓") && fallback.asked.contains(":"),
+      "asked for \(fallback.asked.sorted())")
+
+// MARK: - "letters" became "glyphs"
+
+// The style that writes one character per cell is called glyphs now, because
+// that is what the rain is made of and what these are. Links and presets
+// already saved say the old word, so it has to keep meaning the same thing.
+let oldStyle = ConfigParams.build(link: "clockStyle=letters&messageStyle=letters").config
+check("a link saying letters still means glyphs",
+      oldStyle.clockStyle == "glyphs" && oldStyle.messageStyle == "glyphs",
+      "clock \(oldStyle.clockStyle), messages \(oldStyle.messageStyle)")
+let newStyle = ConfigParams.build(link: "clockStyle=glyphs&messageStyle=glyphs").config
+check("and so does one saying glyphs",
+      newStyle.clockStyle == "glyphs" && newStyle.messageStyle == "glyphs",
+      "clock \(newStyle.clockStyle), messages \(newStyle.messageStyle)")
+check("while shape is left alone",
+      ConfigParams.build(link: "clockStyle=shape").config.clockStyle == "shape")
 
 // MARK: - The older spellings still work
 //
@@ -879,7 +1071,7 @@ check("a message is complete once its letters have landed, spaces or no",
 
 var crowdConfig = MatrixConfig()
 crowdConfig.messages = "AAAA|BBBB|CCCC"
-crowdConfig.messageStyle = "letters"
+crowdConfig.messageStyle = "glyphs"
 crowdConfig.messageOrientation = "horizontal"
 crowdConfig.messageReveal = "fade"
 crowdConfig.messagePlacement = "centre"
@@ -906,7 +1098,7 @@ check("a new message waits rather than being laid over the last",
 
 var orderConfig = MatrixConfig()
 orderConfig.messages = "ONE|THREE"
-orderConfig.messageStyle = "letters"
+orderConfig.messageStyle = "glyphs"
 orderConfig.messageReveal = "fade"
 orderConfig.messageEvery = 10
 orderConfig.messageHold = 2
@@ -917,9 +1109,10 @@ func orderLength(_ time: Double) -> Int {
                        indexOfCharacter: index)
         .cells.filter { $0.letter >= 0 }.count
 }
-// Due at 0, the display timer runs out at 2.5, so the gap puts the next one at
-// 12.5 and the one after that at 25.
-let order = [orderLength(1), orderLength(13), orderLength(26)]
+// Due at 0, and every ten seconds after that, whatever became of the one
+// before — the gap is a rate rather than a wait. So the second is up at ten and
+// the third at twenty, each staying two and a half seconds.
+let order = [orderLength(1), orderLength(11), orderLength(21)]
 check("phrases take turns down the list, and start again at the top",
       order == [3, 5, 3], "lengths \(order)")
 
@@ -938,10 +1131,13 @@ check("random order is an option", shuffled.messageOrder == "random")
 // still signature means grid() is never called to retire it.
 var pumpConfig = MatrixConfig()
 pumpConfig.messages = "ONE|THREE"
-pumpConfig.messageStyle = "letters"
+pumpConfig.messageStyle = "glyphs"
 pumpConfig.messageOrientation = "vertical"
 pumpConfig.messageReveal = "cursor"
-pumpConfig.messagePlacement = "centre"
+// Random, not centre: every centred vertical phrase wants the same column, so
+// only one can ever be up at a time and the interval could not be observed as a
+// rate however it behaved.
+pumpConfig.messagePlacement = "random"
 pumpConfig.messageEvery = 3
 pumpConfig.messageHold = 2
 pumpConfig.messageCorrupt = 1
@@ -961,12 +1157,16 @@ for step in 0...3600 {
     lastSignature = signature
     let g = pumpDirector.grid(columns: gridSize, rows: gridSize, time: t,
                               screenAspect: 1.6, indexOfCharacter: index)
-    let up = g.cells.contains { $0.emphasis > 0.01 }
-    if up, !wasUp { appearances += 1 }
-    wasUp = up
+    _ = g
 }
-// A minute, and a phrase roughly every seven seconds. A schedule that stalled
-// on the first one would show exactly one appearance.
+// Counting how many times *something* was up no longer measures the schedule:
+// phrases overlap now, so "any phrase up" simply stays true and the count is
+// one however many appeared. Turns taken is the thing being asked about.
+appearances = pumpDirector.phrasesStartedForTesting
+_ = wasUp
+// A minute, and a phrase every seven seconds by the clock rather than seven
+// seconds after the last one was read. A schedule that stalled on the first one
+// would show exactly one appearance.
 check("the schedule keeps going when only the signature drives it",
       appearances >= 5, "\(appearances) phrases in a minute")
 
@@ -1002,6 +1202,405 @@ check("and their characters stay out of the atlas",
 toggled.clock = true
 let clockOnly = GridTextDirector(config: toggled, now: { moment(12, 0) })
 check("a clock is unaffected by the phrases being off", !clockOnly.isIdle)
+
+// MARK: - Text in the corridor
+//
+// In volumetric mode a column's distance and its vertical offset are both
+// functions of the column alone, so a phrase spanning columns is scattered
+// across distances — doubled letters and missing ones. A phrase down one column
+// holds together, which is why volumetric folds text to vertical letters, and
+// why the column it lands in *is* how far away it reads.
+
+print("")
+print("— text in the corridor —")
+
+var corridor = MatrixConfig()
+corridor.volumetric = true
+corridor.clockStyle = "shape"
+corridor.messageStyle = "shape"
+corridor.clockOrientation = "horizontal"
+corridor.messageOrientation = "horizontal"
+
+let folded = ConfigParams.build([
+    "volumetric": "true", "clockStyle": "shape", "messageStyle": "shape",
+    "clockOrientation": "horizontal", "messageOrientation": "horizontal",
+]).config
+check("3D folds both styles to letters",
+      folded.clockStyle == "glyphs" && folded.messageStyle == "glyphs",
+      "clock \(folded.clockStyle), messages \(folded.messageStyle)")
+check("and both directions to vertical",
+      folded.clockOrientation == "vertical" && folded.messageOrientation == "vertical",
+      "clock \(folded.clockOrientation), messages \(folded.messageOrientation)")
+
+let flat = ConfigParams.build([
+    "clockStyle": "shape", "messageStyle": "shape",
+    "clockOrientation": "horizontal", "messageOrientation": "horizontal",
+]).config
+check("while flat rain keeps what was asked for",
+      flat.clockStyle == "shape" && flat.messageOrientation == "horizontal")
+
+// The hash has to agree with the shader's about which column sits where, or the
+// band is measured against a corridor nobody is looking at. Same constants,
+// same single precision, worked out independently here.
+func shaderRandom(_ x: Float, _ y: Float) -> Float {
+    let dt = x * Float(12.9898) + y * Float(78.233)
+    let sn = fmod(dt, Float.pi)
+    let v = sin(sn) * Float(43758.5453)
+    return v - v.rounded(.down)
+}
+let hashAgrees = (0..<400).allSatisfy { column in
+    abs(GridTextDirector.randomFloat(Float(column), 0) - shaderRandom(Float(column), 0)) < 1e-6
+}
+check("the column hash agrees with the shader's", hashAgrees)
+
+var banded = MatrixConfig()
+banded.volumetric = true
+banded.animationSpeed = 1
+banded.forwardSpeed = 0.25
+banded.volumetricTextDepth = 0.8
+banded.volumetricTextDepthSpread = 0.05
+let director = GridTextDirector(config: banded, now: { moment(12, 0) })
+
+let inBand = (0..<400).filter { director.depthAllows(column: $0, at: 3) }
+check("some columns qualify and most do not",
+      !inBand.isEmpty && inBand.count < 400 / 4,
+      "\(inBand.count) of 400 within 0.05 of 0.8")
+check("every column that qualifies really is near the asked-for distance",
+      inBand.allSatisfy { column in
+          let gap = abs(director.columnDepth(column, at: 3) - 0.8)
+          return min(gap, 1 - gap) <= 0.05 + 1e-9
+      })
+
+// The corridor wraps, so a column just past the end is near the start, not a
+// whole corridor away.
+var wrapped = banded
+wrapped.volumetricTextDepth = 0.99
+wrapped.volumetricTextDepthSpread = 0.05
+let wrapping = GridTextDirector(config: wrapped, now: { moment(12, 0) })
+let nearZero = (0..<400).first { wrapping.columnDepth($0, at: 3) < 0.03 }
+check("distance is measured the way the corridor wraps",
+      nearZero.map { wrapping.depthAllows(column: $0, at: 3) } ?? false,
+      "no column landed just past the far end to test with")
+
+// Flat rain has one plane, so no column is ever refused for being too far.
+var flatRain = banded
+flatRain.volumetric = false
+let flatDirector = GridTextDirector(config: flatRain, now: { moment(12, 0) })
+check("flat rain never refuses a column",
+      (0..<400).allSatisfy { flatDirector.depthAllows(column: $0, at: 3) })
+
+// The point of the band is not that the arithmetic is right but that the column
+// a phrase actually lands in is inside it. Driven with rain everywhere, so the
+// only thing deciding the column is the distance.
+var corridorText = MatrixConfig()
+corridorText.volumetric = true
+corridorText.animationSpeed = 1
+corridorText.forwardSpeed = 0.25
+corridorText.messages = "WAKEUP"
+corridorText.showMessages = true
+corridorText.messageStyle = "glyphs"
+corridorText.messageOrientation = "vertical"
+corridorText.messagePlacement = "random"
+corridorText.messageEvery = 0
+corridorText.messageHold = 300
+corridorText.volumetricTextDepth = 0.4
+corridorText.volumetricTextDepthSpread = 0.05
+
+let corridorColumns = 200
+var landedInBand = 0
+var landedAtAll = 0
+for trial in 0..<8 {
+    let d = GridTextDirector(config: corridorText, now: { moment(12, 0) })
+    let everywhere = [Bool](repeating: true, count: corridorColumns * corridorColumns)
+    var t = Double(trial) * 0.01
+    for _ in 0..<40 {
+        t += 0.05
+        d.observe(cursors: everywhere, columns: corridorColumns, time: t)
+        _ = d.grid(columns: corridorColumns, rows: corridorColumns, time: t,
+                   screenAspect: 1.6, indexOfCharacter: index)
+        if let column = d.anchoredColumnForTesting {
+            landedAtAll += 1
+            let gap = abs(d.columnDepth(column, at: t) - corridorText.volumetricTextDepth)
+            if min(gap, 1 - gap) <= corridorText.volumetricTextDepthSpread + 0.01 {
+                landedInBand += 1
+            }
+            break
+        }
+    }
+}
+check("a phrase lands in the corridor at all", landedAtAll > 0,
+      "never anchored in 8 tries")
+check("and every phrase lands within the distance it was told to",
+      landedAtAll > 0 && landedInBand == landedAtAll,
+      "\(landedInBand) of \(landedAtAll) inside the band")
+
+// A phrase that can never find a column used to stop every phrase after it,
+// for ever: the schedule waits for nothing to be "still arriving", and a phrase
+// that has not anchored is still arriving. Reported as text appearing more and
+// more rarely and then not at all.
+var stuck = MatrixConfig()
+stuck.messages = "WAKEUP|FOLLOWME"
+stuck.showMessages = true
+stuck.messageStyle = "glyphs"
+stuck.messageOrientation = "vertical"
+stuck.messagePlacement = "random"
+stuck.messageEvery = 0
+stuck.messageHold = 5
+
+let side = 40
+let stubborn = GridTextDirector(config: stuck, now: { moment(12, 0) })
+let noRain = [Bool](repeating: false, count: side * side)
+let allRain = [Bool](repeating: true, count: side * side)
+
+// Twice the patience with nothing to write on.
+var stubbornT = 0.0
+while stubbornT < GridTextDirector.anchorPatience * 2 {
+    stubbornT += 0.5
+    stubborn.observe(cursors: noRain, columns: side, time: stubbornT)
+    _ = stubborn.grid(columns: side, rows: side, time: stubbornT,
+                      screenAspect: 1.6, indexOfCharacter: index)
+}
+check("nothing is written while no drop ever comes",
+      lit(stubborn.grid(columns: side, rows: side, time: stubbornT,
+                        screenAspect: 1.6, indexOfCharacter: index)) == 0)
+
+// Now the rain arrives. A phrase must still be able to start — which it cannot
+// if a phrase that gave up long ago is still holding the queue.
+var wrote = 0
+for _ in 0..<40 {
+    stubbornT += 0.2
+    stubborn.observe(cursors: allRain, columns: side, time: stubbornT)
+    wrote = lit(stubborn.grid(columns: side, rows: side, time: stubbornT,
+                              screenAspect: 1.6, indexOfCharacter: index))
+    if wrote > 0 { break }
+}
+check("and a phrase still starts once it does", wrote > 0,
+      "nothing was written after \(Int(GridTextDirector.anchorPatience * 2))s of waiting")
+
+// The discriminating case: a phrase that can *never* anchor, however long it
+// waits. A distance band nothing satisfies is the way to build one. What
+// matters is not what it draws — nothing, either way — but whether the next
+// phrase ever gets its turn, which it cannot while a phrase that has not
+// anchored is still counted as arriving.
+var impossible = stuck
+impossible.volumetric = true
+impossible.animationSpeed = 0
+impossible.forwardSpeed = 0
+impossible.volumetricTextDepth = 0.5
+impossible.volumetricTextDepthSpread = 0.0001
+
+let blocked = GridTextDirector(config: impossible, now: { moment(12, 0) })
+var blockedT = 0.0
+while blockedT < GridTextDirector.anchorPatience * 3.5 {
+    blockedT += 0.25
+    blocked.observe(cursors: allRain, columns: side, time: blockedT)
+    _ = blocked.grid(columns: side, rows: side, time: blockedT,
+                     screenAspect: 1.6, indexOfCharacter: index)
+}
+check("a phrase that can never anchor lets the next one have its turn",
+      blocked.phrasesStartedForTesting >= 3,
+      "only \(blocked.phrasesStartedForTesting) phrase(s) ever started in "
+      + "\(Int(GridTextDirector.anchorPatience * 3.5))s")
+
+// —— the corridor, and whether the settings are felt ——
+//
+// The complaint these answer is that the distance sliders "don't seem to do
+// much, if anything". So the assertions are about the *distribution* of a few
+// hundred landings, not about any one of them: a setting that moves nothing
+// measurable is a setting that does nothing.
+
+/// Rain that is neither everywhere nor in one place: about a ninth of the
+/// cells, in a pattern with no relation to the column hash the corridor uses,
+/// so cursor availability cannot quietly stand in for distance.
+func scatteredRain(columns: Int, rows: Int) -> [Bool] {
+    (0..<(columns * rows)).map { ($0 / columns * 31 + $0 % columns * 17) % 11 == 0 }
+}
+
+/// Drive a corridor until it has placed a good number of phrases, and report
+/// where each of them went.
+func corridorLandings(_ config: MatrixConfig, columns: Int = 120, rows: Int = 120,
+                      frames: Int = 2700) -> (director: GridTextDirector,
+                                             landings: [GridTextDirector.Landing]) {
+    let d = GridTextDirector(config: config, now: { moment(12, 0) })
+    let rain = scatteredRain(columns: columns, rows: rows)
+    var t = 0.0
+    for _ in 0..<frames {
+        t += 1.0 / 30
+        d.observe(cursors: rain, columns: columns, time: t)
+        _ = d.grid(columns: columns, rows: rows, time: t,
+                   screenAspect: 1.6, indexOfCharacter: index)
+    }
+    return (d, d.landingsForTesting)
+}
+
+var corridorRun = MatrixConfig()
+corridorRun.volumetric = true
+corridorRun.animationSpeed = 1
+corridorRun.forwardSpeed = 0.25
+corridorRun.messages = "WAKE UP NEO"
+corridorRun.showMessages = true
+corridorRun.messageStyle = "glyphs"
+corridorRun.messageOrientation = "vertical"
+corridorRun.messagePlacement = "random"
+corridorRun.messageEvery = 1
+corridorRun.messageHold = 0.5
+corridorRun.messageCorrupt = 0.2
+corridorRun.volumetricTextDepthSpread = 0.2
+
+func meanDepth(_ run: (director: GridTextDirector, landings: [GridTextDirector.Landing]))
+    -> Double {
+    guard !run.landings.isEmpty else { return .nan }
+    return run.landings.reduce(0.0) {
+        $0 + run.director.columnDepth($1.column, at: $1.at)
+    } / Double(run.landings.count)
+}
+func meanAcross(_ run: (director: GridTextDirector, landings: [GridTextDirector.Landing]))
+    -> Double {
+    guard !run.landings.isEmpty else { return .nan }
+    return run.landings.reduce(0.0) {
+        $0 + abs(run.director.screenX($1.column, at: $1.at))
+    } / Double(run.landings.count)
+}
+
+var nearAsked = corridorRun
+nearAsked.volumetricTextDepth = 0.75
+var farAsked = corridorRun
+farAsked.volumetricTextDepth = 0.25
+
+let nearRun = corridorLandings(nearAsked)
+let farRun = corridorLandings(farAsked)
+check("phrases land in the corridor often enough to measure",
+      nearRun.landings.count >= 30 && farRun.landings.count >= 30,
+      "only \(nearRun.landings.count) near and \(farRun.landings.count) far in 30s")
+
+let nearMean = meanDepth(nearRun), farMean = meanDepth(farRun)
+check("the distance asked for is the distance got",
+      nearMean - farMean >= 0.3,
+      String(format: "asked 0.25 and 0.75, got %.2f and %.2f", farMean, nearMean))
+check("and each sits near what was asked, not merely inside the band",
+      abs(nearMean - 0.75) <= 0.12 && abs(farMean - 0.25) <= 0.12,
+      String(format: "%.2f against 0.25, %.2f against 0.75", farMean, nearMean))
+
+// The mean alone would not catch a missing falloff: a flat distribution inside
+// a fence centred on the target has the target for its mean too. What the
+// falloff buys is *concentration*, so that is what is measured. Spread evenly
+// across a band of half-width s the deviation would be s/sqrt(3), or 0.577s;
+// weighted by 1 - g^2 it is s/sqrt(5), or 0.447s.
+func depthDeviation(_ run: (director: GridTextDirector,
+                            landings: [GridTextDirector.Landing]),
+                    about centre: Double) -> Double {
+    guard run.landings.count > 1 else { return .nan }
+    let squares = run.landings.reduce(0.0) {
+        let gap = run.director.columnDepth($1.column, at: $1.at) - centre
+        return $0 + gap * gap
+    }
+    return (squares / Double(run.landings.count)).squareRoot()
+}
+let evenly = 0.577 * nearAsked.volumetricTextDepthSpread
+let spread = max(depthDeviation(nearRun, about: 0.75),
+                 depthDeviation(farRun, about: 0.25))
+check("and gathers about it rather than filling the band evenly",
+      spread <= evenly * 0.87,
+      String(format: "%.3f from the asked-for distance, against %.3f spread evenly",
+             spread, evenly))
+
+var pulled = corridorRun
+pulled.volumetricTextDepth = 0.6
+pulled.volumetricTextCentreBias = 3
+var even = pulled
+even.volumetricTextCentreBias = 0
+
+let pulledRun = corridorLandings(pulled)
+let evenRun = corridorLandings(even)
+let pulledAcross = meanAcross(pulledRun), evenAcross = meanAcross(evenRun)
+check("pulling toward the middle moves them there",
+      pulledAcross <= evenAcross * 0.7,
+      String(format: "%.3f from the middle at full pull against %.3f at none",
+             pulledAcross, evenAcross))
+
+// The nearer a column, the sharper the pull is meant to be.
+let sortedByDepth = pulledRun.landings.map {
+    (depth: pulledRun.director.columnDepth($0.column, at: $0.at),
+     across: abs(pulledRun.director.screenX($0.column, at: $0.at)))
+}
+let nearHalf = sortedByDepth.filter { $0.depth > 0.6 }
+let farHalf = sortedByDepth.filter { $0.depth < 0.6 }
+if nearHalf.count >= 8, farHalf.count >= 8 {
+    let nearAcross = nearHalf.reduce(0.0) { $0 + $1.across } / Double(nearHalf.count)
+    let farAcross = farHalf.reduce(0.0) { $0 + $1.across } / Double(farHalf.count)
+    check("and pulls harder the nearer the phrase is", nearAcross < farAcross,
+          String(format: "%.3f near against %.3f far", nearAcross, farAcross))
+} else {
+    check("and pulls harder the nearer the phrase is", false,
+          "not enough on both sides of the corridor to compare")
+}
+
+// The bound itself. Recomputed here from the projection rather than asked of
+// the code under test — the whole point is that the two agree.
+func offScreen(_ run: (director: GridTextDirector, landings: [GridTextDirector.Landing]),
+               rows: Int, aspect: Double, columns: Int) -> Int {
+    run.landings.filter { landing in
+        let depth = run.director.columnDepth(landing.column, at: landing.at)
+        let distance = max(1 - depth, 0.02)
+        let across = (Double(landing.column) + 0.5) / Double(columns) - 0.5
+        let jitter = Double(GridTextDirector.randomFloat(Float(landing.column), 1))
+        func down(_ row: Int) -> Double {
+            (1 - 2 * ((Double(row) + 0.5 + jitter) / Double(rows))) / distance
+        }
+        return abs(across * 2 / (aspect * distance)) > 0.9
+            || abs(down(landing.topRow)) > 0.9
+            || abs(down(landing.topRow + landing.cells - 1)) > 0.9
+    }.count
+}
+check("every phrase lands wholly on screen",
+      offScreen(pulledRun, rows: 120, aspect: 1.6, columns: 120) == 0,
+      "\(offScreen(pulledRun, rows: 120, aspect: 1.6, columns: 120)) of "
+      + "\(pulledRun.landings.count) had a cell outside the frame")
+
+// Asking for a distance a long phrase cannot occupy used to mean it never
+// anchored at all, which from the front is exactly what a dead slider looks
+// like. It should come as near as it can instead.
+var tooNear = corridorRun
+tooNear.messages = "WAKE UP NEO, THE MATRIX HAS YOU"
+tooNear.volumetricTextDepth = 0.95
+tooNear.volumetricTextDepthSpread = 0.05
+let clamped = corridorLandings(tooNear, columns: 80, rows: 80)
+let ceiling = 1 - Double(tooNear.messages.count) / (0.9 * 80)
+check("a distance no phrase of that length could reach still places it",
+      clamped.landings.count >= 10,
+      "only \(clamped.landings.count) landed when asking for 0.95")
+check("and it lands as near as it can rather than nearer",
+      clamped.landings.allSatisfy {
+          clamped.director.columnDepth($0.column, at: $0.at) <= ceiling + 0.02
+      },
+      String(format: "something got past the %.2f a %d-cell phrase can reach",
+             ceiling, tooNear.messages.count))
+
+// At 400 columns a glyph is a two-hundredth of the screen at the far end, so
+// the floor bites hard — and must give way rather than leave nothing.
+var crowded = corridorRun
+crowded.volumetricTextDepth = 0.2
+crowded.volumetricTextDepthSpread = 0.05
+crowded.volumetricTextMinGlyph = 0.04
+let squeezed = corridorLandings(crowded, columns: 200, rows: 200, frames: 600)
+check("the smallest-glyph floor gives way rather than leave a phrase nowhere",
+      squeezed.landings.count >= 10,
+      "only \(squeezed.landings.count) landed with the floor above anything reachable")
+
+// The pick itself. Equal weights must come out even — that is the case the
+// corridor relies on for flat rain, where it replaced a plain random choice.
+var tally = [0, 0, 0]
+let weights = [1.0, 2.0, 7.0]
+for _ in 0..<60_000 {
+    var pick = GridTextDirector.WeightedPick()
+    for (index, weight) in weights.enumerated() { pick.offer(index, weight: weight) }
+    if let chosen = pick.chosen { tally[chosen] += 1 }
+}
+let total = Double(tally.reduce(0, +))
+let wanted = weights.map { $0 / weights.reduce(0, +) }
+let worst = (0..<3).map { abs(Double(tally[$0]) / total - wanted[$0]) }.max() ?? 1
+check("the weighted pick picks in proportion to the weights", worst < 0.015,
+      String(format: "worst share was off by %.3f", worst))
 
 print("")
 print("\(checks - failures)/\(checks) checks passed")

@@ -47,9 +47,13 @@ struct RainUniforms {
     var rippleSpeed: Float = 0.2
     var rippleThickness: Float = 0.2
 
-    var dofStrength: Float = 0
-    var focalDepth: Float = 0.65
-    var focalRange: Float = 0.2
+    /// The band of depth a pass draws, and how far its edges bleed into the
+    /// neighbouring bands. Set per pass, not per frame. `sliceFade` of zero
+    /// means "draw everything", which is what every pass but the volumetric
+    /// slices wants.
+    var sliceLo: Float = 0
+    var sliceHi: Float = 1
+    var sliceFade: Float = 0
     var messageLegibility: Float = 0.5
     var clockLegibility: Float = 0.5
     /// Splitting one legibility into two made the scalar count odd, and the
@@ -59,7 +63,11 @@ struct RainUniforms {
     var legibilityPad: Float = 0
 
     var layerBrightness: Float = 1
-    var layerBlur: Float = 0
+    /// Was `layerBlur`, and then briefly the depth-of-field pass's yardstick.
+    /// Neither reaches the shader now: a sheet's blur is done to the whole
+    /// sheet afterwards, in `encodeBlurredSheet`, and the per-glyph blur of the
+    /// volumetric mode is applied inside the cell as it always was.
+    var layerPad1: Float = 0
     var pad2: Float = 0
     var pad3: Float = 0
 
@@ -101,6 +109,17 @@ struct BlurUniformsSwift {
     var direction = SIMD2<Float>(1, 0)
     var width: Float = 1
     var height: Float = 1
+}
+
+/// Must match `struct SheetBlurUniforms` in Rain.metal.
+///
+/// Not to be confused with `BlurUniformsSwift` above, which belongs to the
+/// bloom and carries a fixed three-tap kernel. This one has a radius, because
+/// a sheet's blur is a setting.
+struct SheetBlurUniformsSwift {
+    var direction = SIMD2<Float>(1, 0)
+    var texelSize = SIMD2<Float>(1, 1)
+    var radius: Float = 0
 }
 
 /// Must match `struct CombineUniforms` in Rain.metal.
@@ -324,6 +343,37 @@ final class RainRenderer {
     private var bloomOutput: MTLTexture?
     private let bloomEnabled: Bool
 
+    /// Where a sheet that is out of focus is drawn before it is blurred.
+    ///
+    /// Half the rain's size on each side, and deliberately: the sheet is about
+    /// to be blurred, so the detail thrown away is detail that would have been
+    /// destroyed a moment later. Two of them, because a separable blur reads
+    /// one and writes the other. Allocated only when a sheet asks for it.
+    private var sheetTargets: [MTLTexture] = []
+    private var sheetsNeedBlur: Bool { layers.contains { $0.blur > 0 } || nearBlurActive }
+
+    /// Whether the volumetric mode is blurring its near columns.
+    private var nearBlurActive: Bool { config.volumetric && config.nearBlur > 0 }
+
+    /// How many bands the blurred range is cut into.
+    ///
+    /// Not a setting. Four is enough because the bands overlap and a column
+    /// crossing between them hands its light over rather than jumping, so the
+    /// number is not something the eye can count.
+    static let nearBlurSlices = 4
+
+    /// How far the nearest columns blur at full strength, as a share of the
+    /// screen's height.
+    ///
+    /// In screen terms, not in cells. A column at the lens is many cells tall,
+    /// so a blur measured in cells is a rounding error on its own size — which
+    /// is exactly how an earlier attempt came out looking sharp with a faint
+    /// halo. The perspective has already made a near column large, so a screen
+    /// measure needs no correction. Past about 5% the blur runs out of taps and
+    /// starts spreading them instead; more than that wants another halving.
+    static let nearBlurScreenShare = 0.04
+
+
     private var cameraUniforms = CameraUniforms()
 
     private let glyphMSDF: MTLTexture
@@ -355,6 +405,8 @@ final class RainRenderer {
     private let imagePipeline: MTLRenderPipelineState
     private let mirrorPipeline: MTLRenderPipelineState
     private let blitPipeline: MTLRenderPipelineState
+    private let sheetBlurPipeline: MTLRenderPipelineState
+    private let sheetCompositePipeline: MTLRenderPipelineState
     private let backgroundPipeline: MTLRenderPipelineState
     private let pictureHalvePipeline: MTLRenderPipelineState
     private let pictureBlurPipeline: MTLRenderPipelineState
@@ -454,8 +506,16 @@ final class RainRenderer {
         // requested density, then overlap; in 2D density is pinned to 1.
         let volumetric = config.volumetric
         let density = (volumetric && config.effect != "none") ? config.density : 1.0
-        numRows = config.numColumns
-        numColumns = max(1, Int((Double(config.numColumns) * density).rounded(.down)))
+        // Clamped again here, not only where the parameter is read. This is
+        // where the number becomes a texture, and Metal does not throw when a
+        // texture descriptor is impossible — it asserts, and the process is
+        // gone. A config assembled in code rather than from a link does not
+        // pass through `ConfigParams` at all, so the guard has to live at the
+        // point of use as well as at the door.
+        let rows = min(MatrixConfig.gridLimit, max(1, config.numColumns))
+        numRows = rows
+        numColumns = min(MatrixConfig.gridLimit,
+                         max(1, Int((Double(rows) * density).rounded(.down))))
         numQuadRows = volumetric ? numRows : 1
         numQuadColumns = volumetric ? numColumns : 1
 
@@ -495,7 +555,13 @@ final class RainRenderer {
         }
         glyphMSDF = glyphs
         self.customFont = customFont
-        glintMSDF = loadFont(config.glintMSDF) ?? placeholder
+        // The glyph atlas, not the 1×1 placeholder. A placeholder reads as full
+        // coverage in every cell, so sampling it for the glint fills the screen
+        // rather than drawing nothing — which is a poor way for a missing
+        // texture to fail. `ConfigParams` switches `isolateGlint` off when
+        // there is no glint atlas, so this should never be reached; it is here
+        // because a config built by hand does not pass through that.
+        glintMSDF = loadFont(config.glintMSDF) ?? glyphs
         baseTexture = loadSurface(config.baseTextureName) ?? placeholder
         glintTexture = loadSurface(config.glintTextureName) ?? placeholder
 
@@ -724,7 +790,13 @@ final class RainRenderer {
               let p15 = pipeline("screenVertex", "pictureHalveFragment",
                                  format: Self.pictureFormat),
               let p16 = pipeline("screenVertex", "pictureBlurFragment",
-                                 format: Self.pictureFormat)
+                                 format: Self.pictureFormat),
+              let p17 = pipeline("screenVertex", "sheetBlurFragment",
+                                 format: Self.outputFormat),
+              // Additive, because a sheet joins the rain the same way every
+              // other sheet does.
+              let p18 = pipeline("screenVertex", "sheetCompositeFragment",
+                                 format: Self.outputFormat, additiveBlend: true)
         else {
             RainRenderer.fail("pipeline creation failed"); return nil
         }
@@ -734,6 +806,7 @@ final class RainRenderer {
         stripePipeline = p10; imagePipeline = p11; mirrorPipeline = p12; blitPipeline = p13
         backgroundPipeline = p14
         pictureHalvePipeline = p15; pictureBlurPipeline = p16
+        sheetBlurPipeline = p17; sheetCompositePipeline = p18
 
         // The tube. Built only when it is switched on, so a saver that never
         // uses it never compiles the pipelines or allocates the buffers. The
@@ -944,10 +1017,6 @@ final class RainRenderer {
         uniforms.clockGridSize = clockGrid
         uniforms.clockMSDFSize = SIMD2(Float(clockMSDF.width), Float(clockMSDF.height))
 
-        uniforms.dofStrength = Float(c.dofStrength)
-        uniforms.focalDepth = Float(c.focalDepth)
-        uniforms.focalRange = Float(c.focalRange)
-
         uniforms.slantVec = SIMD2(Float(cos(c.slant)), Float(sin(c.slant)))
         uniforms.slantScale = Float(1 / (abs(sin(2 * c.slant)) * (2.0.squareRoot() - 1) + 1))
 
@@ -1031,6 +1100,14 @@ final class RainRenderer {
             vBlurPyramid = pyramid()
             bloomOutput = makeRenderTarget(width: width, height: height, format: Self.outputFormat)
         }
+
+        sheetTargets = sheetsNeedBlur
+            ? (0..<2).compactMap {
+                _ in makeRenderTarget(width: max(1, width / 2), height: max(1, height / 2),
+                                      format: Self.outputFormat)
+            }
+            : []
+
         return t
     }
 
@@ -1332,6 +1409,116 @@ final class RainRenderer {
         encoder.endEncoding()
     }
 
+    /// How wide a sheet's blur is at the top of the slider, in cells.
+    ///
+    /// In cells rather than in pixels so the slider means the same thing on a
+    /// sheet of tiny distant glyphs as on a sheet of big near ones. Half a cell
+    /// of radius spreads a glyph across about a cell either side, which is
+    /// thoroughly out of focus and still leaves the sheet reading as rain.
+    private static let sheetBlurCells = 0.5
+
+    /// Draws one out-of-focus sheet, blurs the whole thing, and adds it in.
+    ///
+    /// The blur is done here, to the finished picture of the sheet, rather than
+    /// inside each glyph — which is where it used to be and where it could not
+    /// work, because one glyph's light could never reach another glyph's cell.
+    /// See `sheetBlurFragment`.
+    private func encodeBlurredSheet(_ layer: RainLayer,
+                                    into output: MTLTexture,
+                                    commandBuffer: MTLCommandBuffer,
+                                    draw: (RainLayer, MTLRenderCommandEncoder) -> Void) {
+        // A cell is the whole width divided by the columns on it — the sheet
+        // spans the viewport horizontally whatever its scale. Halved once for
+        // the half-size target, which is what `sheetTargets` are.
+        let cellPixels = Double(sheetTargets.first?.width ?? 1) / Double(max(1, layer.columns))
+        encodeBlurredPass(radius: Double(layer.blur) * RainRenderer.sheetBlurCells * cellPixels,
+                          into: output, commandBuffer: commandBuffer) { encoder in
+            draw(layer, encoder)
+        }
+    }
+
+    /// Draws something into a target of its own, blurs it, and adds it to the
+    /// rain.
+    ///
+    /// The one piece of machinery behind both blurs. A faux-3D sheet uses it
+    /// because the whole sheet is out of focus by the same amount; a slice of
+    /// volumetric depth uses it because every column in the slice is out of
+    /// focus by nearly the same amount. Neither could be done inside the glyph:
+    /// see `sheetBlurFragment`.
+    ///
+    /// Two scratch textures serve any number of calls, because the passes are
+    /// encoded one after another and each is finished with before the next
+    /// begins.
+    ///
+    /// Note the half size costs a little sharpness of its own, whatever the
+    /// radius. It does not matter to a faux-3D sheet, which is being blurred on
+    /// purpose, and it barely shows on the nearest band; it does mean the very
+    /// first band starts from *slightly soft* rather than from sharp. The
+    /// cross-fade covers the join — a column at the threshold is half in the
+    /// full-size pass — and if it ever shows, the answer is to draw a band at
+    /// full size when its radius is small.
+    private func encodeBlurredPass(radius blurRadius: Double,
+                                   into output: MTLTexture,
+                                   commandBuffer: MTLCommandBuffer,
+                                   draw: (MTLRenderCommandEncoder) -> Void) {
+        guard sheetTargets.count == 2 else { return }
+        let source = sheetTargets[0], scratch = sheetTargets[1]
+
+        // Sharp, at half size.
+        let pass = MTLRenderPassDescriptor()
+        pass.colorAttachments[0].texture = source
+        pass.colorAttachments[0].loadAction = .clear
+        pass.colorAttachments[0].storeAction = .store
+        pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
+        if let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: pass) {
+            encoder.setRenderPipelineState(rainPipeline)
+            draw(encoder)
+            encoder.endEncoding()
+        }
+
+        let radius = Float(blurRadius)
+        let texel = SIMD2<Float>(1 / Float(max(1, source.width)),
+                                 1 / Float(max(1, source.height)))
+
+        // Across, then down. Two lines of taps instead of a disc of them.
+        var across = SheetBlurUniformsSwift(direction: SIMD2(1, 0), texelSize: texel,
+                                            radius: radius)
+        screenPass(sheetBlurPipeline, target: scratch, textures: [source], load: .dontCare,
+                   uniforms: &across, uniformsLength: MemoryLayout<SheetBlurUniformsSwift>.stride,
+                   commandBuffer: commandBuffer)
+
+        var down = SheetBlurUniformsSwift(direction: SIMD2(0, 1), texelSize: texel,
+                                          radius: radius)
+        screenPass(sheetBlurPipeline, target: source, textures: [scratch], load: .dontCare,
+                   uniforms: &down, uniformsLength: MemoryLayout<SheetBlurUniformsSwift>.stride,
+                   commandBuffer: commandBuffer)
+
+        // And in it goes, scaled back up by the sampler on the way.
+        screenPass(sheetCompositePipeline, target: output, textures: [source], load: .load,
+                   uniforms: nil, uniformsLength: 0, commandBuffer: commandBuffer)
+    }
+
+    /// One full-screen triangle, one pipeline, one target.
+    private func screenPass(_ pipeline: MTLRenderPipelineState,
+                            target: MTLTexture,
+                            textures: [MTLTexture],
+                            load: MTLLoadAction,
+                            uniforms: UnsafeRawPointer?,
+                            uniformsLength: Int,
+                            commandBuffer: MTLCommandBuffer) {
+        let descriptor = MTLRenderPassDescriptor()
+        descriptor.colorAttachments[0].texture = target
+        descriptor.colorAttachments[0].loadAction = load
+        descriptor.colorAttachments[0].storeAction = .store
+        guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: descriptor)
+        else { return }
+        encoder.setRenderPipelineState(pipeline)
+        if let uniforms { encoder.setFragmentBytes(uniforms, length: uniformsLength, index: 0) }
+        for (i, t) in textures.enumerated() { encoder.setFragmentTexture(t, index: i) }
+        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+        encoder.endEncoding()
+    }
+
     /// High-pass, blur, and sum the pyramid into a single bloom texture.
     private func encodeBloom(source: MTLTexture, commandBuffer: MTLCommandBuffer) -> MTLTexture? {
         guard bloomEnabled,
@@ -1407,7 +1594,6 @@ final class RainRenderer {
         u.cycleSpeed = Float(config.cycleSpeed) * layer.cycleSpeedScale
         u.raindropLength = Float(config.raindropLength) * layer.dropLengthScale
         u.layerBrightness = layer.brightness
-        u.layerBlur = layer.blur
         if !layer.isMain {
             // Faux 3D is flat sheets; the volumetric machinery belongs to the
             // main one, and asking for layers switches it off anyway.
@@ -1496,41 +1682,115 @@ final class RainRenderer {
         rainPass.colorAttachments[0].storeAction = .store
         rainPass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)
 
+        func draw(_ layer: RainLayer, into encoder: MTLRenderCommandEncoder,
+                  slice: (lo: Double, hi: Double, fade: Double)? = nil) {
+            var u = layerUniforms(layer)
+            if let slice {
+                u.sliceLo = Float(slice.lo)
+                u.sliceHi = Float(slice.hi)
+                u.sliceFade = Float(slice.fade)
+            }
+            var quadGrid = SIMD2<UInt32>(UInt32(layer.isMain ? numQuadColumns : 1),
+                                         UInt32(layer.isMain ? numQuadRows : 1))
+            var cam = cameraUniforms
+            encoder.setVertexBytes(&u, length: MemoryLayout<RainUniforms>.stride, index: 0)
+            encoder.setVertexBytes(&quadGrid, length: MemoryLayout<SIMD2<UInt32>>.stride,
+                                   index: 1)
+            encoder.setVertexBytes(&cam, length: MemoryLayout<CameraUniforms>.stride, index: 2)
+            encoder.setFragmentBytes(&u, length: MemoryLayout<RainUniforms>.stride, index: 0)
+
+            encoder.setVertexTexture(layer.raindrop[front], index: 0)
+            encoder.setVertexTexture(layer.symbol[front], index: 1)
+            encoder.setVertexTexture(layer.effect[front], index: 2)
+
+            encoder.setFragmentTexture(layer.raindrop[front], index: 0)
+            encoder.setFragmentTexture(layer.symbol[front], index: 1)
+            encoder.setFragmentTexture(layer.effect[front], index: 2)
+            encoder.setFragmentTexture(glyphMSDF, index: 3)
+            encoder.setFragmentTexture(glintMSDF, index: 4)
+            encoder.setFragmentTexture(baseTexture, index: 5)
+            encoder.setFragmentTexture(glintTexture, index: 6)
+            encoder.setFragmentTexture(messageMSDF, index: 7)
+            encoder.setFragmentTexture(clockMSDF, index: 8)
+
+            let quads = layer.isMain ? numQuadRows * numQuadColumns : 1
+            encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: quads * 6)
+        }
+
+        // The near columns, cut into bands of depth.
+        //
+        // Each band is drawn and blurred exactly as a faux-3D sheet is, because
+        // within a band every column is out of focus by nearly the same amount.
+        // The bands **overlap by half their width**, and a column's share of
+        // each rises and falls linearly, so the shares of the two bands it
+        // falls between always add to one and its light slides from the
+        // narrower blur to the wider one as it comes on. Four bands therefore
+        // read as a continuous ramp rather than as four steps.
+        let bands: [(lo: Double, hi: Double)] = nearBlurActive
+            ? (0..<RainRenderer.nearBlurSlices).map { i in
+                let width = (1 - config.nearBlurFrom) / Double(RainRenderer.nearBlurSlices)
+                let lo = config.nearBlurFrom + Double(i) * width
+                return (lo, lo + width)
+            }
+            : []
+        // Half a band's width, so a column is only ever shared between two.
+        let bandWidth = (1 - config.nearBlurFrom) / Double(RainRenderer.nearBlurSlices)
+        let fade = bands.isEmpty ? 0 : bandWidth / 2
+
+        // Every band edge but the last has a neighbour ramping up as it ramps
+        // down, so the two shares add to one and a column loses nothing on the
+        // way across. The **last** edge is at the lens, where there is no band
+        // beyond to take the light — so a column fades out over the final
+        // stretch, arriving at roughly three quarters of its brightness.
+        //
+        // Left that way on purpose. Closing it costs three more lines and
+        // Hugo could not tell the two apart; the rain already fades *in* from
+        // the far distance (brightness runs with depth), so fading out at the
+        // near end is of a piece with it rather than a defect. The light check
+        // in the render tests is widened to suit, and says exactly which loss
+        // it is prepared to accept.
+        // Everything from the far distance up to where blurring starts. The
+        // lower edge is put below zero rather than at it: depth wraps there,
+        // and a ramp across the wrap would fade a column in as it arrives from
+        // the far end for no reason.
+        let sharpBand = (lo: -1.0, hi: config.nearBlurFrom, fade: fade)
+
+        // Every sharp sheet into the same buffer. One encoder rather than one
+        // pass each: the blending is additive, so there is nothing to resolve
+        // between them — and for the same reason the order they arrive in does
+        // not matter, which is what lets the blurred ones be pulled out and
+        // added back afterwards.
         if let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: rainPass) {
             encoder.setRenderPipelineState(rainPipeline)
-
-            // Every sheet into the same buffer, furthest first. One encoder
-            // rather than one pass each: the blending is additive, so there
-            // is nothing to resolve between them.
-            for layer in layers {
-                var u = layerUniforms(layer)
-                var quadGrid = SIMD2<UInt32>(UInt32(layer.isMain ? numQuadColumns : 1),
-                                             UInt32(layer.isMain ? numQuadRows : 1))
-                var cam = cameraUniforms
-                encoder.setVertexBytes(&u, length: MemoryLayout<RainUniforms>.stride, index: 0)
-                encoder.setVertexBytes(&quadGrid, length: MemoryLayout<SIMD2<UInt32>>.stride,
-                                       index: 1)
-                encoder.setVertexBytes(&cam, length: MemoryLayout<CameraUniforms>.stride, index: 2)
-                encoder.setFragmentBytes(&u, length: MemoryLayout<RainUniforms>.stride, index: 0)
-
-                encoder.setVertexTexture(layer.raindrop[front], index: 0)
-                encoder.setVertexTexture(layer.symbol[front], index: 1)
-                encoder.setVertexTexture(layer.effect[front], index: 2)
-
-                encoder.setFragmentTexture(layer.raindrop[front], index: 0)
-                encoder.setFragmentTexture(layer.symbol[front], index: 1)
-                encoder.setFragmentTexture(layer.effect[front], index: 2)
-                encoder.setFragmentTexture(glyphMSDF, index: 3)
-                encoder.setFragmentTexture(glintMSDF, index: 4)
-                encoder.setFragmentTexture(baseTexture, index: 5)
-                encoder.setFragmentTexture(glintTexture, index: 6)
-                encoder.setFragmentTexture(messageMSDF, index: 7)
-                encoder.setFragmentTexture(clockMSDF, index: 8)
-
-                let quads = layer.isMain ? numQuadRows * numQuadColumns : 1
-                encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: quads * 6)
+            for layer in layers where layer.blur <= 0 {
+                draw(layer, into: encoder,
+                     slice: nearBlurActive && layer.isMain ? sharpBand : nil)
             }
             encoder.endEncoding()
+        }
+
+        for layer in layers where layer.blur > 0 {
+            encodeBlurredSheet(layer, into: output, commandBuffer: commandBuffer) {
+                draw($0, into: $1)
+            }
+        }
+
+        if !bands.isEmpty, let main = layers.first(where: { $0.isMain }) {
+            // Measured against the target the blur happens in, which is half
+            // the rain's size on each side.
+            let fullRadius = config.nearBlur * RainRenderer.nearBlurScreenShare
+                * Double(sheetTargets.first?.height ?? 1)
+            for (i, band) in bands.enumerated() {
+                // The radius at the band's own centre. The nearest band comes
+                // close to the full amount without reaching it, which is
+                // honest: no column ever sits at the lens exactly.
+                let radius = fullRadius
+                    * (Double(i) + 0.5) / Double(RainRenderer.nearBlurSlices)
+                encodeBlurredPass(radius: radius, into: output,
+                                  commandBuffer: commandBuffer) { encoder in
+                    draw(main, into: encoder, slice: (band.lo, band.hi, fade))
+                }
+            }
         }
 
         // Leave the shared uniforms describing the main sheet, since

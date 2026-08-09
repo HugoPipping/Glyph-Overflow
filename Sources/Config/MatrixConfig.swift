@@ -7,6 +7,17 @@ import Foundation
 /// line by line — including the ones we don't use (see `Unused` below).
 struct MatrixConfig {
 
+    /// The widest grid anything will build, in cells each way.
+    ///
+    /// Lives here rather than in the renderer because both the door and the
+    /// point of use need it, and they are in different halves of the program.
+    /// Metal's own texture limit is 16384; the real ceiling is lower, since the
+    /// grid's state is four textures doubled for ping-pong. Four thousand
+    /// columns renders; nothing sane asks for more, and a link asking for
+    /// eighteen quintillion used to abort the process.
+    static let gridLimit = 4096
+
+
     // MARK: Glyphs
     var font = "matrixcode"
     /// Post-processing effect: palette | plain | pride | stripes | image | mirror | none
@@ -91,21 +102,71 @@ struct MatrixConfig {
     var volumetric = false
     var isometric = false
 
-    // MARK: Depth of field (volumetric only)
+    // MARK: Blur up close (volumetric only)
     //
-    // Not in the original. Applied per glyph rather than as a screen-space
-    // pass: glyphs are drawn additively with no depth buffer, so there is no
-    // single depth per pixel to blur against. Each glyph is instead softened
-    // by its own distance from the focal plane, which is both more correct for
-    // overlapping transparent sprites and cheaper.
+    // Not in the original. Not a focal plane either, any more: nothing in the
+    // distance blurs. A column blurs once it is nearer than a chosen depth, and
+    // goes on blurring more the nearer it gets, which is what coming at a lens
+    // actually looks like and is one setting fewer to explain.
+    //
+    // Done to whole slices of depth rather than to each glyph. Depth belongs to
+    // the *column* here — one hash of the column index decides it, so a column
+    // moves forward as a body — which makes a band of depth a set of whole
+    // columns, and a set of whole columns is something that can be drawn into a
+    // target of its own and blurred as a picture.
 
-    /// How much out-of-focus glyphs soften. 0 turns the whole thing off.
-    var dofStrength: Double = 0
-    /// Where the sharp plane sits, in the same 0...1 depth the rain uses:
-    /// 0 is furthest away, 1 is at the lens.
-    var focalDepth: Double = 0.65
-    /// How much depth either side of that stays sharp.
-    var focalRange: Double = 0.2
+    /// How far the nearest columns blur. 0 turns the whole thing off.
+    var nearBlur: Double = 0
+    /// The depth blurring starts at, in the same 0...1 the rain uses:
+    /// 0 is furthest away, 1 is at the lens. Nothing beyond this softens.
+    var nearBlurFrom: Double = 0.6
+
+    // MARK: Written text in the corridor
+    //
+    // In volumetric mode a column's distance and its vertical offset are both
+    // functions of the column alone — `rand(vec2(aPosition.x, 0.))` and
+    // `rand(vec2(aPosition.x, 1.))` in `rainVertex`. So a phrase written down
+    // one column shares one depth and one offset and holds together, while
+    // anything spanning columns is scattered across distances. That is why
+    // volumetric folds text to vertical letters; see `ConfigParams.build`.
+    //
+    // Which column a phrase lands in therefore decides how far away it is, and
+    // a phrase that spawns at the far end of the corridor is too small to read
+    // by the time anyone notices it. So the column is chosen for its distance.
+
+    /// Where a written phrase is placed, in the same 0…1 the rain uses: 0 is
+    /// furthest away, 1 is at the lens.
+    var volumetricTextDepth: Double = 0.65
+    /// How far either side of that a column may be and still be chosen.
+    ///
+    /// A fence, and inside the fence a preference: a column at the asked-for
+    /// distance is far likelier to be picked than one at the edge of the band.
+    /// A hard gate with a flat interior was why the setting above did so
+    /// little — at the default spread half the corridor qualified and every
+    /// part of it equally.
+    var volumetricTextDepthSpread: Double = 0.25
+
+    /// Keep every cell of a phrase inside the frame.
+    ///
+    /// The two ends of the corridor fail for different reasons, so only one of
+    /// them is a bound worth having. Near the lens it is geometry: a phrase of
+    /// n cells spans `n / (rows · (1 − depth))` of the screen's height, so past
+    /// a certain distance it is simply taller than the screen and you are
+    /// reading two letters of eleven. Far away it is only dimness — small and
+    /// faint, but legible, and rather the point of a corridor.
+    var volumetricTextOnScreen = true
+    /// How strongly a phrase is drawn towards the middle of the screen, 0 for
+    /// not at all. Sharpens as a column nears the lens, where an off-centre
+    /// phrase is both enormous and half out of frame.
+    var volumetricTextCentreBias: Double = 1.5
+    /// The smallest a glyph may be and still be worth writing on, as a share of
+    /// the screen's height.
+    ///
+    /// Depends on the column count and nothing else the settings say: at 80
+    /// columns a glyph is a fortieth of the screen at the far end, at 400 it is
+    /// a two-hundredth. Yields to the bound above when the two together would
+    /// leave a phrase nowhere at all — small beats absent.
+    var volumetricTextMinGlyph: Double = 0.015
 
     // MARK: Set dressing
     var hasThunder = false
@@ -185,7 +246,7 @@ struct MatrixConfig {
 
     /// Show the time.
     var clock = false
-    /// "shape" draws it large, picked out of the rain; "letters" writes it at
+    /// "shape" draws it large, picked out of the rain; "glyphs" writes it at
     /// the rain's own scale, one character per cell.
     var clockStyle = "shape"
     var clock24 = true
@@ -220,7 +281,7 @@ struct MatrixConfig {
     /// way to turn phrases off, which meant switching them off threw the
     /// phrases away. This keeps them.
     var showMessages = true
-    var messageStyle = "letters"
+    var messageStyle = "glyphs"
     /// Cap height as a share of the grid's height, in shape style.
     var messageSize: Double = 0.25
     /// "random" · "centre"
@@ -361,8 +422,15 @@ struct MatrixConfig {
     /// Built by `make clock-glyphs`; see Tools/ClockGlyphs.
     static let clockCodeFont = "clockcode_msdf"
     /// What that atlas holds, in the order it holds it.
-    static let clockCodeCharacters = "0123456789:."
-    static let clockCodeGrid = (columns: 4, rows: 3)
+    ///
+    /// The last two are for a clock written *downward*, where the first two are
+    /// wrong: a full stop sits on the baseline, which down a column puts it
+    /// under the digit above rather than between two, and a colon's stacked
+    /// dots are just more things in the stack. So `·` is the code's own centred
+    /// dot and `︓` is the colon lying across the column — the same substitution
+    /// Unicode's Vertical Forms block exists to make. See `verticalMark`.
+    static let clockCodeCharacters = "0123456789:.·︓"
+    static let clockCodeGrid = (columns: 4, rows: 4)
 
     // MARK: Glyphs from any font
     //

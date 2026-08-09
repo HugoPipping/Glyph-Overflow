@@ -54,7 +54,13 @@ enum TextureLoader {
     private static var cache: [String: MTLTexture] = [:]
     private static let cacheLock = NSLock()
 
-    private static func cached(_ key: String, _ make: () throws -> MTLTexture) rethrows -> MTLTexture {
+    /// `replacing` drops every other entry whose key starts with that prefix
+    /// once the new one is made. Used where the same path can hold different
+    /// pictures over time, so the cache holds one texture per picture rather
+    /// than one per picture ever chosen.
+    private static func cached(_ key: String,
+                               replacing prefix: String? = nil,
+                               _ make: () throws -> MTLTexture) rethrows -> MTLTexture {
         cacheLock.lock()
         if let hit = cache[key] {
             cacheLock.unlock()
@@ -64,9 +70,21 @@ enum TextureLoader {
 
         let texture = try make()
         cacheLock.lock()
+        if let prefix {
+            for stale in cache.keys where stale != key && stale.hasPrefix(prefix) {
+                cache.removeValue(forKey: stale)
+            }
+        }
         cache[key] = texture
         cacheLock.unlock()
         return texture
+    }
+
+    /// How many decoded pictures are held. For tests.
+    static func cachedTextureCount(startingWith prefix: String) -> Int {
+        cacheLock.lock()
+        defer { cacheLock.unlock() }
+        return cache.keys.filter { $0.hasPrefix(prefix) }.count
     }
 
     static func load(named name: String,
@@ -173,7 +191,20 @@ enum TextureLoader {
               let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
             throw LoadError.undecodable(expanded)
         }
-        return try cached("file:\(expanded)/\(srgb)") {
+        // Keyed by what the file *contains*, not only by where it is. A chosen
+        // picture is copied next to the settings under the one name
+        // `background.<kind>`, so choosing a second picture of the same kind
+        // leaves the path exactly as it was. Keyed by path alone, that second
+        // choice handed back the first picture's texture and the setting looked
+        // stuck on the first picture ever chosen — which is precisely what it
+        // did. Size and modification date make a different picture a different
+        // key; the prefix then drops the picture that is no longer there, so
+        // this cannot hoard a texture per picture ever chosen.
+        let stamp = (try? FileManager.default.attributesOfItem(atPath: expanded)) ?? [:]
+        let modified = (stamp[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
+        let bytes = (stamp[.size] as? NSNumber)?.intValue ?? 0
+        let family = "file:\(expanded)/\(srgb)/"
+        return try cached("\(family)\(bytes)/\(modified)", replacing: family) {
             try makeTexture(from: image, name: expanded, device: device,
                             mipmapped: false, srgb: srgb)
         }

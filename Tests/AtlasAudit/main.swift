@@ -113,4 +113,93 @@ if totalBlank == 0 {
 } else {
     print("\(totalBlank) atlas(es) disagree with Fonts.blankGlyphIndices")
 }
-exit(totalBlank == 0 ? 0 : 1)
+
+// MARK: - The clock's own alphabet, measured
+//
+// Fourteen marks cut out of the film's code by Tools/ClockGlyphs. Twelve are
+// for a clock along a line; the last two are for one written downward, where
+// the first two are wrong.
+//
+// This is geometry, so it is measured rather than eyeballed. A full stop is
+// *supposed* to sit low — along a line that is correct — and how wrong that is
+// down a column only became clear once it was a number: 54 of 64 against the
+// digits' own 31.5, which is not a bit low, it is under the digit above rather
+// than between two. The middle dot has to answer that with a number too.
+
+print("")
+var clockFaults = 0
+func clockCheck(_ label: String, _ passed: Bool, _ detail: @autoclosure () -> String = "") {
+    if passed {
+        print("✓ \(label)\(detail().isEmpty ? "" : "  \(detail())")")
+    } else {
+        clockFaults += 1
+        print("✗ \(label)  \(detail())")
+    }
+}
+
+let clockPath = "\(root)/fonts/\(MatrixConfig.clockCodeFont).png"
+if let (cw, ch, cpx) = loadPixels(clockPath) {
+    let (gx, gy) = MatrixConfig.clockCodeGrid
+    let cellW = cw / gx, cellH = ch / gy
+    let marks = Array(MatrixConfig.clockCodeCharacters)
+
+    /// The ink's bounding box in a cell, read the way the shader reads it.
+    func box(_ index: Int) -> (top: Int, bottom: Int, left: Int, right: Int)? {
+        let ox = (index % gx) * cellW, oy = (index / gx) * cellH
+        var top = cellH, bottom = -1, left = cellW, right = -1
+        for y in 0..<cellH {
+            for x in 0..<cellW {
+                let o = ((oy + y) * cw + ox + x) * 4
+                guard median3(cpx[o], cpx[o + 1], cpx[o + 2]) > 0.5 else { continue }
+                top = min(top, y); bottom = max(bottom, y)
+                left = min(left, x); right = max(right, x)
+            }
+        }
+        return bottom < 0 ? nil : (top, bottom, left, right)
+    }
+    func centre(_ index: Int) -> Double? {
+        box(index).map { Double($0.top + $0.bottom) / 2 }
+    }
+    func cell(_ character: Character) -> Int? { marks.firstIndex(of: character) }
+
+    clockCheck("the clock's alphabet is all there",
+               marks.count == 14 && (0..<marks.count).allSatisfy { box($0) != nil },
+               "\(marks.count) marks, blanks at "
+                 + "\((0..<marks.count).filter { box($0) == nil })")
+
+    let digitLine = (0...9).compactMap { centre(cell(Character(String($0))) ?? -1) }
+    let digits = digitLine.reduce(0, +) / Double(max(1, digitLine.count))
+
+    if let dot = cell("·").flatMap(centre), let stop = cell(".").flatMap(centre) {
+        // The whole point of the mark, and the one thing that could not be
+        // taken on trust: a dot between two stacked digits has to sit on the
+        // line those digits are centred on, not on a baseline underneath them.
+        clockCheck("the middle dot sits on the digits' own line",
+                   abs(dot - digits) <= 1,
+                   String(format: "dot at %.1f, digits at %.1f", dot, digits))
+        clockCheck("and is not just the full stop again",
+                   stop - digits > 8,
+                   String(format: "full stop at %.1f, %.1f below the digits", stop, stop - digits))
+    } else {
+        clockCheck("the two dots are both in the atlas", false)
+    }
+
+    if let flat = cell(":").flatMap(box), let turned = cell("︓").flatMap(box) {
+        let flatTall = flat.bottom - flat.top > flat.right - flat.left
+        let turnedWide = turned.right - turned.left > turned.bottom - turned.top
+        clockCheck("the colon stands up and its vertical form lies down",
+                   flatTall && turnedWide,
+                   "upright \(flat.right - flat.left + 1)x\(flat.bottom - flat.top + 1), "
+                     + "turned \(turned.right - turned.left + 1)x\(turned.bottom - turned.top + 1)")
+        clockCheck("and the turned one is on the digits' line too",
+                   abs(Double(turned.top + turned.bottom) / 2 - digits) <= 1,
+                   String(format: "%.1f against %.1f",
+                          Double(turned.top + turned.bottom) / 2, digits))
+    } else {
+        clockCheck("both colons are in the atlas", false)
+    }
+} else {
+    clockCheck("the clock's atlas can be read", false, clockPath)
+}
+
+exit(totalBlank == 0 && clockFaults == 0 ? 0 : 1)

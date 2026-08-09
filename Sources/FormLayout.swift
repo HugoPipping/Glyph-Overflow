@@ -17,15 +17,33 @@ final class ValueSlider: NSObject {
     let key: String
     let decimals: Int
     private let onChange: (String, String) -> Void
+    private let lo: Double
+    private let hi: Double
+    /// Knob to the left is the *high* value.
+    ///
+    /// For a distance, low and high are near and far, and which of those
+    /// belongs on the left is a question about the thing being described, not
+    /// about the number. The stored value is untouched either way: only where
+    /// the knob sits changes, so links and presets are unaffected.
+    private let reversed: Bool
 
     init(key: String, min: Double, max: Double, decimals: Int = 2,
+         reversed: Bool = false,
          onChange: @escaping (String, String) -> Void) {
         self.key = key
         self.decimals = decimals
         self.onChange = onChange
+        self.lo = min
+        self.hi = max
+        self.reversed = reversed
         slider = NSSlider(value: min, minValue: min, maxValue: max,
                           target: nil, action: nil)
         slider.identifier = .init(key)
+        // So the panel's tests can tell which way a knob reads. They drag every
+        // slider in the app and check that what comes back is what was asked
+        // for, and without this a reversed one would be checked against the
+        // wrong number — loosely enough to pass while being quite wrong.
+        slider.tag = reversed ? ValueSlider.reversedTag : 0
         field = NSTextField(string: "")
         field.identifier = .init("value-\(key)")
         field.alignment = .right
@@ -51,10 +69,15 @@ final class ValueSlider: NSObject {
         return 30
     }
 
+    /// The knob's position for a value, and back again. Its own inverse.
+    private func flipped(_ value: Double) -> Double {
+        reversed ? lo + hi - value : value
+    }
+
     var value: Double {
-        get { slider.doubleValue }
+        get { flipped(slider.doubleValue) }
         set {
-            slider.doubleValue = newValue
+            slider.doubleValue = flipped(newValue)
             field.stringValue = ValueSlider.format(newValue, decimals: decimals)
         }
     }
@@ -70,7 +93,7 @@ final class ValueSlider: NSObject {
     }
 
     @objc private func slid(_ sender: NSSlider) {
-        field.stringValue = ValueSlider.format(sender.doubleValue, decimals: decimals)
+        field.stringValue = ValueSlider.format(flipped(sender.doubleValue), decimals: decimals)
         onChange(key, field.stringValue)
     }
 
@@ -80,13 +103,16 @@ final class ValueSlider: NSObject {
             sender.stringValue = ValueSlider.format(slider.doubleValue, decimals: decimals)
             return
         }
-        slider.doubleValue = asked            // NSSlider pins to its own range
+        slider.doubleValue = flipped(asked)   // NSSlider pins to its own range
         sender.stringValue = ValueSlider.format(asked, decimals: decimals)
         // What was typed, not what the knob could reach: the box is allowed to
         // hold values outside the slider's range, and rounding it back to the
         // knob's position would throw away exactly what was being asked for.
         onChange(key, ValueSlider.format(asked, decimals: decimals))
     }
+
+    /// Marks a slider whose left end is its high value. See `reversed`.
+    static let reversedTag = 7
 
     static func format(_ value: Double, decimals: Int) -> String {
         decimals <= 0 ? String(Int(value.rounded()))
@@ -172,13 +198,17 @@ final class FormLayout {
         return button
     }
 
-    func note(_ text: String) {
+    /// A line of small grey explanation. Returned so it can be one that changes
+    /// — several notes say something only in a particular mode.
+    @discardableResult
+    func note(_ text: String) -> NSTextField {
         let label = NSTextField(labelWithString: text)
         label.font = .systemFont(ofSize: 10)
         label.textColor = .tertiaryLabelColor
         label.frame = NSRect(x: labelX, y: y, width: 500, height: 14)
         content.addSubview(label)
         y -= 20
+        return label
     }
 
     func label(_ text: String) {
@@ -213,10 +243,11 @@ final class FormLayout {
     }
 
     func slider(_ title: String, _ key: String,
-                min: Double, max: Double, decimals: Int = 2) -> ValueSlider {
+                min: Double, max: Double, decimals: Int = 2,
+                reversed: Bool = false) -> ValueSlider {
         label(title)
         let s = ValueSlider(key: key, min: min, max: max, decimals: decimals,
-                            onChange: onSlider)
+                            reversed: reversed, onChange: onSlider)
         y -= s.place(in: content, x: controlX, y: y, width: controlWidth)
         return s
     }

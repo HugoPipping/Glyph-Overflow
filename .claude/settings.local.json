@@ -50,7 +50,8 @@
       "Bash(sed -i '' 's/^test: test-config test-settings$/test: test-config test-settings test-atlas/' Makefile)",
       "Bash(sed -i '' 's/test test-config test-settings clean uninstall$/test test-config test-settings test-atlas clean uninstall/' Makefile)",
       "Bash(make test-atlas *)",
-      "Bash(MATRIX_METALLIB=__TRACKED_VAR__/build/default.metallib MATRIX_RESOURCES=__TRACKED_VAR__/Resources ./build/preview --capture __TRACKED_VAR__/palimpsest.png --config version=palimpsest --time 8 --warmup 300 --size 480x300)"
+      "Bash(MATRIX_METALLIB=__TRACKED_VAR__/build/default.metallib MATRIX_RESOURCES=__TRACKED_VAR__/Resources ./build/preview --capture __TRACKED_VAR__/palimpsest.png --config version=palimpsest --time 8 --warmup 300 --size 480x300)",
+      "mcp__visualize__show_widget"
     ]
   }
 }

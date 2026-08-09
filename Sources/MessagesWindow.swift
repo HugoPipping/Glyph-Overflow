@@ -15,6 +15,7 @@ final class MessagesWindow: NSObject, NSWindowDelegate, NSTextViewDelegate {
     private var messagesView: NSTextView!
     private var showCheck: NSButton!
     private var stylePopup: NSPopUpButton!
+    private var corridorNote: NSTextField!
     private var orientationPopup: NSPopUpButton!
     private var orderPopup: NSPopUpButton!
     private var placementPopup: NSPopUpButton!
@@ -33,7 +34,7 @@ final class MessagesWindow: NSObject, NSWindowDelegate, NSTextViewDelegate {
     private var colorPopup: NSPopUpButton!
     private var warningLabel: NSTextField!
 
-    static let styles = ["shape", "letters"]
+    static let styles = ["shape", "glyphs"]
     static let placements = ["random", "centre"]
     static let orientations = ["horizontal", "vertical"]
     static let orders = ["sequential", "random"]
@@ -98,6 +99,8 @@ final class MessagesWindow: NSObject, NSWindowDelegate, NSTextViewDelegate {
         form.note("One per line.")
 
         stylePopup = form.popup("Style", MessagesWindow.styles, "messageStylePopup")
+        corridorNote = form.note("")
+        corridorNote.toolTip = "In 3D the style and direction are fixed: a phrase is written down one column, because a column's distance is fixed by which column it is. Anything spanning columns \u{2014} a horizontal line, or a shape \u{2014} lands at a different distance per letter."
         orientationPopup = form.popup("Direction", MessagesWindow.orientations,
                                       "messageOrientationPopup")
         orientationPopup.toolTip = "Vertical phrases are one drop's work: the phrase waits "
@@ -112,7 +115,7 @@ final class MessagesWindow: NSObject, NSWindowDelegate, NSTextViewDelegate {
         revealPopup.toolTip = "cursor waits for one of the rain's own drops and lets it "
             + "write the phrase as it falls past — so a phrase appears when the rain gets "
             + "to it, not on a schedule. fade brings the whole message up at once, which is "
-            + "easier to read and exactly timed. Letters style only."
+            + "easier to read and exactly timed. Glyphs style only."
         sizeSlider = form.slider("Size", "messageSize", min: 0.05, max: 0.8)
         everyField = form.numberField("One every (s)", "messageEveryField")
         everyField.toolTip = "The gap: counted from the end of the last phrase's stay, not "
@@ -142,15 +145,15 @@ final class MessagesWindow: NSObject, NSWindowDelegate, NSTextViewDelegate {
             + "be falling through them. At the right they are lit whether or not anything "
             + "is there."
         fadeSlider = form.slider("Fade (s)", "messageFade", min: 0.05, max: 8)
-        fadeSlider.toolTip = "Shape style only. In letters style a phrase lights the "
+        fadeSlider.toolTip = "Shape style only. In glyphs style a phrase lights the "
             + "instant the drop leaves the cell and fades over the rain's own trail, "
             + "neither of which has a setting."
         fontPopup = form.popup("Typeface",
                                [ClockWindow.defaultFontItem] + FontOutlines.installedFamilies(),
                                "messageFontPopup")
-        letterSizeSlider = form.slider("Letter size", "messageLetterSize",
+        letterSizeSlider = form.slider("Glyph size", "messageLetterSize",
                                        min: 0.4, max: 1.6)
-        letterSizeSlider.toolTip = "How large the letters are drawn, against the film's own code. 1 puts capitals at the height of a code glyph, which is what makes written text sit in the rain rather than beside it. Latin letters carry more detail per glyph than the code does, so matching it exactly can read as shouting. Letters style only, and a change rebuilds the alphabet."
+        letterSizeSlider.toolTip = "How large the letters are drawn, against the film's own code. 1 puts capitals at the height of a code glyph, which is what makes written text sit in the rain rather than beside it. Latin letters carry more detail per glyph than the code does, so matching it exactly can read as shouting. Glyphs style only, and a change rebuilds the alphabet."
         boldCheck = form.check("Bold", "messageBoldCheck")
         boldCheck.toolTip = "Uses the family's own bold face. Very heavy faces can close "
             + "up the holes in a, e and g at the atlas's cell size."
@@ -169,7 +172,7 @@ final class MessagesWindow: NSObject, NSWindowDelegate, NSTextViewDelegate {
         showCheck.state = config.showMessages ? .on : .off
         if messagesView.string != config.messages { messagesView.string = config.messages }
         stylePopup.selectItem(withTitle:
-            MessagesWindow.styles.contains(config.messageStyle) ? config.messageStyle : "letters")
+            MessagesWindow.styles.contains(config.messageStyle) ? config.messageStyle : "glyphs")
         orientationPopup.selectItem(withTitle:
             MessagesWindow.orientations.contains(config.messageOrientation)
                 ? config.messageOrientation : "horizontal")
@@ -199,23 +202,29 @@ final class MessagesWindow: NSObject, NSWindowDelegate, NSTextViewDelegate {
                 ? config.messageColorSource : "palette")
 
         let on = config.showMessages
-        let rainWritten = config.messageStyle == "letters" && config.messageReveal == "cursor"
+        let rainWritten = config.messageStyle == "glyphs" && config.messageReveal == "cursor"
         for control in [stylePopup, orderPopup, placementPopup,
                         everyField, holdField, fontPopup, colorPopup] as [NSControl] {
             control.isEnabled = on
         }
         // A shape is drawn as a shape: there is no writing to run downward, so
         // there is no direction to choose.
-        orientationPopup.isEnabled = on && config.messageStyle == "letters"
+        // Volumetric folds both to one answer; these read the effective config,
+        // so they already show what will happen rather than what was asked for.
+        let inCorridor = config.volumetric
+        corridorNote.stringValue = inCorridor && on
+            ? "3D: written down one column, in glyphs — see the tooltip." : ""
+        stylePopup.isEnabled = on && !inCorridor
+        orientationPopup.isEnabled = on && config.messageStyle == "glyphs" && !inCorridor
         boldCheck.isEnabled = on
-        revealPopup.isEnabled = on && config.messageStyle == "letters"
+        revealPopup.isEnabled = on && config.messageStyle == "glyphs"
         sizeSlider.isEnabled = on && config.messageStyle == "shape"
         // The fade only exists in shape style; glyph-space phrases take the
         // rain's own trail.
         fadeSlider.isEnabled = on && config.messageStyle == "shape"
-        // Letters style only: a shape is picked out of the grid and has a
+        // Glyphs style only: a shape is picked out of the grid and has a
         // size of its own already.
-        letterSizeSlider.isEnabled = on && config.messageStyle == "letters"
+        letterSizeSlider.isEnabled = on && config.messageStyle == "glyphs"
         legibilitySlider.isEnabled = on
         corruptSlider.isEnabled = on && rainWritten
         exitPopup.isEnabled = on && rainWritten
@@ -225,7 +234,7 @@ final class MessagesWindow: NSObject, NSWindowDelegate, NSTextViewDelegate {
            config.numColumns < ClockWindow.columnsNeededForShape {
             warningLabel.stringValue = "Only \(config.numColumns) columns: shape style needs "
                 + "about \(ClockWindow.columnsNeededForShape) to make a readable letter. "
-                + "Raise Columns in the settings panel, or use letters style."
+                + "Raise Columns in the settings panel, or use glyphs style."
         } else {
             warningLabel.stringValue = ""
         }
@@ -246,7 +255,7 @@ final class MessagesWindow: NSObject, NSWindowDelegate, NSTextViewDelegate {
         case showCheck:
             settings.set("showMessages", showCheck.state == .on ? nil : "false")
         case stylePopup:
-            settings.set("messageStyle", pick(stylePopup, default: "letters"))
+            settings.set("messageStyle", pick(stylePopup, default: "glyphs"))
         case orientationPopup:
             settings.set("messageOrientation", pick(orientationPopup, default: "horizontal"))
         case orderPopup:

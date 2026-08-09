@@ -70,15 +70,22 @@ struct RainUniforms {
     float rippleSpeed;
     float rippleThickness;
 
-    float dofStrength;
-    float focalDepth;
-    float focalRange;
+    // The band of depth this pass draws, and how far its edges bleed into the
+    // neighbouring bands. See rainVertex.
+    float sliceLo;
+    float sliceHi;
+    float sliceFade;
     float wordLegibility;  // how hard written text insists on being read
     float clockLegibility;
     float legibilityPad;   // keeps the scalar count even; see RainUniforms.swift
 
     float layerBrightness;  // this sheet of rain, relative to the main one
-    float layerBlur;        // and how far out of focus it is
+    // How far out of focus a sheet is no longer travels here: it is done to
+    // the whole sheet after the fact, so only Swift needs to know it.
+    // Was `layerBlur`, and then briefly the depth-of-field pass's yardstick.
+    // Neither reaches the shader now: a sheet's blur is done to the whole sheet
+    // afterwards, and the per-glyph blur is back inside the cell.
+    float _layerPad1;
     float _pad2;
     float _pad3;
 
@@ -492,6 +499,10 @@ struct RainVaryings {
     float4 symbol;
     float4 effect;
     float depth;
+    /// How much of this quad's light belongs to this pass. One in the middle of
+    /// the band, tapering to nothing at its edges, so a column crossing from
+    /// one band to the next hands its light over rather than jumping.
+    float share;
 };
 
 // [tl, tr, br, tl, br, bl] — same winding as the original's quadVertices.
@@ -521,20 +532,83 @@ vertex RainVaryings rainVertex(uint vertexID [[vertex_id]],
     float2 aCorner = kQuadCorners[cornerIndex];
 
     RainVaryings out;
-    out.uv = (aPosition + aCorner) * u.quadSize;
 
-    float2 stateUV = aPosition * u.quadSize;
-    out.raindrop = raindropState.sample(stateSampler, stateUV);
-    out.symbol   = symbolState.sample(stateSampler, stateUV);
-    out.effect   = effectState.sample(stateSampler, stateUV);
-
+    // How far along this column is, and whether this pass is the one that draws
+    // it.
+    //
+    // **A column is the unit of depth here.** `aPosition.x` is the column and
+    // nothing else feeds the hash, so every glyph in a column shares one depth
+    // and the whole column slides forward together. That is what makes a slice
+    // of depth a sensible thing to render on its own: it is a set of whole
+    // columns, and a column is never half in and half out except by the
+    // deliberate fade below.
+    //
+    // The blur wants columns grouped by *how blurred* they are, and a handful
+    // of bands is enough for that — but a column crossing a band boundary would
+    // jump between two blur widths, and since depth moves continuously with
+    // time it would jump over and over. So the bands overlap: inside the fade a
+    // column is drawn by **both** passes, with shares that sum to one, and its
+    // light crosses over gradually instead.
+    //
+    // Computed before anything else so a quad this pass does not want costs a
+    // hash, a fract and a degenerate triangle — not three state-texture reads.
     float quadDepth = 0.0;
     out.depth = 0.0;
+    out.share = 1.0;
     if (u.volumetric != 0) {
         float startDepth = randomFloat(float2(aPosition.x, 0.0));
         quadDepth = fract(startDepth + u.time * u.animationSpeed * u.forwardSpeed);
         out.depth = quadDepth;
+
+        if (u.sliceFade > 0.0) {
+            // The ramps are **centred on the band's edges**, not laid outside
+            // them, and that is the whole trick. Two neighbouring bands then
+            // ramp across the same stretch of depth in opposite directions, so
+            // their shares sum to exactly one everywhere and a column loses
+            // nothing on the way across. Ramps laid outside the edges would
+            // overlap at full strength and the column would brighten as it
+            // passed a boundary.
+            float ramp = 2.0 * u.sliceFade;
+            float rising = saturate((quadDepth - (u.sliceLo - u.sliceFade)) / ramp);
+            float falling = saturate(((u.sliceHi + u.sliceFade) - quadDepth) / ramp);
+            out.share = min(rising, falling);
+            if (out.share <= 0.0) {
+                // Behind the camera and the same point for all six corners, so
+                // the triangles have no area and are thrown away early.
+                out.position = float4(0.0, 0.0, -2.0, 1.0);
+                out.uv = float2(0.0);
+                out.raindrop = float4(0.0);
+                out.symbol = float4(0.0);
+                out.effect = float4(0.0);
+                return out;
+            }
+        }
     }
+
+    out.uv = (aPosition + aCorner) * u.quadSize;
+
+    // The half is what stops a quad reading the cell above it.
+    //
+    // Volumetric mode reads each cell's state once, here, and hands it to the
+    // fragment shader — the 2D path samples per fragment instead, which is why
+    // this only ever went wrong in 3D. A nearest sample takes the texel at
+    // floor(uv * size), so the corner of cell j, at j * (1/rows), sits exactly
+    // on the boundary between j-1 and j. `quadSize` is a rounded Float, so
+    // j * (1/rows) * rows lands a hair under j about as often as on it, and the
+    // sample falls into the cell above. Whole rows, always the same ones for a
+    // given grid, drew their neighbour's glyph: "wake up neo" came out as
+    // "wwke uu nee", each wrong letter a copy of the one before it.
+    //
+    // The original does the same thing, and hides it: the miss depends on how
+    // 1/rows rounds, and the default 80 rows happens to be one of the sizes
+    // that divides cleanly. 2592 of the first 4096 grid sizes do not — 100,
+    // 200 and 400 among them — so raising the column count walked into it.
+    // Aiming at the centre of the cell leaves half a texel of slack, which no
+    // grid size in that range comes close to spending.
+    float2 stateUV = (aPosition + 0.5) * u.quadSize;
+    out.raindrop = raindropState.sample(stateSampler, stateUV);
+    out.symbol   = symbolState.sample(stateSampler, stateUV);
+    out.effect   = effectState.sample(stateSampler, stateUV);
 
     float2 position = (aPosition * float2(1.0, u.glyphVerticalSpacing)
                        + aCorner * float2(u.density, 1.0)) * u.quadSize;
@@ -558,17 +632,6 @@ vertex RainVaryings rainVertex(uint vertexID [[vertex_id]],
 
     out.position = pos;
     return out;
-}
-
-/// How far out of focus a glyph at this depth is, 0...1.
-///
-/// Volumetric only — in 2D every glyph sits on the same plane, so there is
-/// nothing to defocus.
-static inline float defocusAmount(float depth, constant RainUniforms &u) {
-    if (u.volumetric == 0 || u.dofStrength <= 0.0) { return 0.0; }
-    float distance = abs(depth - u.focalDepth);
-    float beyondSharp = max(0.0, distance - u.focalRange);
-    return clamp(beyondSharp / max(1.0 - u.focalRange, 0.001), 0.0, 1.0) * u.dofStrength;
 }
 
 /// Screen uv → picture uv, filling the screen without distorting the picture.
@@ -622,15 +685,6 @@ static inline float2 getSymbolUV(float index, float2 gridSize) {
     return float2(symbolX, symbolY);
 }
 
-/// Eight points on a disc, for the defocus taps. Fixed rather than random so
-/// a still frame does not shimmer.
-constant float2 kDefocusTaps[8] = {
-    float2( 1.000,  0.000), float2( 0.707,  0.707),
-    float2( 0.000,  1.000), float2(-0.707,  0.707),
-    float2(-1.000,  0.000), float2(-0.707, -0.707),
-    float2( 0.000, -1.000), float2( 0.707, -0.707)
-};
-
 /// Resolves one MSDF sample at a position inside the glyph's own cell.
 ///
 /// Taps that fall outside the cell return nothing rather than sampling, which
@@ -666,51 +720,13 @@ static inline float sampleGlyphCoverage(texture2d<float> atlas,
     return clamp(screenPxRange * (signedDistance - 0.5) + 0.5, 0.0, 1.0);
 }
 
-/// Coverage for one glyph, blurred by `defocus`.
-///
-/// The blur is done by **averaging several sharp samples** across a disc, not
-/// by widening the distance field's edge. Widening looks like the obvious
-/// approach and was the first thing tried here — but an MSDF only stores
-/// distance within a few texels of the outline, so past that the field
-/// saturates and the glyph collapses into a flat rectangle the size of its
-/// cell. Multi-tap has no such ceiling.
-static inline float blurredCoverage(texture2d<float> atlas,
-                                    float2 localUV,
-                                    float2 cell,
-                                    float2 gridSize,
-                                    float2 atlasSize,
-                                    float pxRange,
-                                    float defocus,
-                                    float2 atlasStep) {
-    if (defocus <= 0.02) {
-        return sampleGlyphCoverage(atlas, localUV, cell, gridSize, atlasSize,
-                                   pxRange, atlasStep);
-    }
-
-    // Radius in cell units. A whole cell wide at full defocus would smear a
-    // glyph across its neighbours' space, so this stays well under that.
-    float radius = defocus * 0.30;
-
-    float total = sampleGlyphCoverage(atlas, localUV, cell, gridSize, atlasSize,
-                                      pxRange, atlasStep);
-    for (int i = 0; i < 8; i++) {
-        total += sampleGlyphCoverage(atlas, localUV + kDefocusTaps[i] * radius,
-                                     cell, gridSize, atlasSize, pxRange, atlasStep);
-        // A second, tighter ring keeps the middle from hollowing out.
-        total += sampleGlyphCoverage(atlas, localUV + kDefocusTaps[i] * radius * 0.5,
-                                     cell, gridSize, atlasSize, pxRange, atlasStep);
-    }
-    return total / 17.0;
-}
-
 static inline float2 getSymbol(float2 uv, float index,
                                constant RainUniforms &u,
                                texture2d<float> glyphMSDF,
                                texture2d<float> glintMSDF,
                                texture2d<float> messageMSDF,
                                texture2d<float> clockMSDF,
-                               float kind,
-                               float defocus) {
+                               float kind) {
     float2 gridUV = uv * float2(u.numColumns, u.numRows);
 
     // How far one screen pixel travels across a cell, measured *before* the
@@ -737,10 +753,10 @@ static inline float2 getSymbol(float2 uv, float index,
         float2 size = fromClock ? u.clockMSDFSize : u.messageMSDFSize;
         float2 cell = getSymbolUV(index, grid);
         float coverage = fromClock
-            ? blurredCoverage(clockMSDF, uv, cell, grid, size, u.msdfPxRange,
-                              defocus, cellStep / grid)
-            : blurredCoverage(messageMSDF, uv, cell, grid, size, u.msdfPxRange,
-                              defocus, cellStep / grid);
+            ? sampleGlyphCoverage(clockMSDF, uv, cell, grid, size, u.msdfPxRange,
+                                  cellStep / grid)
+            : sampleGlyphCoverage(messageMSDF, uv, cell, grid, size, u.msdfPxRange,
+                                  cellStep / grid);
         return float2(coverage, 0.0);
     }
 
@@ -748,11 +764,11 @@ static inline float2 getSymbol(float2 uv, float index,
     float2 atlasStep = cellStep / u.glyphTextureGridSize;
 
     float2 symbol = float2(0.0);
-    symbol.r = blurredCoverage(glyphMSDF, uv, cell, u.glyphTextureGridSize,
-                               u.glyphMSDFSize, u.msdfPxRange, defocus, atlasStep);
+    symbol.r = sampleGlyphCoverage(glyphMSDF, uv, cell, u.glyphTextureGridSize,
+                                   u.glyphMSDFSize, u.msdfPxRange, atlasStep);
     if (u.isolateGlint != 0) {
-        symbol.g = blurredCoverage(glintMSDF, uv, cell, u.glyphTextureGridSize,
-                                   u.glintMSDFSize, u.msdfPxRange, defocus, atlasStep);
+        symbol.g = sampleGlyphCoverage(glintMSDF, uv, cell, u.glyphTextureGridSize,
+                                       u.glintMSDFSize, u.msdfPxRange, atlasStep);
     }
     return symbol;
 }
@@ -847,10 +863,6 @@ fragment float4 rainFragment(RainVaryings in [[stage_in]],
     float4 symbolData   = vol ? in.symbol   : symbolState.sample(stateSampler, uv);
     float4 effectData   = vol ? in.effect   : effectState.sample(stateSampler, uv);
 
-    // A faux-3D sheet can be out of focus as a whole, on top of any
-    // depth-of-field the volumetric mode is applying to individual glyphs.
-    float defocus = max(defocusAmount(in.depth, u), u.layerBlur);
-
     float emphasis = symbolData.a;
     float kind = symbolData.b;
     // Only a letter carries the cursor flag; in a cycling cell that channel is
@@ -860,13 +872,14 @@ fragment float4 rainFragment(RainVaryings in [[stage_in]],
                                       cellIsClock(kind),
                                       in.depth, uv, u, baseTexture, glintTexture);
 
-    // A defocused glyph spreads the same light over a wider area, so it also
-    // gets dimmer. Without this, blurred glyphs read as brighter smudges
-    // rather than as out-of-focus ones.
-    brightness *= 1.0 - defocus * 0.55;
-
+    // Nothing is blurred here. Every glyph is drawn sharp, and whatever blur a
+    // pass wants is done to the finished picture of that pass — the same
+    // arrangement for a faux-3D sheet as for a slice of volumetric depth. A
+    // blur applied inside the cell can never spread light past the cell, since
+    // the neighbouring cell of the atlas holds an unrelated character, and past
+    // about a third of a cell that shows as a grid of soft squares.
     float2 symbol = getSymbol(uv, symbolData.r, u, glyphMSDF, glintMSDF,
-                              messageMSDF, clockMSDF, kind, defocus);
+                              messageMSDF, clockMSDF, kind);
 
     if (u.showDebugView != 0) {
         float3 debug = float3(
@@ -877,7 +890,11 @@ fragment float4 rainFragment(RainVaryings in [[stage_in]],
         return float4(debug, 1.0);
     }
 
-    return float4(brightness.rg * symbol.r, brightness.b * symbol.g, 0.0);
+    // The share last, after `getBrightness` has done its thresholds and curves.
+    // Splitting a column's light between two passes only works if the split is
+    // of the *light* — halving something on its way into a threshold would
+    // change what the threshold does, and the two halves would not add back up.
+    return float4(brightness.rg * symbol.r, brightness.b * symbol.g, 0.0) * in.share;
 }
 
 // MARK: - Palette pass
@@ -1117,6 +1134,77 @@ fragment float4 mirrorFragment(ScreenVaryings in [[stage_in]],
 fragment float4 blitFragment(ScreenVaryings in [[stage_in]],
                              texture2d<float> tex [[texture(0)]]) {
     return float4(tex.sample(linearSampler, in.uv).rgb, 1.0);
+}
+
+// MARK: - Blurring a whole sheet
+//
+// A faux-3D sheet is out of focus *as a whole*, so there is nothing per-pixel
+// to work out and the blur does not belong inside the glyph at all.
+//
+// It used to be there, and could not work. The rain draws one glyph per grid
+// cell, and a tap that leaves the cell has to return nothing, because the
+// neighbouring cell of the atlas holds an unrelated character. But the screen
+// cell and the atlas cell are the same cell, so light could never cross a cell
+// boundary: every blurred glyph was clipped to its own square, and at any
+// serious blur the squares tiled the screen. No kernel fixes that — a blur has
+// to spread light past the thing it is blurring, and that arrangement forbids
+// it by construction.
+//
+// So the sheet is drawn sharp into a target of its own and blurred afterwards,
+// where there are no cells left to be trapped in — only pixels.
+//
+// **Separable.** A Gaussian is the one blur that can be done as a horizontal
+// pass and then a vertical one and come out identical to the round kernel, so
+// a disc of r² taps becomes two lines of r. Weights are computed rather than
+// tabulated, because the radius changes with the slider.
+//
+// **Half resolution.** The sheet is rendered at half size to begin with. It is
+// about to be blurred, so the detail being thrown away is detail that would
+// have been destroyed a moment later, and it makes both the rain pass and the
+// blur cost a quarter of what they would.
+
+struct SheetBlurUniforms {
+    float2 direction;   // (1,0) then (0,1)
+    float2 texelSize;   // 1 / the source's size, in the source's own pixels
+    float radius;       // in those same pixels
+};
+
+fragment float4 sheetBlurFragment(ScreenVaryings in [[stage_in]],
+                                  constant SheetBlurUniforms &u [[buffer(0)]],
+                                  texture2d<float> tex [[texture(0)]]) {
+    if (u.radius <= 0.5) { return tex.sample(linearSampler, in.uv); }
+
+    // One tap per pixel out to the radius, capped. Past the cap the taps
+    // spread out instead of multiplying, which costs a little smoothness at
+    // the very top of the slider and keeps the cost bounded.
+    int reach = clamp(int(ceil(u.radius)), 1, 16);
+    float step = u.radius / float(reach);
+
+    // Three standard deviations to the radius: past that a Gaussian is worth
+    // less than a thousandth of its peak, so the cut is invisible.
+    float sigma = max(u.radius / 3.0, 0.5);
+    float2 offset = u.direction * u.texelSize * step;
+
+    float4 total = tex.sample(linearSampler, in.uv);
+    float weightTotal = 1.0;
+    for (int i = 1; i <= reach; i++) {
+        float d = float(i) * step;
+        float w = exp(-0.5 * d * d / (sigma * sigma));
+        total += (tex.sample(linearSampler, in.uv + offset * float(i))
+                + tex.sample(linearSampler, in.uv - offset * float(i))) * w;
+        weightTotal += 2.0 * w;
+    }
+    // Normalised, so the sheet keeps the light it had: a glyph spread over
+    // more pixels is dimmer in each of them by exactly as much as it is wider.
+    return total / weightTotal;
+}
+
+/// Adds a finished sheet to the rain. Alpha stays out of it — the rain's
+/// fourth channel carries how far out of focus each pixel is, and a sheet that
+/// has already been blurred has nothing left to say about that.
+fragment float4 sheetCompositeFragment(ScreenVaryings in [[stage_in]],
+                                       texture2d<float> tex [[texture(0)]]) {
+    return float4(tex.sample(linearSampler, in.uv).rgb, 0.0);
 }
 
 // MARK: - Background picture

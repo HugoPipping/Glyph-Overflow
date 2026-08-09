@@ -77,13 +77,41 @@ enum ConfigParams {
         let apply: (String) -> ((inout MatrixConfig) -> Void)?
     }
 
+    /// How far a number is allowed to go when nothing narrower is stated.
+    ///
+    /// Most settings name their own range; the rest used to have none at all,
+    /// which meant a pasted `fallSpeed=1e309` stored **infinity** and every
+    /// frame afterwards multiplied by it. A screensaver takes whatever a link
+    /// hands it, from a stranger or from a typo, so "no range" cannot mean "any
+    /// number at all". A million is far outside anything meaningful here and
+    /// still leaves every honest value untouched.
+    static let numberBackstop = 1_000_000.0
+
     private static func number(_ key: String,
-                               lo: Double = -.infinity,
-                               hi: Double = .infinity,
+                               lo: Double = -numberBackstop,
+                               hi: Double = numberBackstop,
                                _ set: @escaping (inout MatrixConfig, Double) -> Void) -> ParamSpec {
         ParamSpec(key: key) { s in
             guard let v = jsParseFloat(s) else { return nil }
+            // The clamp is what stops an infinity, now that the default range
+            // is finite: clamp(inf, -backstop, backstop) is the backstop. An
+            // explicit `guard v.isFinite` sat here for a while and no test
+            // could reach it, so it went.
             let clamped = clamp(v, lo, hi)
+            return { c in set(&c, clamped) }
+        }
+    }
+
+    /// A whole number with a range, for the few settings that size something.
+    ///
+    /// Kept separate from `number` because these do not describe a look — they
+    /// decide how many rows of texture to allocate, and a bad one is not an odd
+    /// picture but a dead process.
+    private static func count(_ key: String, lo: Int, hi: Int,
+                              _ set: @escaping (inout MatrixConfig, Int) -> Void) -> ParamSpec {
+        ParamSpec(key: key) { s in
+            guard let v = jsParseInt(s) else { return nil }
+            let clamped = max(lo, min(hi, v))
             return { c in set(&c, clamped) }
         }
     }
@@ -110,12 +138,21 @@ enum ConfigParams {
         t["effect"] = text("effect") { c, v in c.effect = v }
         t["camera"] = flag("useCamera") { c, v in c.useCamera = v }
 
-        t["numColumns"] = ParamSpec(key: "numColumns") { s in
-            guard let v = jsParseInt(s) else { return nil }
-            return { c in c.numColumns = v }
-        }
-        t["density"] = number("density", lo: 0) { c, v in c.density = v }
-        t["resolution"] = number("resolution") { c, v in c.resolution = v }
+        // The grid, and the one setting that could kill the process outright.
+        // `numColumns=0` asked Metal for a texture of height zero and
+        // `numColumns=-1` for one of height 18,446,744,073,709,551,615; both
+        // are assertion failures inside Metal, which does not throw — it aborts.
+        // One number in a pasted link took the whole screensaver down with it.
+        // The ceiling is the largest grid that still renders comfortably; the
+        // renderer clamps again where the number is *used*, because that is
+        // where the texture is actually made.
+        t["numColumns"] = count("numColumns", lo: 1, hi: 4096) { c, v in c.numColumns = v }
+        // Density multiplies the column count in volumetric mode, so it sizes
+        // buffers too; resolution scales the whole render target against the
+        // drawable, and a large one asks Metal for a texture wider than it
+        // will make. Both are ranges the settings panel already offers.
+        t["density"] = number("density", lo: 0, hi: 8) { c, v in c.density = v }
+        t["resolution"] = number("resolution", lo: 0.05, hi: 2) { c, v in c.resolution = v }
         t["animationSpeed"] = number("animationSpeed") { c, v in c.animationSpeed = v }
         t["forwardSpeed"] = number("forwardSpeed") { c, v in c.forwardSpeed = v }
         t["cycleSpeed"] = number("cycleSpeed") { c, v in c.cycleSpeed = v }
@@ -123,10 +160,13 @@ enum ConfigParams {
         t["raindropLength"] = number("raindropLength") { c, v in c.raindropLength = v }
 
         // The only parameter that changes units: degrees in, radians stored.
-        t["slant"] = ParamSpec(key: "slant") { s in
-            guard let v = jsParseFloat(s) else { return nil }
-            return { c in c.slant = v * .pi / 180 }
-        }
+        // Bounded in degrees, before the conversion — a full turn either way is
+        // every slant there is, and any number of turns past that is the same
+        // picture arrived at more slowly. Built on `number` rather than by hand
+        // so it cannot miss the checks the other hundred and seventy-nine get;
+        // written by hand it was the one parameter that still accepted an
+        // infinity.
+        t["slant"] = number("slant", lo: -360, hi: 360) { c, v in c.slant = v * .pi / 180 }
 
         t["bloomSize"] = number("bloomSize", lo: 0, hi: 1) { c, v in c.bloomSize = v }
         t["bloomStrength"] = number("bloomStrength", lo: 0, hi: 1) { c, v in c.bloomStrength = v }
@@ -176,26 +216,47 @@ enum ConfigParams {
             ("layer1FallSpeed", { c, v in c.layer1FallSpeed = v }),
             ("layer1Drops", { c, v in c.layer1Drops = v }),
             ("layer1CycleSpeed", { c, v in c.layer1CycleSpeed = v }),
-            ("layer1Blur", { c, v in c.layer1Blur = v }),
             ("layer2Scale", { c, v in c.layer2Scale = v }),
             ("layer2Brightness", { c, v in c.layer2Brightness = v }),
             ("layer2FallSpeed", { c, v in c.layer2FallSpeed = v }),
             ("layer2Drops", { c, v in c.layer2Drops = v }),
             ("layer2CycleSpeed", { c, v in c.layer2CycleSpeed = v }),
-            ("layer2Blur", { c, v in c.layer2Blur = v }),
             ("frontScale", { c, v in c.frontScale = v }),
             ("frontBrightness", { c, v in c.frontBrightness = v }),
             ("frontFallSpeed", { c, v in c.frontFallSpeed = v }),
             ("frontDrops", { c, v in c.frontDrops = v }),
             ("frontCycleSpeed", { c, v in c.frontCycleSpeed = v }),
+        ] as [(String, (inout MatrixConfig, Double) -> Void)] {
+            // A floor rather than nought, because none of these means anything
+            // at nought: a sheet of no size, no brightness or no drops is a
+            // sheet that is not there, and there is a switch for that.
+            t[name] = number(name, lo: 0.02, hi: 8, apply)
+        }
+
+        // Blur is the exception, and it was sharing the floor above — so a
+        // sheet could be made *nearly* sharp and never sharp, however far left
+        // the slider went. Nought is the one value it most obviously needs.
+        for (name, apply) in [
+            ("layer1Blur", { (c: inout MatrixConfig, v: Double) in c.layer1Blur = v }),
+            ("layer2Blur", { c, v in c.layer2Blur = v }),
             ("frontBlur", { c, v in c.frontBlur = v }),
         ] as [(String, (inout MatrixConfig, Double) -> Void)] {
-            t[name] = number(name, lo: 0.02, hi: 8, apply)
+            t[name] = number(name, lo: 0, hi: 1, apply)
+        }
+
+        // The style that writes one character per cell was called "letters"
+        // until it was called "glyphs" — the panels say glyphs everywhere now,
+        // since that is what the rain is made of and what these actually are.
+        // Every link and preset already saved says the old word, so it is read
+        // as the new one here and nothing downstream needs to know there were
+        // ever two spellings. The same courtesy the words → messages rename got.
+        func writtenStyle(_ value: String) -> String {
+            value == "letters" ? "glyphs" : value
         }
 
         // Words and a clock in the rain. Not in the original.
         t["clock"] = flag("clock") { c, v in c.clock = v }
-        t["clockStyle"] = text("clockStyle") { c, v in c.clockStyle = v }
+        t["clockStyle"] = text("clockStyle") { c, v in c.clockStyle = writtenStyle(v) }
         t["clock24"] = flag("clock24") { c, v in c.clock24 = v }
         t["clockSeconds"] = flag("clockSeconds") { c, v in c.clockSeconds = v }
         t["clockDate"] = flag("clockDate") { c, v in c.clockDate = v }
@@ -211,7 +272,7 @@ enum ConfigParams {
 
         t["messages"] = text("messages") { c, v in c.messages = v }
         t["showMessages"] = flag("showMessages") { c, v in c.showMessages = v }
-        t["messageStyle"] = text("messageStyle") { c, v in c.messageStyle = v }
+        t["messageStyle"] = text("messageStyle") { c, v in c.messageStyle = writtenStyle(v) }
         t["messageSize"] = number("messageSize", lo: 0.05, hi: 1) { c, v in c.messageSize = v }
         t["messagePlacement"] = text("messagePlacement") { c, v in c.messagePlacement = v }
         t["messageOrientation"] = text("messageOrientation") { c, v in c.messageOrientation = v }
@@ -319,9 +380,32 @@ enum ConfigParams {
         t["crtRGBShift"] = number("crtRGBShift", lo: 0, hi: 1) { c, v in c.crtRGBShift = v }
         t["crtAmbient"] = number("crtAmbient", lo: 0, hi: 1) { c, v in c.crtAmbient = v }
 
-        t["dofStrength"] = number("dofStrength", lo: 0, hi: 1) { c, v in c.dofStrength = v }
-        t["focalDepth"] = number("focalDepth", lo: 0, hi: 1) { c, v in c.focalDepth = v }
-        t["focalRange"] = number("focalRange", lo: 0.01, hi: 1) { c, v in c.focalRange = v }
+        t["volumetricTextDepth"] = number("volumetricTextDepth", lo: 0, hi: 1) { c, v in
+            c.volumetricTextDepth = v
+        }
+        t["volumetricTextDepthSpread"] = number("volumetricTextDepthSpread",
+                                                lo: 0.01, hi: 1) { c, v in
+            c.volumetricTextDepthSpread = v
+        }
+        t["volumetricTextOnScreen"] = flag("volumetricTextOnScreen") { c, v in
+            c.volumetricTextOnScreen = v
+        }
+        t["volumetricTextCentreBias"] = number("volumetricTextCentreBias",
+                                               lo: 0, hi: 4) { c, v in
+            c.volumetricTextCentreBias = v
+        }
+        t["volumetricTextMinGlyph"] = number("volumetricTextMinGlyph",
+                                             lo: 0, hi: 0.04) { c, v in
+            c.volumetricTextMinGlyph = v
+        }
+        // The focal-plane model these replace — dofStrength, focalDepth,
+        // focalRange — is gone rather than aliased. They were ours, never the
+        // original's, and a link still carrying them now says so out loud
+        // instead of quietly doing nothing.
+        t["nearBlur"] = number("nearBlur", lo: 0, hi: 1) { c, v in c.nearBlur = v }
+        t["nearBlurFrom"] = number("nearBlurFrom", lo: 0, hi: 0.99) { c, v in
+            c.nearBlurFrom = v
+        }
         t["loops"] = flag("loops") { c, v in c.loops = v }
 
         // In the original this is a remote image URL. Offline, it is a path.
@@ -464,7 +548,8 @@ enum ConfigParams {
     /// They are dropped when building a shareable link rather than sent along
     /// to be silently ignored.
     static let localOnlyParameterNames: Set<String> = [
-        "skipBlankGlyphs", "dofStrength", "focalDepth", "focalRange",
+        "skipBlankGlyphs", "nearBlur", "nearBlurFrom",
+        "volumetricTextDepth", "volumetricTextDepthSpread",
         "background", "backgroundDim", "backgroundBlur",
         "paletteFromBackground", "paletteSaturation",
         "fontFamily", "fontFile", "glyphs",
@@ -617,6 +702,49 @@ enum ConfigParams {
         //     of glyphs coming at you, and running both would be expensive and
         //     incoherent. Asking for layers switches volumetric off.
         if c.hasExtraLayers { c.volumetric = false }
+
+        // 4b-ii. A glint can only be isolated where something says which part
+        //     of a glyph glints, and only one glyph set carries that: the
+        //     resurrections atlas ships a second, `resurrections_glint_msdf`.
+        //     Isolating it is a property of the *version* — trinity, morpheus
+        //     and bugs all ask for it — so any of those three set against any
+        //     other glyph set asks for a glint atlas that does not exist. The
+        //     original has the same two tables and the same absence of a
+        //     guard; there it is a runtime error, here the missing texture
+        //     resolved to a 1×1 placeholder that reads as full coverage
+        //     everywhere, and the screen filled with blown-out streaks.
+        //
+        //     Switching it off is the honest degradation. The alternative —
+        //     glinting off the glyph atlas, so the whole glyph glints — was
+        //     tried and washed the picture out at these versions' glint
+        //     intensities of two and three. Without the atlas there is simply
+        //     no answer to which part of a glyph is the shiny part, and a
+        //     version's palette and rain are worth more than a guess at it.
+        if c.isolateGlint, c.glintMSDF == nil { c.isolateGlint = false }
+
+        // 4c. Volumetric mode can only carry one kind of written text, and the
+        //     geometry decides which. A column's distance and its vertical
+        //     offset are both functions of the column alone — see the two
+        //     `rand(vec2(aPosition.x, …))` lines in `rainVertex` — so anything
+        //     spanning columns is scattered across depths and offsets. A
+        //     horizontal phrase comes out with its letters at different
+        //     distances, which reads as doubled and missing characters, and a
+        //     shape's outline runs off to infinity instead of converging.
+        //
+        //     A phrase down one column shares one depth and one offset, and
+        //     holds together. So volumetric folds text to vertical letters
+        //     rather than drawing something nobody could read.
+        //
+        //     Folded here rather than at each use so a pasted link behaves like
+        //     the panel, and the panel — which shows the effective config —
+        //     says what will actually happen. The stored settings are untouched,
+        //     so turning volumetric off gives them back.
+        if c.volumetric {
+            c.clockStyle = "glyphs"
+            c.messageStyle = "glyphs"
+            c.clockOrientation = "vertical"
+            c.messageOrientation = "vertical"
+        }
 
         // 5. Choosing an effect resets the colours it would otherwise
         //    inherit from the version, unless they were given explicitly.

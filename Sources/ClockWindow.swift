@@ -16,6 +16,7 @@ final class ClockWindow: NSObject, NSWindowDelegate {
     private var form: FormLayout!
     private var showCheck: NSButton!
     private var stylePopup: NSPopUpButton!
+    private var corridorNote: NSTextField!
     private var check24: NSButton!
     private var secondsCheck: NSButton!
     private var dateCheck: NSButton!
@@ -39,7 +40,7 @@ final class ClockWindow: NSObject, NSWindowDelegate {
     /// cut down to the twelve marks a clock needs.
     static let codeFontItem = "(the rain's own code)"
     static let defaultFontItem = "(default — \(MatrixConfig.defaultTextFont))"
-    static let styles = ["shape", "letters"]
+    static let styles = ["shape", "glyphs"]
     static let positions = ["centre", "top", "bottom", "random"]
     static let orientations = ["horizontal", "vertical"]
     static let colours = ["palette", "cursor"]
@@ -91,8 +92,10 @@ final class ClockWindow: NSObject, NSWindowDelegate {
         form.heading("A clock made of rain")
         showCheck = form.check("Show the time", "clockCheck")
         stylePopup = form.popup("Style", ClockWindow.styles, "clockStylePopup")
+        corridorNote = form.note("")
+        corridorNote.toolTip = "In 3D the style and direction are fixed: a phrase is written down one column, because a column's distance is fixed by which column it is. Anything spanning columns \u{2014} a horizontal line, or a shape \u{2014} lands at a different distance per letter."
         stylePopup.toolTip = "shape draws the time large, picked out of the rain. "
-            + "letters writes it at the rain's own scale, one character per cell."
+            + "glyphs writes it at the rain's own scale, one character per cell."
 
         check24 = form.check("24-hour", "clock24Check", width: 100, sameRow: true)
         secondsCheck = form.check("Seconds", "clockSecondsCheck", width: 100,
@@ -102,19 +105,19 @@ final class ClockWindow: NSObject, NSWindowDelegate {
         orientationPopup = form.popup("Direction", ClockWindow.orientations,
                                       "clockOrientationPopup")
         orientationPopup.toolTip = "Vertical runs the time down a column, with the date "
-            + "carrying on below it in the same column. In letters style it is written by "
+            + "carrying on below it in the same column. In glyphs style it is written by "
             + "one of the rain's own drops, the way a message is."
         positionPopup = form.popup("Position", ClockWindow.positions, "clockPositionPopup")
         sizeSlider = form.slider("Size", "clockSize", min: 0.05, max: 0.8)
         dateSizeSlider = form.slider("Date size", "clockDateSize", min: 0.1, max: 1.5)
         dateSizeSlider.toolTip = "The date's size as a share of the time's. Shape style "
-            + "only \u{2014} in letters style everything is one character per cell."
+            + "only \u{2014} in glyphs style everything is one character per cell."
         dateGapSlider = form.slider("Date below by", "clockDateGap", min: 0, max: 2)
         dateGapSlider.toolTip = "How far the date sits under the time, as a share of the "
             + "time's size."
         everyField = form.numberField("Show every (s)", "clockEveryField")
         everyField.toolTip = "0 keeps the clock on screen, which is usually what a "
-            + "clock is for. In letters style the clock is written once and then keeps "
+            + "clock is for. In glyphs style the clock is written once and then keeps "
             + "time where it stands \u{2014} except a vertical one placed at random, which "
             + "gives up its column after this many seconds and is written somewhere else."
         holdField = form.numberField("Stay for (s)", "clockHoldField")
@@ -129,7 +132,7 @@ final class ClockWindow: NSObject, NSWindowDelegate {
             + "to be falling through it. At the right it is lit whether or not anything "
             + "is there."
         fadeSlider = form.slider("Fade (s)", "clockFade", min: 0.05, max: 8)
-        fadeSlider.toolTip = "Shape style only. In letters style the clock fades over the "
+        fadeSlider.toolTip = "Shape style only. In glyphs style the clock fades over the "
             + "rain's own trail, which has no setting."
         fontPopup = form.popup("Typeface",
                                [ClockWindow.codeFontItem] + FontOutlines.installedFamilies(),
@@ -137,8 +140,8 @@ final class ClockWindow: NSObject, NSWindowDelegate {
         fontPopup.toolTip = "The rain's own code has exactly the twelve marks a clock "
             + "needs — ten digits, a colon and a full stop — taken from the film's font "
             + "and turned the right way round. Any other typeface is used as it is."
-        letterSizeSlider = form.slider("Letter size", "clockLetterSize", min: 0.4, max: 1.6)
-        letterSizeSlider.toolTip = "How large the letters are drawn, against the film's own code. 1 puts capitals at the height of a code glyph, which is what makes written text sit in the rain rather than beside it. Latin letters carry more detail per glyph than the code does, so matching it exactly can read as shouting. Letters style only, and a change rebuilds the alphabet."
+        letterSizeSlider = form.slider("Glyph size", "clockLetterSize", min: 0.4, max: 1.6)
+        letterSizeSlider.toolTip = "How large the letters are drawn, against the film's own code. 1 puts capitals at the height of a code glyph, which is what makes written text sit in the rain rather than beside it. Latin letters carry more detail per glyph than the code does, so matching it exactly can read as shouting. Glyphs style only, and a change rebuilds the alphabet."
         boldCheck = form.check("Bold", "clockBoldCheck")
         boldCheck.toolTip = "Uses the family's own bold face. A family without one is left "
             + "as it is. Nothing to do with the rain's own code, which has one weight."
@@ -165,7 +168,13 @@ final class ClockWindow: NSObject, NSWindowDelegate {
         orientationPopup.selectItem(withTitle:
             ClockWindow.orientations.contains(config.clockOrientation)
                 ? config.clockOrientation : "horizontal")
-        orientationPopup.isEnabled = config.clock && config.clockStyle == "letters"
+        // Volumetric folds both to one answer, and the config already says so
+        // — these read the effective config, so they show what will happen.
+        let inCorridor = config.volumetric
+        orientationPopup.isEnabled = config.clock && config.clockStyle == "glyphs"
+            && !inCorridor
+        corridorNote.stringValue = inCorridor && config.clock
+            ? "3D: written down one column, in glyphs — see the tooltip." : ""
         positionPopup.selectItem(withTitle:
             ClockWindow.positions.contains(config.clockPosition)
                 ? config.clockPosition : "centre")
@@ -196,9 +205,10 @@ final class ClockWindow: NSObject, NSWindowDelegate {
         // The fade is only a setting in shape style: glyph-space text takes the
         // rain's own trail.
         fadeSlider.isEnabled = config.clock && config.clockStyle == "shape"
-        for control in [stylePopup, positionPopup, fontPopup, colorPopup] as [NSControl] {
+        for control in [positionPopup, fontPopup, colorPopup] as [NSControl] {
             control.isEnabled = config.clock
         }
+        stylePopup.isEnabled = config.clock && !inCorridor
         for control in [check24, secondsCheck, dateCheck] as [NSControl] {
             control.isEnabled = config.clock
         }
@@ -206,17 +216,17 @@ final class ClockWindow: NSObject, NSWindowDelegate {
         // embolden, and no AM or PM to show.
         boldCheck.isEnabled = config.clock && !config.clockUsesCode
         check24.isEnabled = config.clock
-            && !(config.clockUsesCode && config.clockStyle == "letters")
-        // Letters style only: a shape is picked out of the grid and has a
+            && !(config.clockUsesCode && config.clockStyle == "glyphs")
+        // Glyphs style only: a shape is picked out of the grid and has a
         // size of its own already.
-        letterSizeSlider.isEnabled = config.clock && config.clockStyle == "letters"
+        letterSizeSlider.isEnabled = config.clock && config.clockStyle == "glyphs"
         legibilitySlider.isEnabled = config.clock
 
         if config.clock, config.clockStyle == "shape",
            config.numColumns < ClockWindow.columnsNeededForShape {
             warningLabel.stringValue = "Only \(config.numColumns) columns: shape style needs "
                 + "about \(ClockWindow.columnsNeededForShape) to make a readable letter. "
-                + "Raise Columns in the settings panel, or use letters style."
+                + "Raise Columns in the settings panel, or use glyphs style."
         } else {
             warningLabel.stringValue = ""
         }

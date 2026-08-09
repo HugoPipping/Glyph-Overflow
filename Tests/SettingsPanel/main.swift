@@ -535,8 +535,15 @@ for (name, ownWindow) in ownWindows {
     var stuck: [String] = []
     for slider in ownSliders where slider.isEnabled {
         guard let key = slider.identifier?.rawValue else { continue }
-        let wanted = slider.minValue + (slider.maxValue - slider.minValue) * 0.375
-        slider.doubleValue = wanted
+        let knob = slider.minValue + (slider.maxValue - slider.minValue) * 0.375
+        // A reversed slider reads high on the left, so the value it should
+        // store is the knob's position mirrored about the middle of its range.
+        // Checked here rather than assumed: 0.375 of the way along is close
+        // enough to its own mirror that the old tolerance let a broken one
+        // through.
+        let wanted = slider.tag == ValueSlider.reversedTag
+            ? slider.minValue + slider.maxValue - knob : knob
+        slider.doubleValue = knob
         fire(slider)
         let shown = ownControls.compactMap { $0 as? NSTextField }
             .first { $0.identifier?.rawValue == "value-\(key)" }
@@ -586,6 +593,71 @@ for (name, ownWindow) in ownWindows {
     ownWindow.close()
 }
 Settings.shared.queryString = settingsBeforeWindowChecks
+
+// MARK: - Which way the distance slider reads
+//
+// Distance is the one control where the number and the picture disagree: 1 is
+// at the lens and 0 is the far wall, but nearer plainly belongs on the left.
+// So the knob is mirrored and the stored value is not. Checked at both ends
+// rather than in the middle, where a mirror looks like no mirror at all.
+
+let depthBefore = Settings.shared.queryString
+let depthWindow = VolumetricWindow()
+if let depthContent = depthWindow.window.contentView {
+    let depthSlider = allControls(depthContent).compactMap { $0 as? NSSlider }
+        .first { $0.identifier?.rawValue == "volumetricTextDepth" }
+    if let depthSlider {
+        depthSlider.doubleValue = depthSlider.minValue
+        fire(depthSlider)
+        let atLeft = ConfigParams.jsParseFloat(Settings.shared.value("volumetricTextDepth") ?? "")
+        depthSlider.doubleValue = depthSlider.maxValue
+        fire(depthSlider)
+        let atRight = ConfigParams.jsParseFloat(Settings.shared.value("volumetricTextDepth") ?? "")
+        check("hard left on the distance slider is the lens", atLeft == 1, "got \(atLeft ?? -1)")
+        check("and hard right is the far wall", atRight == 0, "got \(atRight ?? -1)")
+    } else {
+        check("the 3D window has a distance slider", false)
+    }
+}
+depthWindow.window.close()
+Settings.shared.queryString = depthBefore
+
+// MARK: - The faux-3D sheets
+//
+// Every one of the eighteen sheet parameters shared a floor of 0.02, which is
+// right for all of them but one: a sheet of no size, no brightness or no drops
+// is a sheet that is not there, and there is a switch for that. Blur is the
+// exception, and it was being clamped with the rest — so a sheet could be made
+// nearly sharp and never sharp, however far left the slider went.
+
+check("a sheet's blur can be turned off entirely",
+      ConfigParams.build(link: "frontBlur=0").config.frontBlur == 0
+        && ConfigParams.build(link: "layer1Blur=0").config.layer1Blur == 0
+        && ConfigParams.build(link: "layer2Blur=0").config.layer2Blur == 0,
+      "front \(ConfigParams.build(link: "frontBlur=0").config.frontBlur)")
+check("while the rest keep their floor",
+      ConfigParams.build(link: "frontScale=0").config.frontScale > 0
+        && ConfigParams.build(link: "layer1Brightness=0").config.layer1Brightness > 0,
+      "scale \(ConfigParams.build(link: "frontScale=0").config.frontScale)")
+
+// Size reads as distance, and distance runs opposite ways for a sheet behind
+// and a sheet in front: right pushes one further back and brings the other
+// further forward. The stored multiple counts smallness either way.
+let layersBefore = Settings.shared.queryString
+let sheetWindow = LayersWindow()
+if let sheetContent = sheetWindow.window.contentView {
+    let sizeSliders = allControls(sheetContent).compactMap { $0 as? NSSlider }
+        .filter { ($0.identifier?.rawValue ?? "").hasSuffix("Scale") }
+    let behind = sizeSliders.filter { ($0.identifier?.rawValue ?? "").hasPrefix("layer") }
+    let front = sizeSliders.filter { ($0.identifier?.rawValue ?? "").hasPrefix("front") }
+    check("the sheet in front sizes the other way from the sheets behind",
+          front.count == 1 && behind.count == 2
+            && front.allSatisfy { $0.tag == ValueSlider.reversedTag }
+            && behind.allSatisfy { $0.tag != ValueSlider.reversedTag },
+          "\(behind.count) behind, \(front.count) in front")
+}
+sheetWindow.window.close()
+Settings.shared.queryString = layersBefore
 
 // MARK: - The Faux 3D window
 

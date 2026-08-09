@@ -1,5 +1,6 @@
 import AppKit
 import CoreGraphics
+import ImageIO
 
 // Renders every version and a few awkward configurations offscreen, then
 // checks the pixels are plausible.
@@ -141,13 +142,13 @@ print("— depth of field —")
 // of blocks has *more* structure than one of glyphs, so uniformity will not
 // catch it — coverage will. Blurring spreads light, so a defocused frame
 // should not be brighter than a sharp one.
-let sharp = "version=3d&density=3&numColumns=40&forwardSpeed=0.05&dofStrength=0"
+let sharp = "version=3d&density=3&numColumns=40&forwardSpeed=0.05&nearBlur=0"
 let blurred = "version=3d&density=3&numColumns=40&forwardSpeed=0.05"
-             + "&dofStrength=1&focalDepth=0.15&focalRange=0.1"
+             + "&nearBlur=1&nearBlurFrom=0.3"
 
 var sharpMean = 0.0
-render("focus everywhere", sharp) { s in sharpMean = s.mean; return standard(s) }
-render("focus on the far plane", blurred) { s in
+render("nothing blurred", sharp) { s in sharpMean = s.mean; return standard(s) }
+render("the near columns blurred", blurred) { s in
     if let problem = standard(s) { return problem }
     if s.mean > sharpMean * 1.35 {
         return String(format: "defocus brightened the frame (%.3f vs %.3f) — "
@@ -155,7 +156,7 @@ render("focus on the far plane", blurred) { s in
     }
     return nil
 }
-render("defocus with glint", "version=trinity&dofStrength=0.8", standard)
+render("near blur with glint", "version=trinity&nearBlur=0.8", standard)
 
 print("")
 print("— background picture —")
@@ -1661,6 +1662,443 @@ if let full = distances[0], let half = distances[1], let none = distances[2] {
 } else {
     failures += 1
     print("✗ fading out: produced no image")
+}
+
+// Text in the corridor is checked in Tests/GridText, which can see where a
+// phrase lands rather than only whether the frame changed. A render check was
+// tried here and reported nothing drawn at 640×400 with sixty columns, while a
+// full-size capture at ninety columns plainly showed the phrase — so the check
+// was measuring something about the harness, not about the feature, and a test
+// nobody can explain is worse than none.
+
+// MARK: - Every quad reads its own cell
+
+// Volumetric mode reads each cell's state once in the vertex shader and hands
+// it down, so the one coordinate it asks for decides which cell a whole quad
+// draws. Get it wrong by a hair and the quad draws its neighbour: rows of the
+// rain came out doubled, and "WAKE UP NEO" came out "WAKK UP NEO", each wrong
+// letter a copy of the one above it.
+//
+// The arithmetic below is what the GPU does for a nearest sample — the texel is
+// floor(uv × size) — with `quadSize` the rounded Float the renderer sends. It
+// is here rather than in a comment because the failure is invisible at the
+// default eighty rows and only appears at sizes like 100, 200 and 400, which is
+// exactly why it survived so long.
+func mistakenCells(gridSize n: Int, aimingAt offset: Float) -> Int {
+    let quadSize = Float(1) / Float(n)
+    var wrong = 0
+    for cell in 0..<n {
+        let uv = (Float(cell) + offset) * quadSize
+        if Int((uv * Float(n)).rounded(.down)) != cell { wrong += 1 }
+    }
+    return wrong
+}
+
+checks += 1
+let sizes = 1...4096
+let centreMisses = sizes.reduce(0) { $0 + mistakenCells(gridSize: $1, aimingAt: 0.5) }
+let cornerSizes = sizes.filter { mistakenCells(gridSize: $0, aimingAt: 0.0) > 0 }
+if centreMisses == 0, cornerSizes.count > 1000 {
+    print("✓ each quad reads its own cell  centre of the cell never misses, "
+          + "its corner misses at \(cornerSizes.count) of \(sizes.count) grid sizes")
+} else {
+    failures += 1
+    print("✗ cell sampling: \(centreMisses) cells missed aiming at the centre, "
+          + "and the corner missed at only \(cornerSizes.count) sizes")
+}
+
+// And that `rainVertex` still aims there. Reading the source is blunt, but the
+// arithmetic above cannot see the shader, and a render check cannot either: the
+// bug moves glyphs between cells without changing how much light is on screen.
+checks += 1
+let shaderPath = ProcessInfo.processInfo.environment["GLYPH_RESOURCES"]
+    .map { URL(fileURLWithPath: $0).deletingLastPathComponent() }
+    .map { $0.appendingPathComponent("Shaders/Rain.metal").path }
+    ?? "Shaders/Rain.metal"
+if let source = try? String(contentsOfFile: shaderPath, encoding: .utf8) {
+    if source.contains("float2 stateUV = (aPosition + 0.5) * u.quadSize;") {
+        print("✓ the shader aims at the centre  rainVertex samples cell centres")
+    } else {
+        failures += 1
+        print("✗ rainVertex no longer samples cell centres — quads will read the cell above")
+    }
+} else {
+    failures += 1
+    print("✗ could not read \(shaderPath)")
+}
+
+// MARK: - The near columns blur, and blur smoothly
+//
+// Depth belongs to the **column** in this renderer: one hash of the column
+// index decides it, so a column slides forward as a body. That is what lets a
+// band of depth be drawn into a target of its own and blurred as a picture,
+// exactly as a faux-3D sheet is — and it is why the blur no longer happens
+// inside the glyph, where light could never cross a cell boundary.
+//
+// Four bands cover the near range, overlapping by half their width so a column
+// is always shared between two of them, with shares that sum to one. The three
+// things that can go wrong are all checked below: it might not blur, it might
+// lose or gain light on the way between bands, and it might step.
+
+/// How much the picture *bends*, over its lit parts.
+///
+/// The second difference, not the first. A blur and a stack of copies both have
+/// gradients everywhere, so `roughness` above cannot tell them apart — it reads
+/// 0.0019 against 0.0018 on the two kernels, which is noise. What separates
+/// them is curvature: a smooth blur has almost none, and every ghosted copy
+/// puts a crease at its own edge. Same frames, 0.0089 against 0.0076.
+func curvature(_ image: CGImage, threshold: Double) -> Double? {
+    guard let px = pixels(image) else { return nil }
+    let w = image.width, h = image.height
+    func lit(_ x: Int, _ y: Int) -> Double {
+        let o = (y * w + x) * 4
+        return (0.2126 * Double(px[o]) + 0.7152 * Double(px[o + 1])
+                + 0.0722 * Double(px[o + 2])) / 255
+    }
+    var total = 0.0
+    var counted = 0
+    for y in 1..<(h - 1) {
+        for x in 1..<(w - 1) {
+            let here = lit(x, y)
+            guard here > threshold else { continue }
+            total += abs(lit(x - 1, y) + lit(x + 1, y) - 2 * here)
+                + abs(lit(x, y - 1) + lit(x, y + 1) - 2 * here)
+            counted += 1
+        }
+    }
+    return counted == 0 ? nil : total / Double(counted)
+}
+
+// A scene with columns spread through the corridor, so both halves are
+// represented: near ones to blur, far ones that must not change.
+let nearScene = "version=classic&font=matrixcode&volumetric=true&numColumns=16"
+    + "&forwardSpeed=0.12&density=1&fallSpeed=0.3&ditherMagnitude=0&bloomStrength=0"
+    + "&nearBlurFrom=0.3&nearBlur="
+let plainFrame = renderFrame(nearScene + "0", width: 800, height: 600)
+let softFrame = renderFrame(nearScene + "1", width: 800, height: 600)
+
+checks += 1
+if let plain = plainFrame, let soft = softFrame,
+   let plainBend = curvature(plain, threshold: 0.05),
+   let softBend = curvature(soft, threshold: 0.05) {
+    // Most of the corridor is left sharp, so this is nowhere near a fully
+    // blurred frame — the near columns are simply the big ones, and they carry
+    // most of the picture's detail.
+    //
+    // The bar is set where it is because a band drawn and *not* blurred is not
+    // fully sharp either: it is rendered at half size and scaled back up, which
+    // softens it on its own. This scene reads 0.65 of the sharp frame's
+    // curvature when it works, 0.75 with the Gaussian taken out, and 0.77 with
+    // the bands tiling instead of handing over.
+    if softBend < plainBend * 0.70 {
+        print(String(format: "✓ the near columns blur  bends %.4f against %.4f sharp",
+                     softBend, plainBend))
+    } else {
+        failures += 1
+        print(String(format: "✗ blurring the near columns barely changed anything  "
+                     + "%.4f against %.4f", softBend, plainBend))
+    }
+} else {
+    failures += 1
+    print("✗ could not render the near-blur frames")
+}
+
+// And the cross-fade hands light over rather than dropping it. Every band edge
+// but the last has a neighbour ramping up as it ramps down, so the shares add
+// to one; the last edge is at the lens, where nothing takes over, and a column
+// deliberately fades out over that final stretch — about a quarter of it. That
+// is the loss this check is prepared to accept and no more. A ramp that is
+// wrong anywhere else loses or doubles far more than a quarter, which is what
+// it is really watching for.
+checks += 1
+if let plain = plainFrame, let soft = softFrame,
+   let before = meanBrightness(plain, x: 0...1, y: 0...1),
+   let after = meanBrightness(soft, x: 0...1, y: 0...1), before > 0 {
+    let kept = after / before
+    if kept > 0.65 && kept < 1.1 {
+        print(String(format: "✓ and hand their light over  %.1f%% of it kept", kept * 100))
+    } else {
+        failures += 1
+        print(String(format: "✗ blurring the near columns changes the light  %.1f%%",
+                     kept * 100))
+    }
+} else {
+    failures += 1
+    print("✗ could not weigh the near-blur frames")
+}
+
+// Nothing steps. A column crossing from one band to the next without the
+// cross-fade changes blur width in one go, and the picture jumps.
+//
+// **The scene is held completely still and the bands are moved instead.** With
+// nothing falling, nothing cycling and nothing advancing, every column sits at
+// a fixed depth, and nudging where the blur starts slides the band edges under
+// them. Consecutive frames then differ *only* by the blur, which is the whole
+// point: measured the obvious way — letting the rain move and watching the
+// frame-to-frame change — a column's step is a pixel or two against the
+// enormous smooth change of columns growing as they approach, and bands that
+// tile measure the same as bands that hand over. Three sizes and speeds were
+// tried before it was the confound, not the sensitivity, that had to give.
+func blurJumpiness(_ link: (Double) -> String) -> Double? {
+    var frames: [[UInt8]] = []
+    for step in 0..<14 {
+        let from = 0.30 + Double(step) * 0.01
+        guard let frame = renderFrame(link(from), width: 480, height: 360),
+              let px = pixels(frame) else { continue }
+        frames.append(px)
+    }
+    guard frames.count >= 10 else { return nil }
+    var changes: [Double] = []
+    for i in 1..<frames.count {
+        let a = frames[i - 1], b = frames[i]
+        var total = 0.0
+        for j in stride(from: 0, to: min(a.count, b.count), by: 4) {
+            total += abs(Double(a[j]) - Double(b[j]))
+        }
+        changes.append(total / Double(a.count / 4) / 255)
+    }
+    // Against the *mean*, not the median. Bands that tile leave most nudges
+    // changing nothing at all — no column crossed an edge — and a few changing
+    // a great deal, so the median is zero and the ratio is undefined. That
+    // shape is itself the failure, and a mean sees it.
+    let mean = changes.reduce(0, +) / Double(changes.count)
+    guard mean > 0 else { return nil }
+    return (changes.max() ?? 0) / mean
+}
+
+let stillScene = "version=classic&font=matrixcode&volumetric=true&numColumns=24"
+    + "&fallSpeed=0&cycleSpeed=0&forwardSpeed=0&density=1&ditherMagnitude=0"
+    + "&bloomStrength=0&skipIntro=true"
+
+checks += 1
+if let jumpiness = blurJumpiness({ "\(stillScene)&nearBlur=1&nearBlurFrom=\($0)" }) {
+    // Under a hand-over the picture slides: the largest nudge stays close to
+    // the typical one. Bands that tile put a whole column's change of blur into
+    // a single nudge.
+    if jumpiness < 2.5 {
+        print(String(format: "✓ and do not step  the worst nudge moves %.2f× the typical one",
+                     jumpiness))
+    } else {
+        failures += 1
+        print(String(format: "✗ the blur jumps between bands  worst nudge %.2f× the typical",
+                     jumpiness))
+    }
+} else {
+    failures += 1
+    print("✗ could not render the still sequence")
+}
+
+// Off is off: with the threshold at the lens there is nothing nearer than it,
+// so the frame has to match one rendered with the blur switched off outright.
+checks += 1
+if let off = renderFrame(nearScene + "0", width: 400, height: 300),
+   let none = renderFrame("version=classic&font=matrixcode&volumetric=true&numColumns=16"
+                          + "&forwardSpeed=0.12&density=1&fallSpeed=0.3&ditherMagnitude=0"
+                          + "&bloomStrength=0&nearBlurFrom=0.99&nearBlur=1",
+                          width: 400, height: 300),
+   let a = meanBrightness(off, x: 0...1, y: 0...1),
+   let b = meanBrightness(none, x: 0...1, y: 0...1), a > 0 {
+    if abs(a - b) / a < 0.02 {
+        print("✓ and cost nothing when switched off")
+    } else {
+        failures += 1
+        print(String(format: "✗ the blur is doing something when it should not  %.4f vs %.4f",
+                     a, b))
+    }
+} else {
+    failures += 1
+    print("✗ could not render the switched-off frames")
+}
+
+// MARK: - A blurred sheet keeps its light, and so crosses its cells
+//
+// The rain draws one glyph per cell, and a blur inside the cell could not leave
+// it: the neighbouring cell of the atlas holds an unrelated character, so a tap
+// landing there had to return nothing. Every blurred glyph was therefore
+// clipped to its own square and, at any real blur, the squares tiled the
+// screen. That is what the sheet blur was written to end.
+//
+// The seam is the symptom; the mechanism is that light which should have
+// crossed a boundary was thrown away instead. So the measurement is of the
+// **light**, which is unambiguous: a blur that spreads a sheet without losing
+// any of it has to be spreading it past the cells. Clipping a disc and then
+// dividing by the full weight is precisely how the light went missing.
+//
+// Measured through the palette, which is a curve — so the number is not the
+// light itself, only a monotone function of it. That is enough: light that
+// never arrives cannot be brought back by a curve. The obvious dodge, asking
+// for `effect=none` to see the rain raw, is a trap — that setting does not show
+// the rain, it shows the *debug view*, and every measurement taken through it
+// is of something else entirely.
+let sheetScene = "layers=0&frontLayer=true&frontScale=0.15&frontBrightness=1.4"
+    + "&numColumns=60&ditherMagnitude=0&bloomStrength=0&frontBlur="
+
+checks += 1
+if let plain = renderFrame(sheetScene + "0", width: 900, height: 560),
+   let blurred = renderFrame(sheetScene + "1", width: 900, height: 560),
+   let before = meanBrightness(plain, x: 0...1, y: 0...1),
+   let after = meanBrightness(blurred, x: 0...1, y: 0...1), before > 0 {
+    let kept = after / before
+    // Over 100%, again because of the curve: a blurred sheet lights pixels that
+    // were dark, where the palette is steepest. Clipping the blur to the cells
+    // costs about eleven points of that and lands under one.
+    if kept > 1.0 {
+        print(String(format: "✓ a blurred sheet keeps its light  %.1f%% of it", kept * 100))
+    } else {
+        failures += 1
+        print(String(format: "✗ blurring a sheet loses light at the cell edges  %.1f%% kept",
+                     kept * 100))
+    }
+} else {
+    failures += 1
+    print("✗ could not render the blurred sheet")
+}
+
+// MARK: - A version that isolates its glint, set against a glyph set with none
+//
+// Only the resurrections glyph set carries a second atlas saying which part of
+// each glyph is the shiny part. Isolating the glint belongs to the version —
+// trinity, morpheus and bugs all ask for it — so any of those three against
+// any other glyph set asks for an atlas that does not exist. The missing
+// texture used to resolve to a 1×1 placeholder, which reads as full coverage
+// in every cell, and the screen filled with blown-out streaks. Measured as
+// brightness, because that is what "blown out" means.
+
+for version in ["trinity", "morpheus", "bugs"] {
+    checks += 1
+    let link = "version=\(version)&font=matrixcode&volumetric=false"
+    guard let frame = renderFrame(link),
+          let mean = meanBrightness(frame, x: 0.05...0.95, y: 0.05...0.95) else {
+        failures += 1
+        print("✗ \(version) with another glyph set would not render")
+        continue
+    }
+    // Rain is mostly dark: a plain frame sits well under a fifth. The streaked
+    // version measured over half, and looked it.
+    if mean < 0.30 {
+        print(String(format: "✓ %@ survives another glyph set  mean %.3f", version, mean))
+    } else {
+        failures += 1
+        print(String(format: "✗ %@ blows out with another glyph set  mean %.3f", version, mean))
+    }
+}
+
+// And the glyph set it was made for is untouched — the guard must not have
+// simply switched the effect off everywhere.
+checks += 1
+if ConfigParams.build(link: "version=trinity").config.isolateGlint,
+   !ConfigParams.build(link: "version=trinity&font=matrixcode").config.isolateGlint {
+    print("✓ and keeps its glint on the glyph set that has one")
+} else {
+    failures += 1
+    print("✗ the glint guard fires on the wrong glyph sets")
+}
+
+print("")
+print("— a second picture replaces the first —")
+//
+// A chosen picture is copied next to the settings under the single name
+// `background.<kind>`, so choosing a second picture of the same kind leaves
+// the path unchanged. Decoded textures were cached by path alone, so the
+// second choice handed back the first picture's texture: the panel accepted
+// the new picture, stored it, and went on showing the old one.
+//
+// Written to one path on purpose — that is the case that broke.
+
+func writePicture(_ url: URL, grey: Double) -> Bool {
+    guard let context = CGContext(data: nil, width: 64, height: 64, bitsPerComponent: 8,
+                                  bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+    else { return false }
+    context.setFillColor(red: CGFloat(grey), green: CGFloat(grey),
+                         blue: CGFloat(grey), alpha: 1)
+    context.fill(CGRect(x: 0, y: 0, width: 64, height: 64))
+    guard let image = context.makeImage(),
+          let destination = CGImageDestinationCreateWithURL(
+            url as CFURL, "public.png" as CFString, 1, nil) else { return false }
+    CGImageDestinationAddImage(destination, image, nil)
+    return CGImageDestinationFinalize(destination)
+}
+
+let onePath = FileManager.default.temporaryDirectory
+    .appendingPathComponent("glyph-render-background.png")
+let pictureLink = "background=file&numColumns=20&bloomStrength=0"
+    + "&backgroundDim=0&url=" + onePath.path
+
+checks += 1
+if writePicture(onePath, grey: 0.05),
+   let dark = renderFrame(pictureLink).flatMap({ meanBrightness($0, x: 0...1, y: 0...1) }),
+   writePicture(onePath, grey: 0.95),
+   let pale = renderFrame(pictureLink).flatMap({ meanBrightness($0, x: 0...1, y: 0...1) }) {
+    // Near-black against near-white at the same path. Anything short of a
+    // wholesale change means the first picture was served again.
+    if pale - dark > 0.25 {
+        print(String(format: "✓ a second picture at the same path is shown  %.3f → %.3f",
+                     dark, pale))
+    } else {
+        failures += 1
+        print(String(format: "✗ the picture is stuck on the first choice  %.3f → %.3f",
+                     dark, pale))
+    }
+} else {
+    failures += 1
+    print("✗ could not render over a picture")
+}
+
+// And the cache still holds one texture for that picture, not one per
+// picture ever chosen — the reason it was keyed by path in the first place.
+// Counted within one colour space: the same file is legitimately decoded
+// twice, once for the blurred backdrop and once for the effects that sample
+// it without mixing texels.
+checks += 1
+let held = TextureLoader.cachedTextureCount(startingWith: "file:\(onePath.path)/true/")
+if held == 1 {
+    print("✓ and only the current one is kept")
+} else {
+    failures += 1
+    print("✗ the picture cache is hoarding \(held) textures for one path")
+}
+try? FileManager.default.removeItem(at: onePath)
+
+print("")
+print("— a hostile link still renders —")
+//
+// The config tests prove the numbers come out sane. These prove the sane
+// numbers are the ones that reach Metal, which is a different claim: a config
+// built in code does not pass through the parameter table at all, and Metal
+// does not throw when a texture descriptor is impossible — it asserts, and the
+// process dies. So a failure here is not a red line in this list; it is the
+// whole test binary going down, which is its own unmistakable signal.
+
+for link in ["numColumns=0", "numColumns=-1", "numColumns=99999999",
+             "resolution=0", "resolution=1e9", "density=1e9&volumetric=true",
+             "numColumns=-1&volumetric=true&nearBlur=1",
+             "layers=99&frontLayer=true&frontScale=1e9",
+             "fps=-5", "bloomSize=1e9", "glyphHeightToWidth=0"] {
+    checks += 1
+    if renderFrame(link, width: 320, height: 200) != nil {
+        print("✓ survives \(link)")
+    } else {
+        failures += 1
+        print("✗ \(link) produced no frame")
+    }
+}
+
+// And a config that never went near the parameter table. Presets, defaults and
+// anything assembled in code reach the renderer directly, so the guard has to
+// be at the point of use as well as at the door — this is the check that says
+// so, and the only one that would notice if the second guard were removed.
+for columns in [0, -1, 99_999_999] {
+    checks += 1
+    var handMade = MatrixConfig()
+    handMade.numColumns = columns
+    if let renderer = RainRenderer(layer: nil, config: handMade),
+       renderer.renderOffscreen(width: 320, height: 200, time: 2, warmupFrames: 10) != nil {
+        print("✓ survives a config built in code with numColumns \(columns)")
+    } else {
+        failures += 1
+        print("✗ a config with numColumns \(columns) would not render")
+    }
 }
 
 print("")

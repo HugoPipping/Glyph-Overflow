@@ -368,8 +368,92 @@ for (label, link) in cases {
     }
 }
 
+// MARK: - Every parameter, given something it should never be given
+//
+// A link arrives from wherever links arrive from — a friend, a browser's
+// address bar, a typo, a preset saved by an older version. The rule is that
+// nothing in one can leave the config in a state the renderer cannot survive:
+// a bad value falls back or is clamped, and the rain keeps falling.
+//
+// It did not hold. `numColumns=0` asked Metal for a texture of height zero and
+// `numColumns=-1` for one of height 18,446,744,073,709,551,615 — both assertion
+// failures inside Metal, which does not throw. It aborts. One number in a
+// pasted link killed the process outright. Softer but everywhere: any setting
+// without a stated range accepted `1e309` and stored **infinity**, which then
+// multiplied into every frame after it.
+//
+// Driven by reflection over the whole config rather than by a list of fields,
+// so a setting added next year is covered the day it is added and nobody has
+// to remember this file exists.
+
 print("")
-print("\(checked - failures - deviations)/\(checked) cases match the original exactly")
+print("— nothing in a link may leave the config unusable —")
+
+let hostile = [
+    "", " ", "abc", "NaN", "nan", "inf", "-inf", "Infinity", "-Infinity",
+    "1e309", "-1e309", "1e-400", "0/0", "1,5", "1.2.3", "  7  ",
+    "true", "TRUE", "yes", "-1", "-0", "-999999", "999999999", "0x10",
+    "١٢٣", "1_000", "null", "undefined", "<script>", "%%", "٣.٥",
+    String(repeating: "9", count: 400), String(repeating: "a", count: 4096),
+]
+
+/// Every Double and Int in a config, with the name it is stored under.
+func numbers(in config: MatrixConfig) -> [(String, Double)] {
+    Mirror(reflecting: config).children.compactMap { child in
+        guard let name = child.label else { return nil }
+        if let d = child.value as? Double { return (name, d) }
+        if let i = child.value as? Int { return (name, Double(i)) }
+        return nil
+    }
+}
+
+let backstop = ConfigParams.numberBackstop
+var wildValues: [String] = []
+for name in ConfigParams.knownParameterNames {
+    for value in hostile {
+        let encoded = value.addingPercentEncoding(
+            withAllowedCharacters: .alphanumerics) ?? value
+        let config = ConfigParams.build(link: "\(name)=\(encoded)").config
+        for (field, number) in numbers(in: config) where
+            !number.isFinite || abs(number) > backstop {
+            wildValues.append("\(name)=\(value) left \(field) at \(number)")
+        }
+    }
+}
+
+var robustness = 1
+if wildValues.isEmpty {
+    print("✓ \(ConfigParams.knownParameterNames.count) parameters × \(hostile.count) "
+          + "hostile values leave every number finite and in bounds")
+} else {
+    failures += 1
+    print("✗ \(wildValues.count) parameters accept a value the renderer cannot use")
+    for line in wildValues.prefix(12) { print("      \(line)") }
+    if wildValues.count > 12 { print("      … and \(wildValues.count - 12) more") }
+}
+
+// The grid separately and by name, because it is the one that aborts rather
+// than merely looking wrong, and because its ceiling is lower than the
+// backstop the others share.
+robustness += 1
+var badGrids: [String] = []
+for value in hostile + ["0", "1", "99999999999999999999"] {
+    let columns = ConfigParams.build(link: "numColumns=\(value)").config.numColumns
+    if columns < 1 || columns > MatrixConfig.gridLimit {
+        badGrids.append("numColumns=\(value) → \(columns)")
+    }
+}
+if badGrids.isEmpty {
+    print("✓ and the grid always lands between 1 and \(MatrixConfig.gridLimit)")
+} else {
+    failures += 1
+    print("✗ the grid escapes its bounds")
+    for line in badGrids.prefix(8) { print("      \(line)") }
+}
+
+print("")
+print("\(robustness) robustness checks over \(ConfigParams.knownParameterNames.count) parameters")
+print("\(checked - deviations)/\(checked) cases match the original exactly")
 if deviations > 0 { print("\(deviations) deviate on purpose (listed above)") }
 if failures > 0 { print("\(failures) FAILED") }
 exit(failures == 0 ? 0 : 1)
