@@ -215,12 +215,43 @@ target/action and used to skip the disabled ones — 28 of 62 went untested, and
 which of them depended on whatever settings happened to be saved on the machine
 running it.
 
+**A reset goes back to where you started.** Every row that has been changed is
+marked and gains a `⟲`, and what that button restores is the preset the settings
+came from — or the version's own value when no preset is loaded, or the built-in
+default when the version says nothing either. Only the middle one used to exist,
+so loading a preset, moving one slider and pressing reset threw the preset's
+value away along with the change. It needs the panel to remember which preset
+you started from, which nothing did: comparing the whole query string, as
+`matchingPresetName` does, loses the match the instant one slider moves. So
+`basePreset` is stored beside the settings rather than in them — it says where
+they came from, not what the rain should look like, and never reaches a link.
+The preset popup goes on showing that name once you edit, marked `(edited)`,
+because otherwise nothing on screen says what a reset would reset to.
+
 **Decimal places follow the range**, at about three significant figures of it:
 whole numbers in the hundreds, one place in the tens, two around one, three
 below. Sync jitter keeps four and Approach speed three, because their useful
 values live in the first hundredth of the range; the four fade timers keep one
 over a range of minutes. The box beside every slider takes any number typed into
 it, so nothing is out of reach whatever is displayed.
+
+**Five windows and a page.** The main page is the rain itself: version, the
+sliders, the colours, and the two boxes for pasting a link or typing a parameter
+by hand. Everything with a subject of its own has a window — **Messages**,
+**Clock**, **3D**, **Faux 3D**, **Screen**, and **Glyph set**, which holds what
+the rain is made of, the effect that colours it, and how a glyph is turned or
+mirrored. The last of those exists because four popups and a text field sat at
+the top of the main page and only two of them meant anything unless a glyph set
+built from your own typeface was chosen.
+
+That window can also build a set from any installed family, in its real bold
+face, at a chosen size — and it offers two ways to find characters worth using.
+The system's Emoji & Symbols palette is one, and it has a catch: it offers all
+of Unicode and knows nothing about the font in hand, so a character picked there
+may be one the font cannot draw, and the atlas builder drops those without a
+word. The other is a grid of what this font *actually has*, from
+`CTFontCopyCharacterSet`. Either way the window says underneath how many
+characters went in and how many were left out.
 
 ## What a link may say
 

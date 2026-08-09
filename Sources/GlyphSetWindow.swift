@@ -1,0 +1,400 @@
+import AppKit
+
+/// What the rain is made of, in a window of its own.
+///
+/// The glyph set, how a glyph is drawn, and — when the set is generated from an
+/// installed typeface rather than one of the bundled atlases — which characters
+/// go into it. All of this used to sit at the top of the main page, where four
+/// popups and a text field pushed everything else down and only two of them
+/// meant anything unless a custom set was chosen.
+final class GlyphSetWindow: NSObject, NSWindowDelegate, NSTextViewDelegate {
+
+    let window: NSWindow
+    private static var current: GlyphSetWindow?
+    private let settings = Settings.shared
+
+    private var form: FormLayout!
+    private var fontPopup: NSPopUpButton!
+    private var effectPopup: NSPopUpButton!
+    private var rotationPopup: NSPopUpButton!
+    private var flipCheck: NSButton!
+    private var blankCheck: NSButton!
+
+    private var familyPopup: NSPopUpButton!
+    private var boldCheck: NSButton!
+    private var letterSizeSlider: ValueSlider!
+    private var glyphsView: NSTextView!
+    private var coverageNote: NSTextField!
+    private var browseButton: NSButton!
+    private var paletteButton: NSButton!
+    private var resetButton: NSButton!
+
+    private var browser: GlyphBrowserWindow?
+
+    /// The bundled atlases, plus `custom` — which is not an atlas at all but an
+    /// instruction to build one from an installed typeface. It sits in the same
+    /// list because that is where someone looks for it.
+    static let fonts = [
+        "matrixcode", "resurrections", "megacity", "gothic", "coptic",
+        "huberfishA", "huberfishD", "gtarg_alientext", "gtarg_tenretniolleh",
+        "neomatrixology", Fonts.customName,
+    ]
+    static let useVersionsFont = "Use version's default"
+
+    static let effects = [
+        "palette", "plain", "stripes", "pride", "trans", "image", "mirror", "none",
+    ]
+    static let rotations = ["0", "90", "180", "270"]
+
+    /// Offered first when a custom glyph set is switched on and no font has been
+    /// chosen yet. Monospaced, present on every Mac, and legible small — which
+    /// is what rain asks of a typeface.
+    static let preferredFonts = ["Menlo", "Courier New", "Helvetica"]
+
+    /// Every setting this window owns, so the main page knows to leave them out
+    /// of its "extra parameters" box.
+    static let ownedKeys: Set<String> = [
+        "font", "effect", "glyphRotation", "glyphFlip", "skipBlankGlyphs",
+        "fontFamily", "fontFile", "glyphs", "glyphBold", "glyphLetterSize",
+    ]
+
+    @discardableResult
+    static func show() -> GlyphSetWindow {
+        if let existing = current {
+            existing.reload()
+            existing.window.makeKeyAndOrderFront(nil)
+            return existing
+        }
+        let made = GlyphSetWindow()
+        current = made
+        made.window.makeKeyAndOrderFront(nil)
+        return made
+    }
+
+    override init() {
+        window = EditableSheetWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 620, height: 560),
+            styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        window.title = "Glyph set"
+        super.init()
+        window.delegate = self
+        build()
+        reload()
+        window.center()
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        if GlyphSetWindow.current === self { GlyphSetWindow.current = nil }
+    }
+
+    private func build() {
+        form = FormLayout(width: 620, height: 560, target: self,
+                          action: #selector(changed(_:))) { [weak self] key, text in
+            self?.settings.set(key, text)
+            self?.reload()
+        }
+        window.contentView = form.content
+
+        form.heading("What the rain is made of")
+        fontPopup = form.popup("Glyph set", [GlyphSetWindow.useVersionsFont]
+                               + GlyphSetWindow.fonts, "fontPopup")
+        fontPopup.toolTip = "Ten atlases ship with the app. The last, custom, is not an "
+            + "atlas at all but an instruction to build one from a typeface you have."
+        effectPopup = form.popup("Effect", GlyphSetWindow.effects, "effectPopup")
+        effectPopup.toolTip = "What colours the finished picture. Lives here because it is "
+            + "the last thing done to the glyphs. Note that none is a debug view rather "
+            + "than a plain one — it shows the raw brightness the palette reads."
+        rotationPopup = form.popup("Glyph rotation", GlyphSetWindow.rotations,
+                                   "rotationPopup")
+        rotationPopup.toolTip = "Turns every glyph in its cell. The original only really "
+            + "supports quarter turns, so those are what is offered."
+        flipCheck = form.check("Mirror glyphs", "glyphFlipCheck")
+        flipCheck.toolTip = "Every glyph drawn back to front, which is how the rain reads "
+            + "in the film — from behind the screen. The original has it too."
+        blankCheck = form.check("Skip blank glyphs", "blankGlyphCheck", width: 230)
+        blankCheck.toolTip = "Two of the bundled atlases contain an empty cell. The "
+            + "original draws it, leaving occasional holes in the rain; turn this off to "
+            + "match it."
+
+        form.gap()
+        form.heading("Built from a typeface you have")
+        form.note("Only used when the glyph set above is custom. The atlas is built once "
+                  + "and kept, so coming back to it later is instant.")
+        familyPopup = form.popup("Font", FontOutlines.installedFamilies(),
+                                 "customFontPopup")
+        familyPopup.toolTip = "Any installed family. Anything the font cannot draw is "
+            + "left out of the set."
+        boldCheck = form.check("Bold", "glyphBoldCheck")
+        boldCheck.toolTip = "Builds from the family's real bold face where it has one, "
+            + "rather than thickening the outlines. A family with no bold stays as it is."
+        letterSizeSlider = form.slider("Glyph size", "glyphLetterSize", min: 0.4, max: 1.6)
+        letterSizeSlider.toolTip = "How much of its cell a glyph fills. Baked into the "
+            + "atlas rather than applied when drawing, so changing it builds a new one."
+
+        form.label("Characters")
+        let scroll = NSScrollView(frame: NSRect(x: form.controlX, y: form.y - 78,
+                                                width: form.controlWidth, height: 98))
+        scroll.hasVerticalScroller = true
+        scroll.borderType = .bezelBorder
+        glyphsView = NSTextView(frame: NSRect(x: 0, y: 0,
+                                              width: form.controlWidth, height: 98))
+        glyphsView.identifier = .init("glyphsField")
+        glyphsView.isRichText = false
+        glyphsView.font = .systemFont(ofSize: 15)
+        glyphsView.delegate = self
+        glyphsView.isAutomaticQuoteSubstitutionEnabled = false
+        glyphsView.isAutomaticTextReplacementEnabled = false
+        scroll.documentView = glyphsView
+        form.content.addSubview(scroll)
+        form.gap(112)
+
+        let buttons = form.buttons([("Browse the font…", "browseGlyphsButton"),
+                                    ("Character Viewer", "characterViewerButton"),
+                                    ("Reset", "glyphsResetButton")])
+        browseButton = buttons[0]
+        browseButton.toolTip = "Every character this font can actually draw, in a grid. "
+            + "Click one to add it."
+        paletteButton = buttons[1]
+        paletteButton.toolTip = "The system's own Emoji & Symbols palette. It offers all "
+            + "of Unicode rather than this font, so a character picked there may be one "
+            + "the font has no glyph for — the note below says when that has happened."
+        resetButton = buttons[2]
+        resetButton.toolTip = "Back to the built-in alphabet."
+        coverageNote = form.note("")
+    }
+
+    // MARK: - Sync
+
+    func reload() {
+        let params = settings.parameters
+        let config = settings.effectiveConfig
+
+        if let font = params["font"], GlyphSetWindow.fonts.contains(font) {
+            fontPopup.selectItem(withTitle: font)
+        } else {
+            fontPopup.selectItem(at: 0)
+        }
+        effectPopup.selectItem(withTitle:
+            GlyphSetWindow.effects.contains(config.effect) ? config.effect : "palette")
+        let rotation = String(Int(config.glyphRotation.rounded()))
+        rotationPopup.selectItem(withTitle:
+            GlyphSetWindow.rotations.contains(rotation) ? rotation : "0")
+        flipCheck.state = config.glyphFlip ? .on : .off
+        blankCheck.state = config.skipBlankGlyphs ? .on : .off
+
+        if let family = config.customFontName, familyPopup.itemTitles.contains(family) {
+            familyPopup.selectItem(withTitle: family)
+        } else if let fallback = defaultFamily() {
+            familyPopup.selectItem(withTitle: fallback)
+        }
+        boldCheck.state = config.glyphBold ? .on : .off
+        letterSizeSlider.value = config.glyphLetterSize
+        if glyphsView.string != config.customGlyphs {
+            glyphsView.string = config.customGlyphs
+        }
+
+        // Dimmed rather than switched off — see ScreenWindow's note. A typeface,
+        // a size and a set of characters chosen before the glyph set is switched
+        // to custom are kept, and used the moment it is.
+        let isCustom = params["font"] == Fonts.customName
+        form.inUse([familyPopup, boldCheck, browseButton, paletteButton, resetButton],
+                   isCustom)
+        letterSizeSlider.isInUse = isCustom
+        glyphsView.enclosingScrollView?.alphaValue = isCustom ? 1 : FormLayout.dimmed
+
+        coverageNote.stringValue = coverageDescription(config)
+    }
+
+    /// What the set will actually contain, and what it quietly will not.
+    ///
+    /// The system Character Viewer offers all of Unicode, so it is easy to pick
+    /// a character this font has no glyph for — and the atlas builder drops it
+    /// without a word. This is that word.
+    private func coverageDescription(_ config: MatrixConfig) -> String {
+        guard config.font == Fonts.customName else { return "" }
+        let asked = config.customGlyphs.isEmpty
+            ? CustomGlyphSet.defaultCharacters : config.customGlyphs
+        let unique = Array(NSOrderedSet(array: Array(asked)).map { $0 as! Character })
+        guard let family = config.resolvedGlyphFont else { return "" }
+        let missing = FontOutlines.charactersMissing(from: family, in: unique)
+        if missing.isEmpty {
+            return "\(unique.count) character\(unique.count == 1 ? "" : "s")."
+        }
+        return "\(unique.count - missing.count) of \(unique.count) characters — "
+            + "\(missing.count) not in this font, and left out: "
+            + String(missing.prefix(12)) + (missing.count > 12 ? "…" : "")
+    }
+
+    private func defaultFamily() -> String? {
+        let installed = familyPopup.itemTitles
+        return GlyphSetWindow.preferredFonts.first { installed.contains($0) }
+            ?? installed.first
+    }
+
+    // MARK: - Changes
+
+    @objc private func changed(_ sender: NSControl) {
+        switch sender {
+        case fontPopup:
+            let choice = fontPopup.titleOfSelectedItem
+            settings.set("font", choice == GlyphSetWindow.useVersionsFont ? nil : choice)
+            // Switching to custom with no typeface named would leave the rain on
+            // the bundled atlas with nothing on screen to say why.
+            if choice == Fonts.customName, settings.value("fontFamily") == nil,
+               let family = defaultFamily() {
+                settings.set("fontFamily", family)
+            }
+        case effectPopup:
+            settings.set("effect", effectPopup.titleOfSelectedItem)
+        case rotationPopup:
+            let value = rotationPopup.titleOfSelectedItem ?? "0"
+            settings.set("glyphRotation", value == "0" ? nil : value)
+        case flipCheck:
+            settings.set("glyphFlip", flipCheck.state == .on ? "true" : nil)
+        case blankCheck:
+            settings.set("skipBlankGlyphs", blankCheck.state == .on ? "true" : "false")
+        case familyPopup:
+            settings.set("fontFamily", familyPopup.titleOfSelectedItem)
+        case boldCheck:
+            settings.set("glyphBold", boldCheck.state == .on ? "true" : nil)
+        case browseButton:
+            openBrowser()
+        case paletteButton:
+            window.makeFirstResponder(glyphsView)
+            NSApp.orderFrontCharacterPalette(nil)
+        case resetButton:
+            settings.set("glyphs", nil)
+        default:
+            break
+        }
+        reload()
+    }
+
+    func textDidChange(_ notification: Notification) {
+        // Newlines and spaces are how a long list stays readable in the box;
+        // neither is a glyph anyone wants in the rain.
+        let typed = glyphsView.string.filter { !$0.isWhitespace }
+        settings.set("glyphs", typed.isEmpty ? nil : typed)
+        coverageNote.stringValue = coverageDescription(settings.effectiveConfig)
+    }
+
+    private func openBrowser() {
+        guard let family = settings.effectiveConfig.resolvedGlyphFont else { return }
+        browser = GlyphBrowserWindow.show(family: family) { [weak self] character in
+            guard let self else { return }
+            let current = self.settings.value("glyphs")
+                ?? self.settings.effectiveConfig.customGlyphs
+            guard !current.contains(character) else { return }
+            self.settings.set("glyphs", current + String(character))
+            self.reload()
+        }
+    }
+}
+
+/// Every character a font can actually draw, in a grid, click to add.
+///
+/// The system's Emoji & Symbols palette offers all of Unicode and knows nothing
+/// about the font in hand, so picking from it is picking blind: a character the
+/// font has no glyph for is dropped from the atlas without a word. This asks the
+/// font what it has — `CTFontCopyCharacterSet` — and offers only that.
+///
+/// Drawn as one view rather than built out of controls. A font with four
+/// thousand glyphs is four thousand buttons otherwise, and a grid of text is a
+/// dozen lines of `draw`.
+final class GlyphBrowserWindow: NSObject, NSWindowDelegate {
+
+    let window: NSWindow
+    private static var current: GlyphBrowserWindow?
+
+    /// A ceiling on how much is offered. CJK families run to tens of thousands
+    /// of glyphs, and a grid nobody can scroll to the end of is not a chooser.
+    static let mostShown = 4096
+
+    @discardableResult
+    static func show(family: String, pick: @escaping (Character) -> Void)
+        -> GlyphBrowserWindow {
+        current?.window.close()
+        let made = GlyphBrowserWindow(family: family, pick: pick)
+        current = made
+        made.window.makeKeyAndOrderFront(nil)
+        return made
+    }
+
+    private init(family: String, pick: @escaping (Character) -> Void) {
+        let characters = FontOutlines.charactersDrawable(by: family,
+                                                         limit: GlyphBrowserWindow.mostShown)
+        window = EditableSheetWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 560, height: 480),
+            styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
+        window.title = "\(family) — \(characters.count) glyphs"
+        super.init()
+        window.delegate = self
+
+        let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 560, height: 480))
+        scroll.hasVerticalScroller = true
+        scroll.autoresizingMask = [.width, .height]
+        let grid = GlyphGridView(characters: characters, family: family, pick: pick)
+        grid.frame = NSRect(x: 0, y: 0, width: 545, height: grid.heightNeeded(width: 545))
+        scroll.documentView = grid
+        window.contentView = scroll
+        window.center()
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        if GlyphBrowserWindow.current === self { GlyphBrowserWindow.current = nil }
+    }
+}
+
+final class GlyphGridView: NSView {
+
+    private let characters: [Character]
+    private let font: NSFont
+    private let pick: (Character) -> Void
+    private let cell: CGFloat = 34
+
+    init(characters: [Character], family: String, pick: @escaping (Character) -> Void) {
+        self.characters = characters
+        self.font = NSFont(name: family, size: 20) ?? .systemFont(ofSize: 20)
+        self.pick = pick
+        super.init(frame: .zero)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override var isFlipped: Bool { true }
+
+    private var columns: Int { max(1, Int(bounds.width / cell)) }
+
+    func heightNeeded(width: CGFloat) -> CGFloat {
+        let across = max(1, Int(width / cell))
+        return CGFloat((characters.count + across - 1) / across) * cell + 8
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor.textBackgroundColor.setFill()
+        dirtyRect.fill()
+        let across = columns
+        let style = NSMutableParagraphStyle()
+        style.alignment = .center
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: font, .foregroundColor: NSColor.labelColor, .paragraphStyle: style,
+        ]
+        for (i, character) in characters.enumerated() {
+            let box = NSRect(x: CGFloat(i % across) * cell,
+                             y: CGFloat(i / across) * cell,
+                             width: cell, height: cell)
+            guard box.intersects(dirtyRect) else { continue }
+            NSColor.separatorColor.withAlphaComponent(0.25).setStroke()
+            NSBezierPath(rect: box).stroke()
+            String(character).draw(in: box.insetBy(dx: 1, dy: 4),
+                                   withAttributes: attributes)
+        }
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        let index = Int(point.y / cell) * columns + Int(point.x / cell)
+        guard index >= 0, index < characters.count else { return }
+        pick(characters[index])
+    }
+}

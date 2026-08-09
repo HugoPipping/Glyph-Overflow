@@ -342,6 +342,10 @@ enum ConfigParams {
         t["fontFamily"] = text("customFontName") { c, v in c.customFontName = v }
         t["fontFile"] = text("customFontName") { c, v in c.customFontName = v }
         t["glyphs"] = text("customGlyphs") { c, v in c.customGlyphs = v }
+        t["glyphBold"] = flag("glyphBold") { c, v in c.glyphBold = v }
+        t["glyphLetterSize"] = number("glyphLetterSize", lo: 0.4, hi: 1.6) { c, v in
+            c.glyphLetterSize = v
+        }
 
         // The screen the rain is being shown on. Not in the original.
         t["crt"] = flag("crt") { c, v in c.crt = v }
@@ -565,7 +569,7 @@ enum ConfigParams {
         "volumetricTextDepth", "volumetricTextDepthSpread",
         "background", "backgroundDim", "backgroundBlur",
         "paletteFromBackground", "paletteSaturation",
-        "fontFamily", "fontFile", "glyphs",
+        "fontFamily", "fontFile", "glyphs", "glyphBold", "glyphLetterSize",
         "clickRipples", "clickRipplesAtPointer", "clickRippleSpeed",
         "clock", "clockStyle", "clock24", "clockSeconds", "clockDate", "clockSize",
         "clockPosition", "clockOrientation", "clockDateSize", "clockDateGap",

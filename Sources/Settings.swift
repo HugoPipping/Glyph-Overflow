@@ -51,6 +51,21 @@ final class Settings {
     /// The pre-rename preference domain, read once during migration.
     private let legacyDefaults: UserDefaults?
 
+    /// True when the store has been redirected — which only the tests do.
+    ///
+    /// Every read below falls back to `ScreenSaverDefaults` when the store has
+    /// nothing to say, so that upgrading from an older arrangement does not
+    /// silently reset someone's setup. Under a redirected store that fallback
+    /// is a hole in the isolation the redirect exists to provide: a fresh test
+    /// store has no presets, so the fallback handed the tests the real saved
+    /// ones and a check on "the presets are now exactly this" failed the moment
+    /// anybody saved a look in the app. Nothing was ever written to the real
+    /// preferences — but reading them is enough to make a test depend on who is
+    /// running it.
+    private static var storeIsRedirected: Bool {
+        ProcessInfo.processInfo.environment["GLYPH_SETTINGS_STORE"] != nil
+    }
+
     private init() {
         defaults = ScreenSaverDefaults(forModuleWithName: Settings.suiteName)
         legacyDefaults = ScreenSaverDefaults(forModuleWithName: "com.hugo.matrixrain")
@@ -178,6 +193,7 @@ final class Settings {
             if let stored = readStore()[Settings.queryKey] as? String { return stored }
             // No store yet — fall back to whatever this side saved before, so
             // upgrading does not silently reset someone's setup.
+            if Settings.storeIsRedirected { return "" }
             return defaults?.string(forKey: Settings.queryKey) ?? ""
         }
         set {
@@ -232,6 +248,7 @@ final class Settings {
 
     func restoreDefaults() {
         queryString = ""
+        basePreset = nil
     }
 
     /// Where the settings actually live, for diagnostics.
@@ -247,6 +264,7 @@ final class Settings {
     var presets: [String: String] {
         get {
             if let stored = readStore()[Settings.presetsKey] as? [String: String] { return stored }
+            if Settings.storeIsRedirected { return [:] }
             return defaults?.dictionary(forKey: Settings.presetsKey) as? [String: String] ?? [:]
         }
         set {
@@ -269,17 +287,106 @@ final class Settings {
         var all = presets
         all[trimmed] = queryString
         presets = all
+        // Saving is the other way of arriving at a preset, so it becomes the
+        // one every reset now measures against — otherwise saving your setup
+        // and pressing reset would take a setting back to the preset you had
+        // loaded before you saved, which is nobody's idea of a reset.
+        basePreset = trimmed
     }
 
     func deletePreset(named name: String) {
         var all = presets
         all.removeValue(forKey: name)
         presets = all
+        if basePreset == name { basePreset = nil }
     }
 
     func applyPreset(named name: String) {
         guard let query = presets[name] else { return }
         queryString = query
+        basePreset = name
+    }
+
+    // MARK: - What a reset resets to
+    //
+    // A setting has up to three answers, and the reset button picks the first
+    // that exists: what the preset you started from said, then what the chosen
+    // version says, then the built-in default. Before this there was only the
+    // version — so loading a preset, changing one slider and pressing reset
+    // threw away the preset's value for that slider along with the change.
+    //
+    // Which means the panel has to remember which preset you started from.
+    // Nothing did: `matchingPresetName` compares the whole query string, so the
+    // moment one slider moves there is no preset any more. This is that memory,
+    // and it is deliberately *not* a rain parameter — it says where the
+    // settings came from, not what the rain should look like, so it lives
+    // beside the query string rather than in it and never reaches a link.
+
+    private static let baseKey = "basePreset"
+
+    /// The preset the current settings were built on top of, if any.
+    var basePreset: String? {
+        get {
+            guard let name = readStore()[Settings.baseKey] as? String,
+                  presets[name] != nil else { return nil }
+            return name
+        }
+        set {
+            var store = readStore()
+            if let newValue, presets[newValue] != nil {
+                store[Settings.baseKey] = newValue
+            } else {
+                store.removeValue(forKey: Settings.baseKey)
+            }
+            writeStore(store)
+        }
+    }
+
+    /// What `name` would be if nothing had been changed since the preset.
+    ///
+    /// `nil` means "the preset says nothing about this", which is also the
+    /// answer when there is no preset — and `nil` is exactly what `set` wants
+    /// in order to hand the setting back to the version.
+    func baselineValue(_ name: String) -> String? {
+        guard let base = basePreset, let query = presets[base] else { return nil }
+        return ConfigParams.parameters(from: query)[name]
+    }
+
+    /// Whether this setting has been moved away from that baseline.
+    ///
+    /// Not "is it in the query string": with a preset loaded, every setting the
+    /// preset carries is in the query string and none of them has been touched.
+    func isOverridden(_ name: String) -> Bool {
+        parameters[name] != baselineValue(name)
+    }
+
+    /// Puts one setting back to the baseline.
+    func reset(_ name: String) {
+        set(name, baselineValue(name))
+    }
+
+    /// The same, for a setting the original spells more than one way.
+    ///
+    /// A colour arrives as `cursorColor`, `cursorRGB` or `cursorHSL` depending
+    /// on who wrote the link, and they are one setting: clearing the spelling
+    /// this panel happens to write would leave another still saying something.
+    func isOverridden(anyOf names: [String]) -> Bool {
+        names.contains { isOverridden($0) }
+    }
+
+    func reset(anyOf names: [String]) {
+        var params = ConfigParams.upgrade(parameters)
+        for name in names { params.removeValue(forKey: name) }
+        for name in names {
+            if let baseline = baselineValue(name) { params[name] = baseline }
+        }
+        parameters = params
+    }
+
+    /// True once the settings have moved away from the preset they came from.
+    var basePresetEdited: Bool {
+        guard let base = basePreset, let query = presets[base] else { return false }
+        return query != queryString
     }
 
     // MARK: - Presets for one part of the settings
@@ -296,9 +403,12 @@ final class Settings {
     private static func presetsKey(prefix: String) -> String { "presets-\(prefix)" }
 
     func presets(prefix: String) -> [String: String] {
-        readStore()[Settings.presetsKey(prefix: prefix)] as? [String: String]
-            ?? defaults?.dictionary(forKey: Settings.presetsKey(prefix: prefix)) as? [String: String]
-            ?? [:]
+        if let stored = readStore()[Settings.presetsKey(prefix: prefix)] as? [String: String] {
+            return stored
+        }
+        if Settings.storeIsRedirected { return [:] }
+        return defaults?.dictionary(forKey: Settings.presetsKey(prefix: prefix))
+            as? [String: String] ?? [:]
     }
 
     func presetNames(prefix: String) -> [String] {

@@ -543,10 +543,11 @@ final class RainRenderer {
         // and blank cells with it — none of which the config could know.
         var customFont: FontDefinition?
         var customAtlas: MTLTexture?
-        if config.font == Fonts.customName, let family = config.customFontName {
+        if config.font == Fonts.customName, let family = config.resolvedGlyphFont {
             do {
                 let set = try CustomGlyphSet.resolve(fontNamed: family,
-                                                     characters: config.customGlyphs)
+                                                     characters: config.customGlyphs,
+                                                     fill: config.glyphLetterSize)
                 customAtlas = try TextureLoader.loadImage(atPath: set.atlasURL.path,
                                                           device: device)
                 customFont = set.definition

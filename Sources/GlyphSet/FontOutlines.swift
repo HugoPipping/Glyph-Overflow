@@ -187,6 +187,47 @@ enum FontOutlines {
         return postScript.isEmpty ? name : postScript
     }
 
+    /// Which of these characters the font has no glyph for.
+    ///
+    /// Worth asking out loud, because the atlas builder drops them silently.
+    /// The system's own character palette offers all of Unicode and knows
+    /// nothing about the font in hand, so picking from it is picking blind.
+    static func charactersMissing(from name: String, in characters: [Character])
+        -> [Character] {
+        let font = CTFontCreateWithName(name as CFString, 16, nil)
+        return characters.filter { character in
+            var units = Array(String(character).utf16)
+            var glyphs = [CGGlyph](repeating: 0, count: units.count)
+            let drawable = CTFontGetGlyphsForCharacters(font, &units, &glyphs, units.count)
+            return !drawable || glyphs.allSatisfy { $0 == 0 }
+        }
+    }
+
+    /// Every character the font can draw, in code-point order.
+    ///
+    /// Control characters, separators and the private-use areas are left out:
+    /// none of them is a glyph anyone would choose, and the private-use blocks
+    /// alone would bury a real alphabet in thousands of squares.
+    static func charactersDrawable(by name: String, limit: Int) -> [Character] {
+        let font = CTFontCreateWithName(name as CFString, 16, nil)
+        let covered = CTFontCopyCharacterSet(font) as CharacterSet
+        var found: [Character] = []
+        // Up to the end of the supplementary multilingual plane. Past that is
+        // CJK extensions and emoji, which the atlas builder cannot use anyway:
+        // one cell of a 16x16 grid is 256 glyphs and no more.
+        for value in UInt32(0x20)...UInt32(0x2FFF) {
+            guard let scalar = Unicode.Scalar(value), covered.contains(scalar) else { continue }
+            let properties = scalar.properties
+            guard !properties.isWhitespace,
+                  scalar.value != 0x7F,
+                  !(0x80...0x9F).contains(scalar.value)
+            else { continue }
+            found.append(Character(scalar))
+            if found.count >= limit { break }
+        }
+        return found
+    }
+
     /// Family names of every installed font, for the settings panel.
     static func installedFamilies() -> [String] {
         let collection = CTFontCollectionCreateFromAvailableFonts(nil)
@@ -313,6 +354,16 @@ extension MatrixConfig {
     /// True when the clock is set in the rain's own code rather than a
     /// typeface — which is what an empty `clockFont` now means.
     var clockUsesCode: Bool { clockFont.isEmpty }
+
+    /// The face a generated glyph set is actually built from.
+    ///
+    /// Here rather than in `MatrixConfig` because it needs Core Text, and the
+    /// config half of the project is compiled on its own by the parity test —
+    /// the same reason the two below live here.
+    var resolvedGlyphFont: String? {
+        guard let name = customFontName, !name.isEmpty else { return nil }
+        return glyphBold ? FontOutlines.boldFace(of: name) : name
+    }
 
     var resolvedClockFont: String { Self.face(clockFont, bold: clockBold) }
     var resolvedMessageFont: String { Self.face(messageFont, bold: messageBold) }

@@ -447,6 +447,15 @@ struct MatrixConfig {
     var customFontName: String?
     /// The characters the rain is made of. Empty means the default alphabet.
     var customGlyphs = ""
+    /// Build the atlas from the family's bold face, where it has one.
+    ///
+    /// Names a real face rather than emboldening a path — see
+    /// `FontOutlines.boldFace`. A family with no bold quietly stays as it is.
+    var glyphBold = false
+    /// How much of its cell a generated glyph fills, as a multiple of the
+    /// builder's own. Baked into the atlas, so two sizes are two atlases.
+    var glyphLetterSize: Double = 1
+
 
     // MARK: Background picture
     //

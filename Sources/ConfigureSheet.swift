@@ -25,34 +25,36 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
 
     // Geometry
     private static let windowWidth: CGFloat = 820
-    // Grew by one slider row when the ripple speed control arrived; the
-    // layout test catches the overlap if this stops being enough.
-    private static let windowHeight: CGFloat = 948
+    // Was 948 with headings and the glyph-set rows on it. Both are gone — the
+    // headings made the page taller and busier than the flat list they were
+    // breaking up, and the glyph set has a window of its own now. The layout
+    // test catches the overlap if this stops being enough.
+    private static let windowHeight: CGFloat = 820
     private static let leftMargin: CGFloat = 20
     private static let labelWidth: CGFloat = 150
     private static let controlX: CGFloat = 180
     private static let controlWidth: CGFloat = 230
     private static let previewX: CGFloat = 450
+    /// Where the full-width link and extra-parameter rows begin, measured up
+    /// from the bottom edge. Both columns above have to stop clear of it.
+    private static let bottomRowTop: CGFloat = 86
     private static let previewWidth: CGFloat = 350
 
     private var versionPopup: NSPopUpButton!
-    private var fontPopup: NSPopUpButton!
-    private var customFontPopup: NSPopUpButton!
-    private var glyphsField: NSTextField!
-    private var glyphsResetButton: NSButton!
     private var clickRippleCheck: NSButton!
     private var clickAtPointerCheck: NSButton!
-    private var effectPopup: NSPopUpButton!
-    private var rotationPopup: NSPopUpButton!
     private var introCheck: NSButton!
-    private var blankGlyphCheck: NSButton!
-    private var glyphFlipCheck: NSButton!
     private var linkField: NSTextField!
     private var extraField: NSTextField!
     private var summaryLabel: NSTextField!
 
     private var cursorWell: NSColorWell!
     private var glintWell: NSColorWell!
+    private var cursorGlintLabel: NSTextField!
+    private var paletteLabel: NSTextField!
+    private var cursorResetButton: NSButton!
+    private var glintResetButton: NSButton!
+    private var paletteResetButton: NSButton!
     private var paletteWells: [NSColorWell] = []
     private var paletteRow: NSView!
 
@@ -172,6 +174,12 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
                       + "given, above 1 pushes them further."),
     ]
 
+    /// What every reset button on the page promises. It is the preset the
+    /// settings came from when there is one, and the version's own value when
+    /// there is not — see `Settings.baselineValue`.
+    static let resetTip = "Back to the preset this started from, or to the version's "
+        + "own value when no preset is loaded"
+
     private var sliders: [String: NSSlider] = [:]
     private var sliderValueLabels: [String: NSTextField] = [:]
     private var sliderTitleLabels: [String: NSTextField] = [:]
@@ -184,25 +192,8 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
         "palimpsest", "twilight",
     ]
 
-    /// The bundled atlases, plus `custom` — which is not an atlas at all but
-    /// an instruction to build one from an installed typeface. It sits in the
-    /// same list because that is where someone looks for it.
-    private static let fonts = [
-        "matrixcode", "resurrections", "megacity", "gothic", "coptic",
-        "huberfishA", "huberfishD", "gtarg_alientext", "gtarg_tenretniolleh",
-        "neomatrixology", Fonts.customName,
-    ]
-
-    /// Offered first when a custom glyph set is switched on and no font has
-    /// been chosen yet. Monospaced, present on every Mac, and legible small —
-    /// which is what rain asks of a typeface.
-    private static let preferredCustomFonts = ["Menlo", "Courier New", "Helvetica"]
-
-    private static let effects = [
-        "palette", "plain", "stripes", "pride", "trans", "image", "mirror", "none",
-    ]
-
-    private static let rotations = ["0", "90", "180", "270"]
+    /// The glyph set, the effect and how a glyph is drawn live in
+    /// `GlyphSetWindow` now, and so do the lists they choose from.
 
     /// "file" uses whatever picture has been chosen, copied next to the
     /// settings so the sandboxed screensaver can read it.
@@ -218,14 +209,14 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
 
     /// Keys the curated controls own; anything else belongs in "extra".
     private static var handledKeys: Set<String> {
-        Set(["version", "font", "effect", "volumetric", "skipIntro", "skipBlankGlyphs",
-             "glyphRotation", "glyphFlip", "fontFamily", "fontFile", "glyphs",
+        Set(["version", "volumetric", "skipIntro",
              "clickRipples", "clickRipplesAtPointer", "clickRippleSpeed",
              "background", "paletteFromBackground", "url",
              "cursorRGB", "cursorColor", "cursorHSL",
              "glintRGB", "glintColor", "glintHSL",
              "palette", "paletteRGB", "paletteHSL"]
-            + sliderSpecs.map(\.key))
+            + sliderSpecs.map(\.key)
+            + GlyphSetWindow.ownedKeys)
     }
 
     override init() {
@@ -284,6 +275,7 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
         buildPreviewColumn(in: content)
         buildLeftColumn(in: content)
         buildButtons(in: content)
+        buildBottomRow(in: content)
     }
 
     private func buildLeftColumn(in content: NSView) {
@@ -305,92 +297,46 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
         }
 
         versionPopup = popup("Version", ConfigureSheet.versions)
-        fontPopup = popup("Glyph set", ConfigureSheet.fonts, extraFirst: "Use version's default")
-
-        // Custom glyph sets. Both rows stay in place and grey out when the
-        // glyph set is one of the bundled atlases — hiding them would make the
-        // whole column jump every time the popup above changes.
-        customFontPopup = popup("Font", FontOutlines.installedFamilies())
-        customFontPopup.identifier = .init("customFontPopup")
-        customFontPopup.toolTip = "Any installed typeface. The atlas is built once "
-            + "and kept, so switching back to it later is instant."
-
-        let charactersLabel = addLabel("Characters", at: y, to: content)
-        glyphsField = NSTextField(frame: NSRect(x: cx, y: y - 3, width: cw - 66, height: 24))
-        rowLabels[ObjectIdentifier(glyphsField)] = charactersLabel
-        glyphsField.identifier = .init("glyphsField")
-        glyphsField.target = self
-        glyphsField.action = #selector(controlChanged(_:))
-        glyphsField.placeholderString = "A–Z a–z 0–9"
-        glyphsField.toolTip = "The characters the rain is made of. Repeats are ignored, "
-            + "and anything the font cannot draw is left out."
-        content.addSubview(glyphsField)
-
-        glyphsResetButton = NSButton(title: "Reset", target: self,
-                                     action: #selector(resetGlyphs(_:)))
-        glyphsResetButton.frame = NSRect(x: cx + cw - 60, y: y - 4, width: 60, height: 26)
-        glyphsResetButton.bezelStyle = .rounded
-        glyphsResetButton.controlSize = .small
-        glyphsResetButton.identifier = .init("glyphsResetButton")
-        content.addSubview(glyphsResetButton)
-        y -= 32
-
-        effectPopup = popup("Effect", ConfigureSheet.effects)
-        rotationPopup = popup("Glyph rotation", ConfigureSheet.rotations)
-
-        // Stable identifiers, so the panel's own code and its tests can find
-        // controls by name rather than by position in the view tree.
         versionPopup.identifier = .init("versionPopup")
-        fontPopup.identifier = .init("fontPopup")
-        effectPopup.identifier = .init("effectPopup")
-        rotationPopup.identifier = .init("rotationPopup")
+        versionPopup.toolTip = "The film, the game or the demo each look was taken from. "
+            + "It sets everything on this page that you have not set yourself, which is "
+            + "why a reset here goes back to the version's own value."
+
+        // The glyph set, the effect and how a glyph is drawn moved into a
+        // window of their own — four popups and a text field at the top of this
+        // page, only two of which meant anything unless a custom set was
+        // chosen, pushed everything else down for nothing. See GlyphSetWindow.
 
         introCheck = NSButton(checkboxWithTitle: "Intro sweep",
                               target: self, action: #selector(controlChanged(_:)))
         introCheck.identifier = .init("introCheck")
+        introCheck.toolTip = "The sweep of light that fills the screen when the rain "
+            + "starts, before it settles into falling."
         introCheck.frame = NSRect(x: cx, y: y, width: 130, height: 22)
         content.addSubview(introCheck)
-
-        glyphFlipCheck = NSButton(checkboxWithTitle: "Mirror glyphs",
-                                  target: self, action: #selector(controlChanged(_:)))
-        glyphFlipCheck.identifier = .init("glyphFlipCheck")
-        glyphFlipCheck.toolTip = "Every glyph drawn back to front, which is how the rain "
-            + "reads in the film — from behind the screen. The original has it too."
-        glyphFlipCheck.frame = NSRect(x: cx + 135, y: y, width: 115, height: 22)
-        content.addSubview(glyphFlipCheck)
-        y -= 24
-
-        blankGlyphCheck = NSButton(checkboxWithTitle: "Skip blank glyphs",
-                                   target: self, action: #selector(controlChanged(_:)))
-        blankGlyphCheck.identifier = .init("blankGlyphCheck")
-        blankGlyphCheck.toolTip = "Two fonts contain a blank cell. The original draws it, "
-            + "leaving occasional holes in the rain; turn this off to match it."
-        blankGlyphCheck.frame = NSRect(x: cx, y: y, width: 230, height: 22)
-        content.addSubview(blankGlyphCheck)
-        y -= 24
+        y -= 26
 
         // Sliders, each with a value readout and a reset button that only
-        // lights up when that setting is explicitly overridden — under the
-        // heading its group names. The heading is drawn when the group changes,
-        // so the order of `sliderSpecs` is the order of the page.
+        // lights up when that setting has been moved off its baseline.
+        //
+        // No headings. They were added to break up a flat list of fifteen and
+        // made the page taller and busier than the list ever was — which is the
+        // opposite of what they were for. The *order* they imposed is kept: it
+        // is a good order, and `group` still records it.
         var currentGroup = ""
         for spec in ConfigureSheet.sliderSpecs where spec.column == .left {
             if spec.group != currentGroup {
                 currentGroup = spec.group
-                y -= 8
-                addHeading(spec.group, at: y, to: content)
-                y -= 22
+                y -= 6
                 // The two ripple checkboxes belong with the speed they govern,
                 // rather than up among the glyph-set switches where they used
-                // to sit. The note says the thing worth knowing about all
-                // three: a click never reaches the screensaver, because a
-                // click is what dismisses it.
+                // to sit.
                 if spec.group == "Clicking" { addClickChecks(at: &y, in: content) }
             }
             addSliderRow(spec, at: y, labelX: ConfigureSheet.leftMargin,
                          labelWidth: ConfigureSheet.labelWidth,
                          controlX: cx, controlWidth: cw, in: content)
-            y -= 26
+            y -= 28
         }
 
         y -= 6
@@ -431,7 +377,7 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
         clickAtPointerCheck.identifier = .init("clickAtPointerCheck")
         clickAtPointerCheck.toolTip = "Start the ripple where the pointer is. With this off, "
             + "each click starts somewhere new at random."
-        clickAtPointerCheck.frame = NSRect(x: cx + 145, y: y, width: 130, height: 22)
+        clickAtPointerCheck.frame = NSRect(x: cx + 145, y: y, width: 100, height: 22)
         content.addSubview(clickAtPointerCheck)
         y -= 26
     }
@@ -482,7 +428,7 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
             let reset = NSButton(frame: NSRect(x: cx + cw - 24, y: y - 2, width: 24, height: 22))
             reset.bezelStyle = .inline
             reset.title = "⟲"
-            reset.toolTip = "Reset to the version's value"
+            reset.toolTip = ConfigureSheet.resetTip
             reset.target = self
             reset.action = #selector(resetSlider(_:))
             reset.identifier = NSUserInterfaceItemIdentifier(spec.key)
@@ -491,59 +437,104 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
         }
     }
 
+    /// The colour keys the original spells more than one way. Reset clears all
+    /// of them, or puts the baseline's spelling back; the mark reads all of
+    /// them, because any one being set is the setting being set.
+    static let cursorKeys = ["cursorColor", "cursorRGB", "cursorHSL"]
+    static let glintKeys = ["glintColor", "glintRGB", "glintHSL"]
+    static let paletteKeys = ["palette", "paletteRGB", "paletteHSL"]
+
     private func buildRestOfLeftColumn(in content: NSView, startingAt y: inout CGFloat) {
         let cx = ConfigureSheet.controlX
         let cw = ConfigureSheet.controlWidth
 
-        // Colour wells
-        _ = addLabel("Cursor / glint", at: y, to: content)
+        // Colour wells, each with the reset the sliders have had all along.
+        cursorGlintLabel = addLabel("Cursor / glint", at: y, to: content)
         cursorWell = NSColorWell(frame: NSRect(x: cx, y: y - 2, width: 44, height: 24))
         cursorWell.target = self
         cursorWell.action = #selector(cursorColorChanged(_:))
         cursorWell.identifier = .init("cursorWell")
         content.addSubview(cursorWell)
+        cursorResetButton = addResetButton(at: NSPoint(x: cx + 46, y: y - 2),
+                                           identifier: "cursorResetButton",
+                                           action: #selector(resetCursor(_:)), in: content)
 
-        glintWell = NSColorWell(frame: NSRect(x: cx + 52, y: y - 2, width: 44, height: 24))
+        glintWell = NSColorWell(frame: NSRect(x: cx + 78, y: y - 2, width: 44, height: 24))
         glintWell.target = self
         glintWell.action = #selector(glintColorChanged(_:))
         glintWell.identifier = .init("glintWell")
         content.addSubview(glintWell)
+        glintResetButton = addResetButton(at: NSPoint(x: cx + 124, y: y - 2),
+                                          identifier: "glintResetButton",
+                                          action: #selector(resetGlint(_:)), in: content)
         y -= 32
 
-        _ = addLabel("Palette", at: y, to: content)
-        paletteRow = NSView(frame: NSRect(x: cx, y: y - 2, width: cw, height: 24))
+        paletteLabel = addLabel("Palette", at: y, to: content)
+        paletteRow = NSView(frame: NSRect(x: cx, y: y - 2, width: cw - 30, height: 24))
         content.addSubview(paletteRow)
+        paletteResetButton = addResetButton(at: NSPoint(x: cx + cw - 24, y: y - 2),
+                                            identifier: "paletteResetButton",
+                                            action: #selector(resetPalette(_:)), in: content)
         y -= 34
+    }
 
-        // Link fu
-        _ = addLabel("Paste a matrix link", at: y, to: content)
-        linkField = NSTextField(frame: NSRect(x: cx, y: y - 3, width: cw, height: 24))
-        linkField.placeholderString = "rezmason.github.io/matrix/?version=…"
+    private func addResetButton(at origin: NSPoint, identifier: String,
+                                action: Selector, in content: NSView) -> NSButton {
+        let reset = NSButton(frame: NSRect(x: origin.x, y: origin.y, width: 24, height: 22))
+        reset.bezelStyle = .inline
+        reset.title = "⟲"
+        reset.toolTip = ConfigureSheet.resetTip
+        reset.target = self
+        reset.action = action
+        reset.identifier = .init(identifier)
+        content.addSubview(reset)
+        return reset
+    }
+
+    /// The link box, the extra-parameters box and the summary, across the whole
+    /// window rather than squeezed into the left column.
+    ///
+    /// A link is long, and a column half the window wide showed about a fifth
+    /// of one. These are the two fields where seeing what you have typed is the
+    /// entire point, so they get the width and sit under both columns.
+    private func buildBottomRow(in content: NSView) {
+        let left = ConfigureSheet.leftMargin
+        let width = ConfigureSheet.windowWidth - left * 2
+        let labelWidth: CGFloat = 150
+        let fieldX = left + labelWidth + 10
+        let fieldWidth = width - labelWidth - 10
+        var y: CGFloat = ConfigureSheet.bottomRowTop
+
+        func label(_ text: String, at y: CGFloat) {
+            let field = NSTextField(labelWithString: text)
+            field.alignment = .right
+            field.frame = NSRect(x: left, y: y, width: labelWidth, height: 20)
+            content.addSubview(field)
+        }
+
+        label("Paste a matrix link", at: y)
+        linkField = NSTextField(frame: NSRect(x: fieldX, y: y - 3,
+                                              width: fieldWidth, height: 24))
+        linkField.placeholderString =
+            "rezmason.github.io/matrix/?version=…    (Return applies every setting in it)"
         linkField.target = self
         linkField.action = #selector(linkPasted(_:))
         linkField.identifier = .init("linkField")
         content.addSubview(linkField)
-        y -= 22
+        y -= 34
 
-        let hint = NSTextField(labelWithString: "Press Return to apply every setting in the link.")
-        hint.frame = NSRect(x: cx, y: y, width: cw, height: 16)
-        hint.font = .systemFont(ofSize: 10)
-        hint.textColor = .tertiaryLabelColor
-        content.addSubview(hint)
-        y -= 28
-
-        _ = addLabel("Extra parameters", at: y, to: content)
-        extraField = NSTextField(frame: NSRect(x: cx, y: y - 3, width: cw, height: 24))
-        extraField.placeholderString = "ditherMagnitude=0.1"
+        label("Extra parameters", at: y)
+        extraField = NSTextField(frame: NSRect(x: fieldX, y: y - 3,
+                                               width: fieldWidth, height: 24))
+        extraField.placeholderString = "anything not on a control here — ditherMagnitude=0.1"
         extraField.target = self
         extraField.action = #selector(extraChanged(_:))
         extraField.identifier = .init("extraField")
         content.addSubview(extraField)
-        y -= 30
+        y -= 26
 
         summaryLabel = NSTextField(labelWithString: "")
-        summaryLabel.frame = NSRect(x: ConfigureSheet.leftMargin, y: y,
-                                    width: 390, height: 16)
+        summaryLabel.frame = NSRect(x: fieldX, y: y, width: fieldWidth, height: 16)
         summaryLabel.font = .monospacedSystemFont(ofSize: 9, weight: .regular)
         summaryLabel.textColor = .tertiaryLabelColor
         summaryLabel.lineBreakMode = .byTruncatingMiddle
@@ -639,6 +630,9 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
         windowButton("Screen…", "screenButton", #selector(showScreen(_:)),
                      "The cathode ray tube it is all being shown on",
                      column: 0, row: 2)
+        windowButton("Glyph set…", "glyphSetButton", #selector(showGlyphSet(_:)),
+                     "What the rain is made of, and how a glyph is drawn",
+                     column: 1, row: 2)
 
         // Three rows now, not two.
         y -= 74
@@ -738,6 +732,10 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
 
     @objc private func showLayers(_ sender: Any) {
         LayersWindow.show()
+    }
+
+    @objc private func showGlyphSet(_ sender: Any) {
+        GlyphSetWindow.show()
     }
 
     @objc private func showScreen(_ sender: Any) {
@@ -852,40 +850,7 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
         versionPopup.selectItem(withTitle:
             ConfigureSheet.versions.contains(version) ? version : "classic")
 
-        if let font = params["font"], ConfigureSheet.fonts.contains(font) {
-            fontPopup.selectItem(withTitle: font)
-        } else {
-            fontPopup.selectItem(at: 0)
-        }
-
-        let isCustom = params["font"] == Fonts.customName
-        if let family = config.customFontName,
-           customFontPopup.itemTitles.contains(family) {
-            customFontPopup.selectItem(withTitle: family)
-        } else if let fallback = defaultCustomFont() {
-            customFontPopup.selectItem(withTitle: fallback)
-        }
-        glyphsField.stringValue = config.customGlyphs
-        glyphsField.placeholderString = String(CustomGlyphSet.defaultCharacters.prefix(28)) + "…"
-        // Dimmed rather than switched off — see ScreenWindow's note. A typeface
-        // and a set of characters chosen before the glyph set is switched to
-        // custom are kept and used the moment it is. The reset *button* stays
-        // disabled: it is an action, not a setting, and there is nothing for it
-        // to undo.
-        setInUse(customFontPopup, isCustom)
-        setInUse(glyphsField, isCustom)
-        glyphsResetButton.isEnabled = isCustom && !config.customGlyphs.isEmpty
-
-        effectPopup.selectItem(withTitle:
-            ConfigureSheet.effects.contains(config.effect) ? config.effect : "palette")
-
-        let rotation = String(Int(config.glyphRotation.rounded()))
-        rotationPopup.selectItem(withTitle:
-            ConfigureSheet.rotations.contains(rotation) ? rotation : "0")
-
         introCheck.state = config.skipIntro ? .off : .on
-        blankGlyphCheck.state = config.skipBlankGlyphs ? .on : .off
-        glyphFlipCheck.state = config.glyphFlip ? .on : .off
         clickRippleCheck.state = config.clickRipples ? .on : .off
         clickAtPointerCheck.state = config.clickRipplesAtPointer ? .on : .off
         setInUse(clickAtPointerCheck, config.clickRipples)
@@ -903,12 +868,22 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
             sliderValueLabels[spec.key]?.stringValue = format(value, decimals: spec.decimals)
 
             // Mark rows the user has explicitly set.
-            markOverridden(spec.key, params[spec.key] != nil)
+            markOverridden(spec.key, settings.isOverridden(spec.key))
         }
 
         cursorWell.color = nsColor(config.cursorColor)
         glintWell.color = nsColor(config.glintColor)
         rebuildPaletteWells(config.palette)
+
+        markColourOverridden(cursorResetButton, cursorGlintLabel,
+                             settings.isOverridden(anyOf: ConfigureSheet.cursorKeys)
+                                || settings.isOverridden(anyOf: ConfigureSheet.glintKeys))
+        glintResetButton.isHidden =
+            !settings.isOverridden(anyOf: ConfigureSheet.glintKeys)
+        cursorResetButton.isHidden =
+            !settings.isOverridden(anyOf: ConfigureSheet.cursorKeys)
+        markColourOverridden(paletteResetButton, paletteLabel,
+                             settings.isOverridden(anyOf: ConfigureSheet.paletteKeys))
 
         let extras = params.filter { !ConfigureSheet.handledKeys.contains($0.key) }
         extraField.stringValue = Settings.encode(extras)
@@ -920,15 +895,33 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
             : settings.queryString
     }
 
+    /// The preset the settings came from stays selected after they are edited,
+    /// with the edit said out loud rather than the popup quietly snapping back
+    /// to "\u2014". It is what every reset button on the page now measures
+    /// against, so it has to be visible: otherwise nothing on screen says what
+    /// a reset would reset to.
     private func reloadPresetPopup() {
         presetPopup.removeAllItems()
         presetPopup.addItem(withTitle: "—")
-        presetPopup.addItems(withTitles: settings.presetNames)
-        if let match = settings.matchingPresetName {
+        for name in settings.presetNames {
+            presetPopup.addItem(withTitle:
+                name == settings.basePreset && settings.basePresetEdited
+                    ? "\(name) (edited)" : name)
+        }
+        if let base = settings.basePreset {
+            presetPopup.selectItem(at: max(0, settings.presetNames.firstIndex(of: base)
+                                              .map { $0 + 1 } ?? 0))
+        } else if let match = settings.matchingPresetName {
             presetPopup.selectItem(withTitle: match)
         } else {
             presetPopup.selectItem(at: 0)
         }
+    }
+
+    /// The preset a popup row stands for, with any "(edited)" taken back off.
+    private func presetName(at index: Int) -> String? {
+        guard index > 0, index - 1 < settings.presetNames.count else { return nil }
+        return settings.presetNames[index - 1]
     }
 
     /// The palette is a ramp with a variable number of stops, so the wells are
@@ -976,32 +969,9 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
     @objc private func controlChanged(_ sender: NSControl) {
         if sender == versionPopup {
             settings.set("version", versionPopup.titleOfSelectedItem)
-        } else if sender == fontPopup {
-            let chosen = fontPopup.indexOfSelectedItem == 0 ? nil : fontPopup.titleOfSelectedItem
-            settings.set("font", chosen)
-            // Choosing "custom" with no typeface behind it would leave the
-            // rain on the default atlas with no hint as to why, so a font is
-            // filled in the moment it is switched on.
-            if chosen == Fonts.customName, settings.value("fontFamily") == nil {
-                settings.set("fontFamily", customFontPopup.titleOfSelectedItem
-                             ?? defaultCustomFont())
-            }
-        } else if sender == customFontPopup {
-            settings.set("fontFamily", customFontPopup.titleOfSelectedItem)
-        } else if sender == glyphsField {
-            let text = glyphsField.stringValue
-            settings.set("glyphs", text.isEmpty ? nil : text)
-        } else if sender == effectPopup {
-            settings.set("effect", effectPopup.titleOfSelectedItem)
-        } else if sender == rotationPopup {
-            let value = rotationPopup.titleOfSelectedItem
-            settings.set("glyphRotation", value == "0" ? nil : value)
+
         } else if sender == introCheck {
             settings.set("skipIntro", introCheck.state == .on ? "false" : "true")
-        } else if sender == blankGlyphCheck {
-            settings.set("skipBlankGlyphs", blankGlyphCheck.state == .on ? "true" : "false")
-        } else if sender == glyphFlipCheck {
-            settings.set("glyphFlip", glyphFlipCheck.state == .on ? "true" : nil)
         } else if sender == clickRippleCheck {
             settings.set("clickRipples", clickRippleCheck.state == .on ? "true" : nil)
         } else if sender == clickAtPointerCheck {
@@ -1048,6 +1018,18 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
         summaryLabel.stringValue = settings.queryString
     }
 
+    /// The colour rows, which have one label between two wells in the cursor
+    /// and glint case — so the label is marked when either has moved, and each
+    /// well keeps its own button.
+    private func markColourOverridden(_ button: NSButton, _ label: NSTextField,
+                                      _ overridden: Bool) {
+        button.isHidden = !overridden
+        label.textColor = overridden ? .controlAccentColor : .labelColor
+        label.font = overridden
+            ? .boldSystemFont(ofSize: NSFont.systemFontSize)
+            : .systemFont(ofSize: NSFont.systemFontSize)
+    }
+
     private func markOverridden(_ key: String, _ overridden: Bool) {
         sliderResetButtons[key]?.isHidden = !overridden
         sliderTitleLabels[key]?.textColor = overridden ? .controlAccentColor : .labelColor
@@ -1056,9 +1038,24 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
             : .systemFont(ofSize: NSFont.systemFontSize)
     }
 
+    @objc private func resetCursor(_ sender: Any) {
+        settings.reset(anyOf: ConfigureSheet.cursorKeys)
+        reloadFromSettings()
+    }
+
+    @objc private func resetGlint(_ sender: Any) {
+        settings.reset(anyOf: ConfigureSheet.glintKeys)
+        reloadFromSettings()
+    }
+
+    @objc private func resetPalette(_ sender: Any) {
+        settings.reset(anyOf: ConfigureSheet.paletteKeys)
+        reloadFromSettings()
+    }
+
     @objc private func resetSlider(_ sender: NSButton) {
         guard let key = sender.identifier?.rawValue else { return }
-        settings.set(key, nil)
+        settings.reset(key)
         reloadFromSettings()
     }
 
@@ -1118,8 +1115,14 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
     // MARK: - Presets
 
     @objc private func presetSelected(_ sender: NSPopUpButton) {
-        guard sender.indexOfSelectedItem > 0,
-              let name = sender.titleOfSelectedItem else { return }
+        // The first row is "—", which means "these settings are nobody's
+        // preset": it drops the baseline, so resets go back to the version's
+        // values, and leaves the settings themselves exactly as they are.
+        guard let name = presetName(at: sender.indexOfSelectedItem) else {
+            settings.basePreset = nil
+            reloadFromSettings()
+            return
+        }
         settings.applyPreset(named: name)
         reloadFromSettings()
     }
@@ -1132,7 +1135,8 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
         alert.addButton(withTitle: "Cancel")
 
         let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
-        field.stringValue = settings.matchingPresetName
+        field.stringValue = settings.basePreset
+            ?? settings.matchingPresetName
             ?? settings.parameters["version"]
             ?? "My Matrix"
         alert.accessoryView = field
@@ -1143,24 +1147,9 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
     }
 
     @objc private func deletePreset(_ sender: Any) {
-        guard presetPopup.indexOfSelectedItem > 0,
-              let name = presetPopup.titleOfSelectedItem else { return }
+        guard let name = presetName(at: presetPopup.indexOfSelectedItem) else { return }
         settings.deletePreset(named: name)
         reloadPresetPopup()
-    }
-
-    /// Back to the built-in alphabet, which is what an empty setting means.
-    @objc private func resetGlyphs(_ sender: Any) {
-        settings.set("glyphs", nil)
-        reloadFromSettings()
-    }
-
-    /// The first of the preferred faces that is actually installed, falling
-    /// back to whatever the popup lists first.
-    private func defaultCustomFont() -> String? {
-        let installed = Set(customFontPopup.itemTitles)
-        return ConfigureSheet.preferredCustomFonts.first { installed.contains($0) }
-            ?? customFontPopup.itemTitles.first
     }
 
     @objc private func restoreDefaults(_ sender: Any) {

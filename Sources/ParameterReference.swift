@@ -81,6 +81,22 @@ enum ParameterReference {
                   defaultValue: "A–Z, a–z and 0–9",
                   note: "Not in the original."),
 
+            Entry(name: "glyphBold",
+                  summary: "Build the atlas from the family's bold face, when font=custom.",
+                  values: "true or false", defaultValue: "false",
+                  note: "Not in the original. Names the real bold face rather than "
+                      + "thickening the outlines — there is nothing to embolden a path "
+                      + "with here — so a family with no bold quietly stays as it is."),
+
+            Entry(name: "glyphLetterSize",
+                  summary: "How much of its cell a generated glyph fills, when "
+                         + "font=custom. 1 is the builder's own choice.",
+                  values: "0.4 to 1.6", defaultValue: "1",
+                  note: "Not in the original. Baked into the atlas rather than applied "
+                      + "when drawing, so each size is an atlas of its own — which the "
+                      + "cache knows, and which is why changing it takes a moment the "
+                      + "first time."),
+
             Entry(name: "numColumns", aliases: ["width"],
                   summary: "How many glyphs across the grid. Higher means smaller, denser text.",
                   values: "any whole number", defaultValue: "80"),

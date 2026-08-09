@@ -70,7 +70,9 @@ let valueFields = fields.filter { $0.identifier?.rawValue.hasPrefix("value-") ==
 
 // MARK: - Structure
 
-check("seven popups", popups.count == 7,
+// Version, the preset list, and the background source. The glyph set, the
+// effect and the glyph rotation moved into the Glyph set window.
+check("three popups", popups.count == 3,
       "found \(popups.count)")
 // Fifteen. Eleven once the five that only mean anything in volumetric mode
 // moved to the 3D window, plus four the original had all along and nobody had
@@ -86,17 +88,17 @@ let untipped = sliders.filter { ($0.toolTip ?? "").isEmpty }
     .map { $0.identifier?.rawValue ?? "unnamed" }
 check("every slider says what it does", untipped.isEmpty,
       "no tooltip: \(untipped.joined(separator: ", "))")
-// The link box, the extra-parameters box, and the characters of a custom
-// glyph set.
-check("the three free-text fields are editable",
-      fields.count == valueFields.count + 3, "found \(fields.count) editable in total")
+// The link box and the extra-parameters box. The characters of a custom glyph
+// set are a text view in the Glyph set window now.
+check("the two free-text fields are editable",
+      fields.count == valueFields.count + 2, "found \(fields.count) editable in total")
 check("every named control is reachable by identifier",
-      ["versionPopup", "fontPopup", "effectPopup", "rotationPopup", "presetPopup",
-       "introCheck", "blankGlyphCheck", "cursorWell", "glintWell",
+      ["versionPopup", "presetPopup", "introCheck", "cursorWell", "glintWell",
+       "cursorResetButton", "glintResetButton", "paletteResetButton",
        "linkField", "extraField", "fullScreenButton", "linkFuButton", "copyLinkButton",
        "messagesButton", "clockButton", "volumetricButton", "layersButton", "screenButton",
-       "backgroundPopup", "matchPaletteCheck", "chooseImageButton",
-       "customFontPopup", "glyphsField", "glyphsResetButton"].allSatisfy { name in
+       "glyphSetButton",
+       "backgroundPopup", "matchPaletteCheck", "chooseImageButton"].allSatisfy { name in
           controls.contains { $0.identifier?.rawValue == name }
       })
 
@@ -519,6 +521,7 @@ let ownWindows: [(String, NSWindow)] = [
     ("3D", VolumetricWindow().window),
     ("faux 3D", LayersWindow().window),
     ("screen", ScreenWindow().window),
+    ("glyph set", GlyphSetWindow().window),
 ]
 
 for (name, ownWindow) in ownWindows {
@@ -1020,6 +1023,68 @@ check("an unreadable picture is refused rather than stored",
 try? FileManager.default.removeItem(at: keepDirectory)
 try? FileManager.default.removeItem(at: sourcePicture)
 
+Settings.shared.restoreDefaults()
+
+// MARK: - What a reset resets to
+//
+// Three answers, and the button takes the first that exists: the preset the
+// settings came from, then the version's own value, then the built-in default.
+// Only the middle one used to exist, so loading a preset, moving one slider and
+// pressing reset threw away the preset's value along with the change.
+
+Settings.shared.restoreDefaults()
+Settings.shared.set("version", "nightmare")
+let versionsFall = ConfigParams.build(Settings.shared.parameters).config.fallSpeed
+Settings.shared.set("fallSpeed", "0.90")
+Settings.shared.savePreset(named: "baseline test")
+
+check("saving a preset makes it the baseline",
+      Settings.shared.basePreset == "baseline test",
+      "baseline is \(Settings.shared.basePreset ?? "nil")")
+check("and nothing reads as changed the moment it is saved",
+      !Settings.shared.isOverridden("fallSpeed") && !Settings.shared.basePresetEdited)
+
+Settings.shared.set("fallSpeed", "0.10")
+check("moving a setting away from it reads as changed",
+      Settings.shared.isOverridden("fallSpeed") && Settings.shared.basePresetEdited)
+
+Settings.shared.reset("fallSpeed")
+check("and resetting goes back to the preset, not to the version",
+      Settings.shared.value("fallSpeed") == "0.90",
+      "fallSpeed is \(Settings.shared.value("fallSpeed") ?? "nil"), "
+      + "the version says \(versionsFall)")
+
+// A setting the preset says nothing about falls through to the version, which
+// is what an absent value means everywhere else in the panel.
+Settings.shared.set("slant", "20")
+check("a setting the preset never mentioned still resets to the version",
+      Settings.shared.isOverridden("slant"))
+Settings.shared.reset("slant")
+check("and clears rather than inventing a value",
+      Settings.shared.value("slant") == nil,
+      "slant is \(Settings.shared.value("slant") ?? "nil")")
+
+// Letting go of the preset puts every reset back on the version.
+Settings.shared.basePreset = nil
+check("with no preset, a setting reads as changed whenever it is set at all",
+      Settings.shared.isOverridden("fallSpeed"))
+Settings.shared.reset("fallSpeed")
+check("and reset clears it", Settings.shared.value("fallSpeed") == nil)
+
+// The colours are one setting spelled three ways, so a reset has to clear all
+// of them — clearing only the spelling this panel writes would leave another
+// still saying something.
+Settings.shared.restoreDefaults()
+Settings.shared.set("cursorHSL", "0.5,1,0.5")
+check("a colour set under any spelling reads as changed",
+      Settings.shared.isOverridden(anyOf: ConfigureSheet.cursorKeys))
+Settings.shared.set("cursorRGB", "1,0,0")
+Settings.shared.reset(anyOf: ConfigureSheet.cursorKeys)
+check("and resetting clears every spelling of it",
+      ConfigureSheet.cursorKeys.allSatisfy { Settings.shared.value($0) == nil },
+      "left: \(ConfigureSheet.cursorKeys.compactMap { Settings.shared.value($0) })")
+
+Settings.shared.deletePreset(named: "baseline test")
 Settings.shared.restoreDefaults()
 
 // MARK: - Looks saved for one part of the settings
