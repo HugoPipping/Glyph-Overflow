@@ -169,7 +169,8 @@ final class LayersWindow: NSObject, NSWindowDelegate {
                        + "changes into another.")
             slider("Blur", key: "\(prefix)Blur", min: 0, max: 1,
                    note: "0 is perfectly sharp. Every glyph on the sheet is blurred by "
-                       + "the same amount, since a flat sheet has only one distance.")
+                       + "the same amount, since a flat sheet has only one distance. The "
+                       + "knob stops at 1; type up to 8 in the box for a smear.")
             y -= 10
         }
 

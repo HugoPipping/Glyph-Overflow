@@ -200,9 +200,11 @@ enum ParameterReference {
             Entry(name: "nearBlur",
                   summary: "How far the nearest columns blur as they come at the camera. "
                          + "0 keeps everything sharp.",
-                  values: "0 to 1", defaultValue: "0",
+                  values: "0 to 8; the slider stops at 1", defaultValue: "0",
                   note: "Not in the original. 3D only — in 2D every glyph is the same "
-                      + "distance away, so there is nothing to come closer."),
+                      + "distance away, so there is nothing to come closer. A near column "
+                      + "is enormous on screen, so 1 is soft rather than gone; type a "
+                      + "larger number in the box beside the slider to smear it away."),
 
             Entry(name: "nearBlurFrom",
                   summary: "The depth blurring starts at. 0 is the far distance, 1 is "
@@ -211,6 +213,14 @@ enum ParameterReference {
                   note: "Not in the original. Replaced dofStrength, focalDepth and "
                       + "focalRange, which described a focal plane with sharpness either "
                       + "side of it. Those names are no longer recognised."),
+
+            Entry(name: "nearBlurCurve",
+                  summary: "The shape of the ramp from sharp to soft. 0 is a straight "
+                         + "line; below 0 the blur arrives early and levels off, above 0 "
+                         + "it holds back and gathers right at the lens.",
+                  values: "-1 to 1", defaultValue: "0",
+                  note: "Not in the original. An exponent of 3 under the hood, so -1 is "
+                      + "a cube root of the distance travelled and 1 is a cube."),
 
         ]),
 
@@ -504,7 +514,10 @@ enum ParameterReference {
                   values: "0.05 to 3", defaultValue: "0.7 · 0.5 · 1.2"),
             Entry(name: "layer1Blur", aliases: ["layer2Blur", "frontBlur"],
                   summary: "How far out of focus that whole sheet is.",
-                  values: "0 to 1", defaultValue: "0 · 0.15 · 0.6"),
+                  values: "0 to 8; the slider stops at 1",
+                  defaultValue: "0 · 0.15 · 0.6",
+                  note: "Past 1 is a smear rather than a sheet out of focus. Type it in "
+                      + "the box beside the slider, which takes what it is given."),
         ]),
 
         Section(title: "The screen itself", blurb:

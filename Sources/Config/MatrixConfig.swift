@@ -120,6 +120,11 @@ struct MatrixConfig {
     /// The depth blurring starts at, in the same 0...1 the rain uses:
     /// 0 is furthest away, 1 is at the lens. Nothing beyond this softens.
     var nearBlurFrom: Double = 0.6
+    /// The shape of the ramp between the two. 0 is a straight line; below 0
+    /// the blur arrives early and levels off, above 0 it holds back and
+    /// gathers near the lens. Read as an exponent of 3, so -1 is a cube root
+    /// of the distance travelled and +1 is a cube.
+    var nearBlurCurve: Double = 0
 
     // MARK: Written text in the corridor
     //

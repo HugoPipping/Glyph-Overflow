@@ -589,7 +589,22 @@ translation of −1, then a perspective matrix whose third column ends in `-1`, 
 
 There is no focal plane any more. Nothing in the distance blurs. A column blurs
 once it is nearer than `nearBlurFrom` and goes on blurring the nearer it gets,
-up to `nearBlur` — one threshold and one linear ramp.
+up to `nearBlur` — one threshold and one ramp.
+
+`nearBlurCurve` bends that ramp without moving either of its ends. It is an
+exponent of 3 applied to how far a band has come along the near range: −1 is a
+cube root, so the blur arrives early and levels off; +1 is a cube, so it holds
+back and gathers right at the lens; 0 is the straight line. The range stops
+there because a harder bend leaves the first bands carrying no blur at all,
+which puts the whole change into the last one and undoes the hand-over.
+
+Both blurs stop at 1 on their sliders and accept up to 8 typed into the box
+beside it. 1 is as much as anyone wants by hand, and it is soft rather than
+gone: a near column is enormous on screen, so smearing one away outright takes
+several times that. Nothing in the kernel minds — its tap count is capped, but
+its spacing is always the radius over that cap and its width the radius over
+three, so the Gaussian is sampled exactly as finely at 8 as at 1, at exactly the
+same cost.
 
 ### Four bands that hand over
 

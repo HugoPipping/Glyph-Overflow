@@ -24,6 +24,7 @@ final class VolumetricWindow: NSObject, NSWindowDelegate {
     private var approachSlider: ValueSlider!
     private var nearBlurSlider: ValueSlider!
     private var nearBlurFromSlider: ValueSlider!
+    private var nearBlurCurveSlider: ValueSlider!
 
     @discardableResult
     static func show() -> VolumetricWindow {
@@ -108,10 +109,16 @@ final class VolumetricWindow: NSObject, NSWindowDelegate {
         form.note("Nothing in the distance softens. A column blurs once it is nearer "
                   + "than the depth below, and goes on blurring the nearer it gets.")
         nearBlurSlider = form.slider("Blur", "nearBlur", min: 0, max: 1)
-        nearBlurSlider.toolTip = "How soft the nearest columns get. 0 turns it off."
+        nearBlurSlider.toolTip = "How soft the nearest columns get. 0 turns it off. "
+            + "The knob stops at 1, which is soft rather than gone — a near column is "
+            + "enormous on screen. Type up to 8 in the box for a proper smear."
         nearBlurFromSlider = form.slider("Starts at", "nearBlurFrom", min: 0, max: 0.99)
         nearBlurFromSlider.toolTip = "0 is the far distance, 1 is right at the lens. "
             + "Lower starts the blur sooner and so blurs more of the rain."
+        nearBlurCurveSlider = form.slider("Curve", "nearBlurCurve", min: -1, max: 1)
+        nearBlurCurveSlider.toolTip = "How the blur builds across that stretch. 0 is a "
+            + "straight ramp. Below 0 it arrives early and levels off; above 0 it holds "
+            + "back and gathers right at the lens."
     }
 
     func reload() {
@@ -126,10 +133,11 @@ final class VolumetricWindow: NSObject, NSWindowDelegate {
         approachSlider.value = config.forwardSpeed
         nearBlurSlider.value = config.nearBlur
         nearBlurFromSlider.value = config.nearBlurFrom
+        nearBlurCurveSlider.value = config.nearBlurCurve
 
         // Everything below the switch needs depths to act on.
         for slider in [densitySlider, approachSlider, nearBlurSlider,
-                       nearBlurFromSlider,
+                       nearBlurFromSlider, nearBlurCurveSlider,
                        textDepthSlider, textSpreadSlider, centreBiasSlider,
                        minGlyphSlider] {
             slider?.isEnabled = config.volumetric
@@ -138,6 +146,7 @@ final class VolumetricWindow: NSObject, NSWindowDelegate {
         // Nothing to keep small when nothing is being kept on screen.
         minGlyphSlider.isEnabled = config.volumetric && config.volumetricTextOnScreen
         nearBlurFromSlider.isEnabled = config.volumetric && config.nearBlur > 0
+        nearBlurCurveSlider.isEnabled = config.volumetric && config.nearBlur > 0
     }
 
     private func sliderChanged(_ key: String, _ text: String) {

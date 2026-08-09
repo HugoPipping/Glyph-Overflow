@@ -236,12 +236,17 @@ enum ConfigParams {
         // Blur is the exception, and it was sharing the floor above — so a
         // sheet could be made *nearly* sharp and never sharp, however far left
         // the slider went. Nought is the one value it most obviously needs.
+        //
+        // The ceiling is the same 8 as its neighbours, while the sliders still
+        // stop at 1. One is the most anyone wants by hand; the box takes what
+        // is typed into it, so a link or a typed number can go far past the
+        // knob without the knob having to offer a range nobody drags into.
         for (name, apply) in [
             ("layer1Blur", { (c: inout MatrixConfig, v: Double) in c.layer1Blur = v }),
             ("layer2Blur", { c, v in c.layer2Blur = v }),
             ("frontBlur", { c, v in c.frontBlur = v }),
         ] as [(String, (inout MatrixConfig, Double) -> Void)] {
-            t[name] = number(name, lo: 0, hi: 1, apply)
+            t[name] = number(name, lo: 0, hi: 8, apply)
         }
 
         // The style that writes one character per cell was called "letters"
@@ -402,9 +407,16 @@ enum ConfigParams {
         // focalRange — is gone rather than aliased. They were ours, never the
         // original's, and a link still carrying them now says so out loud
         // instead of quietly doing nothing.
-        t["nearBlur"] = number("nearBlur", lo: 0, hi: 1) { c, v in c.nearBlur = v }
+        // Same ceiling as the faux-3D sheets and for the same reason: the
+        // slider stops at 1 and the box does not. 1 is a soft, believable
+        // amount; a near column is enormous on screen, so smearing one away
+        // entirely takes several times that.
+        t["nearBlur"] = number("nearBlur", lo: 0, hi: 8) { c, v in c.nearBlur = v }
         t["nearBlurFrom"] = number("nearBlurFrom", lo: 0, hi: 0.99) { c, v in
             c.nearBlurFrom = v
+        }
+        t["nearBlurCurve"] = number("nearBlurCurve", lo: -1, hi: 1) { c, v in
+            c.nearBlurCurve = v
         }
         t["loops"] = flag("loops") { c, v in c.loops = v }
 
@@ -548,7 +560,7 @@ enum ConfigParams {
     /// They are dropped when building a shareable link rather than sent along
     /// to be silently ignored.
     static let localOnlyParameterNames: Set<String> = [
-        "skipBlankGlyphs", "nearBlur", "nearBlurFrom",
+        "skipBlankGlyphs", "nearBlur", "nearBlurFrom", "nearBlurCurve",
         "volumetricTextDepth", "volumetricTextDepthSpread",
         "background", "backgroundDim", "backgroundBlur",
         "paletteFromBackground", "paletteSaturation",

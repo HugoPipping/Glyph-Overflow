@@ -1910,6 +1910,58 @@ if let off = renderFrame(nearScene + "0", width: 400, height: 300),
     print("✗ could not render the switched-off frames")
 }
 
+// The curve bends the ramp between the two ends without moving either of them.
+// A band's radius is its distance along the near range raised to a power of 3
+// — a cube root at -1, a cube at +1 — so at -1 the blur has arrived by the time
+// a column is halfway in and at +1 it is still gathering. Every band but the
+// nearest is therefore softer at -1 than at +1, and the frame bends less.
+checks += 1
+if let early = renderFrame(nearScene + "1&nearBlurCurve=-1", width: 800, height: 600),
+   let late = renderFrame(nearScene + "1&nearBlurCurve=1", width: 800, height: 600),
+   let earlyBend = curvature(early, threshold: 0.05),
+   let lateBend = curvature(late, threshold: 0.05) {
+    if earlyBend < lateBend * 0.95 {
+        print(String(format: "✓ and the curve bends the ramp  %.4f early against %.4f late",
+                     earlyBend, lateBend))
+    } else {
+        failures += 1
+        print(String(format: "✗ nearBlurCurve changed little or nothing  %.4f against %.4f",
+                     earlyBend, lateBend))
+    }
+} else {
+    failures += 1
+    print("✗ could not render the curved-ramp frames")
+}
+
+// Past the slider's end. The knob stops at 1 because 1 is the most anyone wants
+// by hand; the box takes up to 8, and the point of the headroom is that a near
+// column can be smeared away rather than merely softened. The kernel's tap
+// count is capped, but its spacing is always the radius over that cap and its
+// width is the radius over three — so the Gaussian is sampled just as finely at
+// 8 as at 1, and this is checking that the picture survives the trip.
+checks += 1
+if let soft = softFrame, let smear = renderFrame(nearScene + "6", width: 800, height: 600),
+   let softBend = curvature(soft, threshold: 0.05),
+   let smearBend = curvature(smear, threshold: 0.05),
+   let light = meanBrightness(smear, x: 0...1, y: 0...1) {
+    // A tenth, not a half. Everything further off than the threshold is left
+    // sharp however hard the near columns are smeared, and once the near ones
+    // have gone soft the frame's remaining curvature is theirs — so this
+    // measure has a floor it approaches rather than a zero it reaches. It
+    // reads 0.65 of the sharp frame at a blur of 1 and 0.53 at 6.
+    if smearBend < softBend * 0.9 && light > 0.005 {
+        print(String(format: "✓ and goes on past the slider  bends %.4f at 6 against "
+                     + "%.4f at 1, still lit", smearBend, softBend))
+    } else {
+        failures += 1
+        print(String(format: "✗ a blur of 6 did not smear, or smeared the frame away  "
+                     + "%.4f against %.4f, light %.4f", smearBend, softBend, light))
+    }
+} else {
+    failures += 1
+    print("✗ could not render the heavily blurred frame")
+}
+
 // MARK: - A blurred sheet keeps its light, and so crosses its cells
 //
 // The rain draws one glyph per cell, and a blur inside the cell could not leave

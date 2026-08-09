@@ -1780,12 +1780,19 @@ final class RainRenderer {
             // the rain's size on each side.
             let fullRadius = config.nearBlur * RainRenderer.nearBlurScreenShare
                 * Double(sheetTargets.first?.height ?? 1)
+            // The straight ramp bent, if asked. The setting is an exponent of
+            // 3, so it runs from a cube root at -1, through the straight line
+            // at 0, to a cube at +1 — a range wide enough to be worth having
+            // and narrow enough that four bands still read as a ramp. Bend it
+            // much harder and the first bands carry no blur at all, which puts
+            // the whole change into the last one and undoes the cross-fade.
+            let shape = pow(3.0, config.nearBlurCurve)
             for (i, band) in bands.enumerated() {
                 // The radius at the band's own centre. The nearest band comes
                 // close to the full amount without reaching it, which is
                 // honest: no column ever sits at the lens exactly.
-                let radius = fullRadius
-                    * (Double(i) + 0.5) / Double(RainRenderer.nearBlurSlices)
+                let travelled = (Double(i) + 0.5) / Double(RainRenderer.nearBlurSlices)
+                let radius = fullRadius * pow(travelled, shape)
                 encodeBlurredPass(radius: radius, into: output,
                                   commandBuffer: commandBuffer) { encoder in
                     draw(main, into: encoder, slice: (band.lo, band.hi, fade))
