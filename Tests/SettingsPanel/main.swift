@@ -216,13 +216,15 @@ if let fontPopup = control("fontPopup", as: NSPopUpButton.self) {
 }
 
 if let slider = sliders.first(where: { $0.identifier?.rawValue == "fallSpeed" }) {
-    slider.doubleValue = 1.25
+    // Inside the knob's range: the slider pins to its own bounds, so a value
+    // past the end would only be testing NSSlider.
+    slider.doubleValue = 0.75
     fire(slider)
     check("slider writes its parameter",
-          Settings.shared.value("fallSpeed") == "1.25",
+          Settings.shared.value("fallSpeed") == "0.75",
           "got \(Settings.shared.value("fallSpeed") ?? "nil")")
     check("slider value reaches the built config",
-          abs(Settings.shared.effectiveConfig.fallSpeed - 1.25) < 1e-9,
+          abs(Settings.shared.effectiveConfig.fallSpeed - 0.75) < 1e-9,
           "fallSpeed is \(Settings.shared.effectiveConfig.fallSpeed)")
 }
 

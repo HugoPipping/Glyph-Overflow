@@ -69,7 +69,7 @@ final class VolumetricWindow: NSObject, NSWindowDelegate {
         densitySlider = form.slider("Density", "density", min: 0.25, max: 4)
         densitySlider.toolTip = "How many columns are packed into the grid's width. Above "
             + "1 they overlap, which is what makes the depth read."
-        approachSlider = form.slider("Approach speed", "forwardSpeed", min: 0, max: 1,
+        approachSlider = form.slider("Approach speed", "forwardSpeed", min: 0, max: 0.5,
                                      decimals: 3)
         approachSlider.toolTip = "How fast the columns travel towards the lens. Multiplied "
             + "by the animation speed on the main page, and shown to three places because "

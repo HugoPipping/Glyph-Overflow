@@ -32,6 +32,10 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
     // The floor is about 730 — below that the background section in the preview
     // column reaches the buttons — so this leaves a little air. The layout test
     // catches the overlap if it stops being enough.
+    // Not 742, which is what the left column now needs: the right column never
+    // carried the grey note that went, so shrinking by its 18 points walked the
+    // right column into the buttons along the bottom. The taller of the two
+    // sets the height.
     private static let windowHeight: CGFloat = 760
     private static let leftMargin: CGFloat = 20
     private static let labelWidth: CGFloat = 150
@@ -97,11 +101,11 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
                    group: "The rain",
                    tip: "How many columns across the screen, which is also how small each "
                       + "glyph is. Everything else that is measured in cells follows it."),
-        SliderSpec(key: "fallSpeed", title: "Fall speed", min: 0, max: 2, decimals: 2,
+        SliderSpec(key: "fallSpeed", title: "Fall speed", min: 0, max: 1, decimals: 2,
                    read: { $0.fallSpeed }, group: "The rain",
                    tip: "How fast a drop travels down its column. 0 stops the rain where "
                       + "it is; the glyphs go on changing."),
-        SliderSpec(key: "cycleSpeed", title: "Glyph cycling", min: 0, max: 0.5, decimals: 3,
+        SliderSpec(key: "cycleSpeed", title: "Glyph cycling", min: 0, max: 0.1, decimals: 3,
                    read: { $0.cycleSpeed },
                    toStored: { String(format: "%.3f", $0) },
                    group: "The rain",
@@ -155,9 +159,16 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
                       + "Below 1 is softer and cheaper — the lever to pull on an old "
                       + "machine. Above 1 costs more and buys very little."),
 
-        SliderSpec(key: "clickRippleSpeed", title: "Ripple speed", min: 0.1, max: 5, decimals: 2,
+        // The knob stops at 1, where the default sits, because everything worth
+        // watching is below it — a ripple faster than the film's is a flicker.
+        // 0.05 rather than 0 at the left because that is the parameter's own
+        // floor, and a knob that can reach a value the config then refuses is
+        // a knob that lies. Both ends of the range are still typeable.
+        SliderSpec(key: "clickRippleSpeed", title: "Ripple speed", min: 0.05, max: 1, decimals: 2,
                    read: { $0.clickRippleSpeed }, group: "Clicking",
-                   tip: "How fast the ring travels outward from the click."),
+                   tip: "How fast the ring travels outward from the click. A multiplier: "
+                      + "1 is the speed the ripple was drawn at, and the box will take "
+                      + "more than the knob reaches."),
 
         SliderSpec(key: "backgroundDim", title: "Dim", min: 0, max: 1, decimals: 2,
                    read: { $0.backgroundDim }, column: .right,
@@ -341,36 +352,25 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
         buildRestOfLeftColumn(in: content, startingAt: &y)
     }
 
-    private func addHeading(_ text: String, at y: CGFloat, to parent: NSView) {
-        let label = NSTextField(labelWithString: text)
-        label.font = .boldSystemFont(ofSize: 13)
-        label.frame = NSRect(x: ConfigureSheet.leftMargin, y: y, width: 300, height: 20)
-        parent.addSubview(label)
-    }
-
-    private func addNote(_ text: String, at y: CGFloat, to parent: NSView) {
-        let label = NSTextField(labelWithString: text)
-        label.font = .systemFont(ofSize: 10)
-        label.textColor = .tertiaryLabelColor
-        label.frame = NSRect(x: ConfigureSheet.leftMargin, y: y, width: 400, height: 14)
-        parent.addSubview(label)
-    }
+    // The heading and note helpers that used to live here are gone with the
+    // last of their callers. Nothing on this page is grey small print now.
 
     private func addClickChecks(at y: inout CGFloat, in content: NSView) {
         let cx = ConfigureSheet.controlX
-        addNote("A click never reaches the screensaver — one dismisses it. This is for "
-                + "the app and the full screen view.", at: y + 4, to: content)
-        y -= 18
-
+        // What the note under here used to say is in the checkbox's own tooltip
+        // now: a line of grey type on the page costs everyone the room, and the
+        // one person wondering can hover.
         clickRippleCheck = NSButton(checkboxWithTitle: "Ripple on click",
                                     target: self, action: #selector(controlChanged(_:)))
         clickRippleCheck.identifier = .init("clickRippleCheck")
         clickRippleCheck.toolTip = "Clicking sends a ripple through the rain. In the full "
-            + "screen view a double click goes full screen and back."
+            + "screen view a double click goes full screen and back. A click never reaches "
+            + "the screensaver itself — one dismisses it — so this is for the app and the "
+            + "full screen view."
         clickRippleCheck.frame = NSRect(x: cx, y: y, width: 140, height: 22)
         content.addSubview(clickRippleCheck)
 
-        clickAtPointerCheck = NSButton(checkboxWithTitle: "at the pointer",
+        clickAtPointerCheck = NSButton(checkboxWithTitle: "at pointer",
                                        target: self, action: #selector(controlChanged(_:)))
         clickAtPointerCheck.identifier = .init("clickAtPointerCheck")
         clickAtPointerCheck.toolTip = "Start the ripple where the pointer is. With this off, "
