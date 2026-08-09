@@ -125,6 +125,12 @@ constexpr sampler linearSampler(coord::normalized,
                                 address::clamp_to_edge,
                                 filter::linear);
 
+// For the noise tile, which is laid edge to edge across the whole screen and
+// whose texels are values rather than a picture: repeat, and never blend.
+constexpr sampler tileSampler(coord::normalized,
+                              address::repeat,
+                              filter::nearest);
+
 // MARK: - Randomness (ported verbatim)
 
 static inline float randomFloat(float2 uv) {
@@ -1400,9 +1406,11 @@ struct CRTUniforms {
 
     float time;
     float noise;
+    float noiseSize;        // screen pixels per grain, measured down the screen
     float jitter;
     float rgbShift;
     float ambient;
+    uint frameIndex;        // whole frames; see the static, below
 };
 
 /// Phosphor persistence.
@@ -1484,7 +1492,8 @@ static inline float crtMaskGain(int kind, float strength) {
 fragment float4 crtFragment(ScreenVaryings in [[stage_in]],
                             constant CRTUniforms &u [[buffer(0)]],
                             texture2d<float> tex [[texture(0)]],
-                            texture2d<float> glowTex [[texture(1)]]) {
+                            texture2d<float> glowTex [[texture(1)]],
+                            texture2d<float> noiseTile [[texture(2)]]) {
     // --- geometry ---
     //
     // Zooming in before the warp is what "fill the screen" means: the warp
@@ -1617,7 +1626,78 @@ fragment float4 crtFragment(ScreenVaryings in [[stage_in]],
     // light in the room. Ambient light is what stops black being black, and it
     // does more for the look of a real tube than anything else on this list.
     if (u.noise > 0.0) {
-        color += (randTime(in.position.xy, u.time) - 0.5) * u.noise * 0.05;
+        // --- the static ---
+        //
+        // Four things had to change together for this to look like anything.
+        //
+        // **A tile, not a hash.** The values come from a 64×64 blue-noise tile
+        // grown by `make blue-noise`. Blue noise holds the same values in the
+        // same quantity as white noise — the same amount of error — arranged
+        // so that nearly all of it sits at high frequencies, where the eye
+        // discards it. White noise clumps at every scale, which is why the old
+        // static read as mottling. And thresholding blue noise leaves points
+        // that are *evenly spread* rather than clustered, which is the whole
+        // trick at the sparse end below.
+        //
+        // **A frame counter, not a clock.** The tile is walked forward by the
+        // golden ratio each frame, which decorrelates it in time while leaving
+        // every single frame's spectrum untouched. The old hash added a float
+        // `time` to a value of magnitude 43758; left running overnight, that
+        // sum has fewer than a hundred distinct fractional values, and the
+        // grain quietly coarsens. A `uint` count of frames has no such horizon.
+        //
+        // **A grain with a size.** One grain per screen pixel is below what the
+        // eye resolves on a dense display, which is why the old one washed out
+        // however far the slider went. The cell is 2.5 times wider than it is
+        // tall, because that is the other half of what makes snow look like
+        // snow: the beam sweeps horizontally and the signal has a bandwidth, so
+        // the picture cannot change as fast along a line as it can down the
+        // screen, and real snow is short dashes rather than round dots.
+        //
+        // **A shape that moves with the amount.** Low down it is signed and
+        // symmetric — an even grain sitting on the glass. High up a threshold
+        // rises until only the top sixth of cells light at all, and those ramp
+        // to full: sparse bright specks on black, which is what a picture
+        // arriving through a weak signal actually looks like. Positive only up
+        // there, because snow is light landing on the picture rather than holes
+        // dug out of it.
+        const float cellStretch = 2.5;
+        float grainHeight = max(u.noiseSize, 1.0);
+        float2 cell = float2(grainHeight * cellStretch, grainHeight);
+
+        // One texel per grain, aimed at the texel's centre so the tile lands on
+        // whole texels however far across the screen the grain is.
+        float2 tileUV = (floor(in.position.xy / cell) + 0.5) / 64.0;
+        float value = noiseTile.sample(tileSampler, tileUV).r;
+        float n01 = fract(value + float(u.frameIndex) * 0.6180339887498949);
+
+        // Straight, not squared. Squared kept every cell lit until well past
+        // the middle and then thinned them all at once, so a half-way setting
+        // buried the picture more thoroughly than a full one did. Straight, the
+        // cells thin out steadily the whole way — three quarters of them lit at
+        // a third, half at two thirds, a sixth at the top — and the slider
+        // reads as one continuous thing.
+        float toSnow = u.noise;
+        float threshold = toSnow * 0.85;
+        float spark = max(n01 - threshold, 0.0) / max(1.0 - threshold, 0.001);
+        // Held down until the field has thinned. The bright end belongs to the
+        // sparse specks; letting the amplitude reach it while half the cells
+        // are still lit turns the middle of the slider into a grey blanket
+        // that hides more of the picture than the top of it does.
+        float level = mix(0.09, 0.9, toSnow * toSnow) * u.noise;
+
+        // Noise in the signal drives the beam, and the beam only knows one
+        // colour, so the static comes out whatever the phosphor is. `glowTint`
+        // already holds it — the same choice the afterglow is given — and its
+        // white default means "follow the picture", which for the afterglow is
+        // the palette and here is simply white. That is the right answer for a
+        // colour tube anyway; a named green or amber phosphor tints the snow
+        // with it. Normalised, so a dark tint changes the hue rather than
+        // quietly turning the static off.
+        float3 tint = u.glowTint
+            / max(max(u.glowTint.r, u.glowTint.g), max(u.glowTint.b, 0.001));
+
+        color += tint * mix((n01 - 0.5) * 2.0, spark, toSnow) * level;
     }
     if (u.ambient > 0.0) {
         // Three hundredths of full, which is a plain grey wash at the top of

@@ -72,9 +72,10 @@ let valueFields = fields.filter { $0.identifier?.rawValue.hasPrefix("value-") ==
 
 check("seven popups", popups.count == 7,
       "found \(popups.count)")
-// Eleven, since the five that only mean anything in volumetric mode moved to
-// the 3D window.
-check("eleven sliders", sliders.count == 11, "found \(sliders.count)")
+// Fifteen. Eleven once the five that only mean anything in volumetric mode
+// moved to the 3D window, plus four the original had all along and nobody had
+// put a control on: film grain, glow size, head brightness and render scale.
+check("fifteen sliders", sliders.count == 15, "found \(sliders.count)")
 check("an editable value field for every slider", valueFields.count == sliders.count,
       "\(valueFields.count) fields for \(sliders.count) sliders")
 // The link box, the extra-parameters box, and the characters of a custom

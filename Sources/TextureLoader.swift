@@ -214,6 +214,15 @@ enum TextureLoader {
         try load(named: name, subdirectory: "textures", device: device, mipmapped: true)
     }
 
+    /// The tile the tube's static is made of. Grown by `make blue-noise`.
+    ///
+    /// Unmipmapped and never gamma-converted: it is a table of ranks, not a
+    /// picture, and it is sampled at one texel per grain so there is no smaller
+    /// level that would mean anything.
+    static func loadNoiseTile(device: MTLDevice) throws -> MTLTexture {
+        try load(named: "bluenoise64", subdirectory: "textures", device: device)
+    }
+
     /// A 1x1 white texture, used wherever an optional texture is absent so the
     /// shader can sample unconditionally instead of branching.
     static func makePlaceholder(device: MTLDevice) -> MTLTexture? {

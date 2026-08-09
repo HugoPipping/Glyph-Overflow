@@ -572,8 +572,19 @@ struct MatrixConfig {
     // they are what a tired one, or a poor cable, does to the picture on its
     // way in. Kept apart from the settings above for that reason.
 
-    /// Grain over the whole face, 0 to 1.
+    /// Snow on the face, 0 to 1.
+    ///
+    /// One control that changes shape as it rises, not just amount: low down it
+    /// is an even grain sitting on the glass, and by the top it has gone sparse
+    /// and bright, which is what a picture arriving through a weak signal
+    /// actually looks like.
     var crtNoise: Double = 0
+    /// How big one grain of it is, in screen pixels.
+    ///
+    /// A grain of one pixel is below what the eye resolves on a dense display,
+    /// which is why the static used to wash out to nothing. The grain's cell is
+    /// wider than it is tall — see `crtFragment` — so this is its height.
+    var crtNoiseSize: Double = 2
     /// Losing horizontal sync: whole scanlines start late, 0 to 1.
     var crtJitter: Double = 0
     /// The three guns landing in slightly different places, 0 to 1.

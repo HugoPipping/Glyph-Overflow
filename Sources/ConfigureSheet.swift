@@ -46,6 +46,7 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
     private var rotationPopup: NSPopUpButton!
     private var introCheck: NSButton!
     private var blankGlyphCheck: NSButton!
+    private var glyphFlipCheck: NSButton!
     private var linkField: NSTextField!
     private var extraField: NSTextField!
     private var summaryLabel: NSTextField!
@@ -91,12 +92,31 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
                    read: { $0.animationSpeed }),
         SliderSpec(key: "bloomStrength", title: "Glow strength", min: 0, max: 1, decimals: 2,
                    read: { $0.bloomStrength }),
+        SliderSpec(key: "bloomSize", title: "Glow size", min: 0, max: 1, decimals: 2,
+                   read: { $0.bloomSize }),
         SliderSpec(key: "raindropLength", title: "Raindrop length", min: 0.1, max: 3, decimals: 2,
                    read: { $0.raindropLength }),
         // Stored in degrees, held in the config as radians.
         SliderSpec(key: "slant", title: "Slant (degrees)", min: -45, max: 45, decimals: 0,
                    read: { $0.slant * 180 / .pi },
                    toStored: { String(Int($0.rounded())) }),
+
+        // The original's own three, and none of them had a control until now.
+        // Grain is `ditherMagnitude` — per-pixel dimming, there to hide the
+        // banding in the palette's gradients, and at anything past a tenth it
+        // is plainly film grain, which is what the label says it is.
+        SliderSpec(key: "ditherMagnitude", title: "Film grain", min: 0, max: 1, decimals: 2,
+                   read: { $0.ditherMagnitude }),
+        // No slider for glyphIntensity, which sits beside cursorIntensity in
+        // the original's parameter list and looks like its twin. It is dead
+        // there — parsed, defaulted to 1, and never handed to a shader — and
+        // dead here for the same reason. A control for it would move a number
+        // nothing reads.
+        SliderSpec(key: "cursorIntensity", title: "Head brightness", min: 0, max: 4,
+                   decimals: 2, read: { $0.cursorIntensity }),
+
+        SliderSpec(key: "resolution", title: "Render scale", min: 0.25, max: 2, decimals: 2,
+                   read: { $0.resolution }),
 
         SliderSpec(key: "clickRippleSpeed", title: "Ripple speed", min: 0.1, max: 5, decimals: 2,
                    read: { $0.clickRippleSpeed }),
@@ -156,7 +176,7 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
     /// Keys the curated controls own; anything else belongs in "extra".
     private static var handledKeys: Set<String> {
         Set(["version", "font", "effect", "volumetric", "skipIntro", "skipBlankGlyphs",
-             "glyphRotation", "fontFamily", "fontFile", "glyphs",
+             "glyphRotation", "glyphFlip", "fontFamily", "fontFile", "glyphs",
              "clickRipples", "clickRipplesAtPointer", "clickRippleSpeed",
              "background", "paletteFromBackground", "url",
              "cursorRGB", "cursorColor", "cursorHSL",
@@ -274,6 +294,14 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
         introCheck.identifier = .init("introCheck")
         introCheck.frame = NSRect(x: cx, y: y, width: 130, height: 22)
         content.addSubview(introCheck)
+
+        glyphFlipCheck = NSButton(checkboxWithTitle: "Mirror glyphs",
+                                  target: self, action: #selector(controlChanged(_:)))
+        glyphFlipCheck.identifier = .init("glyphFlipCheck")
+        glyphFlipCheck.toolTip = "Every glyph drawn back to front, which is how the rain "
+            + "reads in the film — from behind the screen. The original has it too."
+        glyphFlipCheck.frame = NSRect(x: cx + 135, y: y, width: 115, height: 22)
+        content.addSubview(glyphFlipCheck)
         y -= 24
 
         blankGlyphCheck = NSButton(checkboxWithTitle: "Skip blank glyphs",
@@ -755,6 +783,7 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
 
         introCheck.state = config.skipIntro ? .off : .on
         blankGlyphCheck.state = config.skipBlankGlyphs ? .on : .off
+        glyphFlipCheck.state = config.glyphFlip ? .on : .off
         clickRippleCheck.state = config.clickRipples ? .on : .off
         clickAtPointerCheck.state = config.clickRipplesAtPointer ? .on : .off
         clickAtPointerCheck.isEnabled = config.clickRipples
@@ -869,6 +898,8 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
             settings.set("skipIntro", introCheck.state == .on ? "false" : "true")
         } else if sender == blankGlyphCheck {
             settings.set("skipBlankGlyphs", blankGlyphCheck.state == .on ? "true" : "false")
+        } else if sender == glyphFlipCheck {
+            settings.set("glyphFlip", glyphFlipCheck.state == .on ? "true" : nil)
         } else if sender == clickRippleCheck {
             settings.set("clickRipples", clickRippleCheck.state == .on ? "true" : nil)
         } else if sender == clickAtPointerCheck {

@@ -54,6 +54,7 @@ final class ScreenWindow: NSObject, NSWindowDelegate {
     private var rollSpeedSlider: ValueSlider!
 
     private var noiseSlider: ValueSlider!
+    private var noiseSizeSlider: ValueSlider!
     private var jitterSlider: ValueSlider!
     private var shiftSlider: ValueSlider!
     private var ambientSlider: ValueSlider!
@@ -92,7 +93,8 @@ final class ScreenWindow: NSObject, NSWindowDelegate {
             "crtMask": "none", "crtMaskStrength": "0.5", "crtBrightness": "1.05",
             "crtAfterglow": "0.8", "crtAfterglowColor": "0.25,1,0.35",
             "crtFlicker": "0.35", "crtRoll": "0", "crtRollSpeed": "0.2",
-            "crtNoise": "0.1", "crtJitter": "0", "crtRGBShift": "0", "crtAmbient": "0.35",
+            "crtNoise": "0.1", "crtNoiseSize": "2", "crtJitter": "0",
+            "crtRGBShift": "0", "crtAmbient": "0.35",
         ]),
         ("film monitor", [
             "crtCurvature": "0.12", "crtFillScreen": "true", "crtCorner": "0.1",
@@ -101,7 +103,8 @@ final class ScreenWindow: NSObject, NSWindowDelegate {
             "crtMask": "aperture", "crtMaskPitch": "3", "crtMaskStrength": "0.35",
             "crtBrightness": "1", "crtAfterglow": "0.2", "crtAfterglowColor": "",
             "crtFlicker": "0.12", "crtRoll": "0", "crtRollSpeed": "0.2",
-            "crtNoise": "0", "crtJitter": "0", "crtRGBShift": "0", "crtAmbient": "0.15",
+            "crtNoise": "0", "crtNoiseSize": "2", "crtJitter": "0",
+            "crtRGBShift": "0", "crtAmbient": "0.15",
         ]),
         ("consumer TV", [
             "crtCurvature": "0.6", "crtFillScreen": "false", "crtCorner": "0.35",
@@ -110,7 +113,7 @@ final class ScreenWindow: NSObject, NSWindowDelegate {
             "crtMask": "slot", "crtMaskPitch": "6", "crtMaskStrength": "0.5",
             "crtBrightness": "1.15", "crtAfterglow": "0.4", "crtAfterglowColor": "",
             "crtFlicker": "0.3", "crtRoll": "0.25", "crtRollSpeed": "0.12",
-            "crtNoise": "0.12", "crtJitter": "0.05", "crtRGBShift": "0.15",
+            "crtNoise": "0.12", "crtNoiseSize": "2.5", "crtJitter": "0.05", "crtRGBShift": "0.15",
             "crtAmbient": "0.3",
         ]),
         ("bad reception", [
@@ -120,7 +123,7 @@ final class ScreenWindow: NSObject, NSWindowDelegate {
             "crtMask": "slot", "crtMaskPitch": "6", "crtMaskStrength": "0.6",
             "crtBrightness": "1.2", "crtAfterglow": "0.5", "crtAfterglowColor": "",
             "crtFlicker": "0.8", "crtRoll": "0.8", "crtRollSpeed": "0.35",
-            "crtNoise": "0.35", "crtJitter": "0.15", "crtRGBShift": "0.3",
+            "crtNoise": "0.35", "crtNoiseSize": "3", "crtJitter": "0.15", "crtRGBShift": "0.3",
             "crtAmbient": "0.45",
         ]),
     ]
@@ -143,7 +146,7 @@ final class ScreenWindow: NSObject, NSWindowDelegate {
         // Two columns. One was taller than the screen it would be configured
         // on by the time the faults were added.
         window = EditableSheetWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 1080, height: 640),
+            contentRect: NSRect(x: 0, y: 0, width: 1080, height: 672),
             styleMask: [.titled, .closable], backing: .buffered, defer: false)
         window.title = "Screen"
         super.init()
@@ -158,7 +161,7 @@ final class ScreenWindow: NSObject, NSWindowDelegate {
     }
 
     private func build() {
-        form = FormLayout(width: 1080, height: 640, target: self,
+        form = FormLayout(width: 1080, height: 672, target: self,
                           action: #selector(changed(_:))) { [weak self] key, text in
             self?.sliderChanged(key, text)
         }
@@ -249,7 +252,13 @@ final class ScreenWindow: NSObject, NSWindowDelegate {
         right.note("Not what a working tube does — what a tired one, or a poor cable, "
                    + "does to the picture on the way in. All off unless asked for.")
         noiseSlider = right.slider("Static", "crtNoise", min: 0, max: 1)
-        noiseSlider.toolTip = "Grain over the whole face of the tube."
+        noiseSlider.toolTip = "Snow on the face of the tube. Low down it is an even grain "
+            + "sitting on the glass; by the top it has gone sparse and bright, which is "
+            + "what a weak signal actually looks like."
+        noiseSizeSlider = right.slider("Grain size", "crtNoiseSize", min: 1, max: 8,
+                                       decimals: 1)
+        noiseSizeSlider.toolTip = "In screen pixels. One pixel is below what the eye can "
+            + "see on a dense display, which is why this is not the smallest it goes."
         jitterSlider = right.slider("Sync jitter", "crtJitter", min: 0, max: 1, decimals: 4)
         jitterSlider.toolTip = "Losing horizontal hold: whole scanlines start late. Most "
             + "lines barely move and the occasional one tears well clear of the rest, "
@@ -333,6 +342,7 @@ final class ScreenWindow: NSObject, NSWindowDelegate {
         fadeOutAtSlider.value = config.crtFadeOutAt
 
         noiseSlider.value = config.crtNoise
+        noiseSizeSlider.value = config.crtNoiseSize
         jitterSlider.value = config.crtJitter
         shiftSlider.value = config.crtRGBShift
         ambientSlider.value = config.crtAmbient

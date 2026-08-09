@@ -159,9 +159,14 @@ struct CRTUniformsSwift {
 
     var time: Float = 0
     var noise: Float = 0
+    var noiseSize: Float = 2
     var jitter: Float = 0
     var rgbShift: Float = 0
     var ambient: Float = 0
+    /// Whole frames, not seconds. The static walks the noise tile forward by a
+    /// fixed step each frame; a float count of seconds would lose its footing
+    /// after a few hours of a screensaver being left on.
+    var frameIndex: UInt32 = 0
 }
 
 /// Must match `struct MirrorUniforms` in Rain.metal.
@@ -384,6 +389,8 @@ final class RainRenderer {
     private let glintMSDF: MTLTexture
     private let baseTexture: MTLTexture
     private let glintTexture: MTLTexture
+    /// The tile the tube's static is made of. See `crtFragment`.
+    private let noiseTile: MTLTexture
     private let paletteTexture: MTLTexture
     private let glyphIndexTexture: MTLTexture
     private let stripeTexture: MTLTexture
@@ -564,6 +571,11 @@ final class RainRenderer {
         glintMSDF = loadFont(config.glintMSDF) ?? glyphs
         baseTexture = loadSurface(config.baseTextureName) ?? placeholder
         glintTexture = loadSurface(config.glintTextureName) ?? placeholder
+        // The placeholder is a single white texel, so a missing tile leaves the
+        // static a flat, uniform lift rather than a black screen — visible as
+        // wrong without being alarming, which is the right way for an asset to
+        // go missing.
+        noiseTile = (try? TextureLoader.loadNoiseTile(device: device)) ?? placeholder
 
         // The picture the rain falls over, and optionally its colours.
         let backgroundSource = BackgroundImage.Source(configValue: config.background,
@@ -1988,7 +2000,7 @@ final class RainRenderer {
         // The phosphor is on the face of the tube, so this happens before any
         // geometry: the curve is only how the face is shaped.
         pass(crtGlowPipeline, into: crtGlow[front], textures: [source, crtGlow[back]])
-        pass(crtPipeline, into: target, textures: [source, crtGlow[front]])
+        pass(crtPipeline, into: target, textures: [source, crtGlow[front], noiseTile])
     }
 
     /// Turns the settings into the numbers the tube shader wants.
@@ -2058,6 +2070,8 @@ final class RainRenderer {
 
         u.time = time
         u.noise = Float(c.crtNoise) * faults
+        u.noiseSize = Float(c.crtNoiseSize)
+        u.frameIndex = UInt32(truncatingIfNeeded: tick)
         u.jitter = Float(c.crtJitter) * faults
         u.rgbShift = Float(c.crtRGBShift) * faults
         u.ambient = Float(c.crtAmbient) * faults

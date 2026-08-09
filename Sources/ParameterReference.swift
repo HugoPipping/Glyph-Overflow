@@ -641,11 +641,23 @@ enum ParameterReference {
                          + "heights per second.",
                   values: "0.01 to 2", defaultValue: "0.2"),
 
-            Entry(name: "crtNoise", summary: "Grain over the whole face of the tube. One of "
-                         + "four faults in the signal — not what a working tube does, but "
-                         + "what a tired one or a poor cable does to the picture on the way "
-                         + "in. All four are off unless asked for.",
-                  values: "0 to 1", defaultValue: "0"),
+            Entry(name: "crtNoise", summary: "Snow on the face of the tube. One of four "
+                         + "faults in the signal — not what a working tube does, but what "
+                         + "a tired one or a poor cable does to the picture on the way in. "
+                         + "All four are off unless asked for.",
+                  values: "0 to 1", defaultValue: "0",
+                  note: "One control that changes shape as it rises: low down an even "
+                      + "grain sitting on the glass, and by the top only a sixth of the "
+                      + "grains lit at all and those lit brightly — sparse specks on "
+                      + "black, which is what a weak signal looks like."),
+            Entry(name: "crtNoiseSize", summary: "How big one grain of that snow is, in "
+                         + "screen pixels.",
+                  values: "1 to 8", defaultValue: "2",
+                  note: "Not the smallest it goes for a reason: one pixel is below what "
+                      + "the eye resolves on a dense display. The grain's cell is two and "
+                      + "a half times wider than it is tall, because the beam sweeps "
+                      + "across and real snow is short dashes rather than round dots; "
+                      + "this is its height."),
             Entry(name: "crtJitter",
                   summary: "Losing horizontal hold: whole scanlines start late. Most lines "
                          + "barely move and the occasional one tears well clear of the "

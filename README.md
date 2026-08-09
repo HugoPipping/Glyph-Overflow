@@ -74,6 +74,12 @@ Then open **System Settings → Screen Saver** and pick **Glyph Overflow**.
 
 Other targets: `make` (build only), `make clean`, `make uninstall`.
 
+Two assets in `Resources/` are generated rather than drawn, and both are
+committed so a normal build never runs the generator. `make clock-glyphs` cuts
+the clock's alphabet out of the matrix code's, and `make blue-noise` grows the
+tile the tube's static is made of. Neither is needed unless the derivation
+itself changes.
+
 Every `make release` is archived to `releases/`, which `make clean` never touches, so
 previous versions stay available to compare against.
 
@@ -92,6 +98,7 @@ App/              Standalone app entry point and menus
 Shaders/          Metal shaders, compiled ahead of time by the Makefile
 Resources/        Info.plist and bundled assets
 Preview/          Standalone dev harness (window mode + headless capture)
+Tools/            Generators for the two derived assets in Resources/
 reference/        Rezmason's original, cloned for reference — not shipped
 build/            Build output (gitignored)
 ```
@@ -386,7 +393,8 @@ the palette needs no maintenance when the palette changes.
 
 Four more, all off unless asked for, and kept apart from the rest because they
 are not what a working tube does — they are what a tired one, or a poor cable,
-does to the picture on the way in. **Static** grains the whole face.
+does to the picture on the way in. **Static** puts snow on the whole face, and
+has a section of its own below.
 **Sync jitter** makes whole scanlines start late; most barely move and the
 occasional one tears well clear, because an even wobble on every line reads as
 blur rather than as tearing. **Colour fringing** lands the three guns in
@@ -398,6 +406,57 @@ One caveat worth knowing before turning colour fringing up: the default palette
 is monochrome green, and splitting the channels of a green picture makes
 coloured fringes rather than the misconvergence it is imitating. It reads as
 intended on a palette that already has more than one colour in it.
+
+### Static, and the tile it is made of
+
+The first version of this added a hash of the pixel position to every pixel,
+and at any setting it read as a faint grey fizz rather than as snow. Four
+things were wrong with it, and all four had to be put right together.
+
+**A tile, not a hash.** The values come from a 64×64 blue-noise tile grown by
+`make blue-noise` and committed to `Resources/textures`, the same arrangement
+the clock's alphabet uses. Blue noise holds the same values in the same
+quantity as white noise — the same amount of error — arranged so that nearly
+all of it sits at high frequencies, where the eye discards it. White noise
+clumps at every scale, which is what made the old static read as mottling. And
+thresholding blue noise leaves points that are *evenly spread* rather than
+clustered, which turns out to be the whole trick at the sparse end.
+
+The generator is Ulichney's void-and-cluster: scatter a tenth of the cells,
+move the tightest cluster into the largest void until that stops changing
+anything, then unpick the result and rebuild it, ranking every cell on the way.
+Sixteen ranks go to a byte, so a correct tile is a permutation — all 256 values,
+16 of each — which is the cheapest check that the algorithm is right, and the
+render tests make it along with a check of the spectrum.
+
+**A frame counter, not a clock.** The tile is walked forward by the golden
+ratio each frame, which decorrelates it in time while leaving each single
+frame's spectrum intact. The old hash added a float `time` to a value of
+magnitude 43758; left running overnight that sum has fewer than a hundred
+distinct fractional values, and the grain quietly coarsens. A `uint` count of
+frames has no such horizon.
+
+**A grain with a size.** One grain per screen pixel is below what the eye
+resolves on a dense display, which is why the old static washed out however far
+the slider went. `crtNoiseSize` sets it, in screen pixels, and the cell is 2.5
+times wider than it is tall — the other half of what makes snow look like snow.
+The beam sweeps horizontally and the signal has a bandwidth, so the picture
+cannot change as fast along a line as it can down the screen, and real snow is
+short dashes rather than round dots.
+
+**A shape that moves with the amount.** One slider, and what it changes is not
+only how much. Low down the static is signed and symmetric — an even grain on
+the glass. As it rises a threshold rises with it until only the top sixth of
+cells light at all, and those ramp to full: sparse bright specks on black,
+which is what a picture arriving through a weak signal actually looks like.
+Positive only up there, because snow is light landing on the picture rather
+than holes dug out of it — and that is what stops it fogging the black, which
+the old symmetric noise did to half of every dark frame.
+
+It takes the phosphor's colour, since noise in the signal drives the beam and
+the beam only knows one colour. The afterglow's own "the palette's" default
+leaves it white, which is what a colour tube's snow is anyway; naming a green
+or amber phosphor tints the snow to match.
 
 ### Switching groups off, and fading the whole thing
 

@@ -1261,7 +1261,24 @@ final class GridTextDirector {
         guard config.volumetric else { return 1 }
         let reach = min(depthGap(column, at: time, cells: cells)
                         / max(0.001, config.volumetricTextDepthSpread), 1)
-        let across = min(abs(screenX(column, at: time)) / GridTextDirector.screenMargin, 1)
+        // Measured against how far off centre a column at *this* depth can
+        // actually get, not against the screen's edge.
+        //
+        // `screenX` shrinks with distance — the whole corridor converges to a
+        // point — so the outermost far column sits a few hundredths from the
+        // middle. Divided by the 0.9 margin that is nearly zero, every distant
+        // column scores about 1, and the centre bias does nothing at the far
+        // end, which is where most of the columns are. Divided by the edge of
+        // the spread at its own depth it is a fraction of the way out, and the
+        // slider means the same thing everywhere.
+        //
+        // The margin stays as the ceiling: near the lens the outermost column
+        // genuinely runs off the side of the screen, and past the edge of the
+        // frame there is nothing left to be more off-centre than.
+        let spread = 1 / max(0.0001, config.glyphHeightToWidth)
+            / (lastAspect * distance(at: columnDepth(column, at: time)))
+        let edge = min(spread, GridTextDirector.screenMargin)
+        let across = min(abs(screenX(column, at: time)) / max(0.0001, edge), 1)
         let power = max(0, config.volumetricTextCentreBias + extraBias)
             * (0.5 + 1.5 * columnDepth(column, at: time))
         return (1 - reach * reach) * Foundation.pow(max(0, 1 - across * across), power)

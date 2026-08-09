@@ -1535,6 +1535,42 @@ if nearHalf.count >= 8, farHalf.count >= 8 {
           "not enough on both sides of the corridor to compare")
 }
 
+// And that it bites at the far end at all, which for a long time it did not.
+//
+// The corridor converges, so the outermost *far* column sits a few hundredths
+// from the middle of the screen. Scored against the screen's edge that is
+// indistinguishable from dead centre, every far column came out equally good,
+// and the slider moved nothing across the half of the corridor holding most of
+// the columns. Scored against how far out a column at that depth can get, it
+// discriminates there as well as anywhere.
+//
+// Measured as a share of the reachable spread, therefore, not in screen
+// widths: in screen widths the far end barely moves however hard it is pulled.
+// And that it still bites when the corridor is much narrower than the screen.
+//
+// The score used to divide how far out a column sits by the 0.9 screen margin,
+// whatever its depth. But the corridor converges: at the far end the outermost
+// column of it reaches only `1 / glyphHeightToWidth / aspect` across, and past
+// that there is nothing to be more off-centre than. At the default proportions
+// that is 0.63 against 0.9 — the pull was about a fifth weaker out there than
+// asked for, which is wrong but hard to see. With narrow glyphs the corridor
+// is narrower still and it stops working altogether, which is what this holds
+// it to: at three to one the far spread is 0.21 of the half-screen, so every
+// column scored under a tenth of the way out and the slider moved nothing.
+var narrowPulled = corridorRun
+narrowPulled.glyphHeightToWidth = 3
+narrowPulled.volumetricTextDepth = 0.15
+narrowPulled.volumetricTextDepthSpread = 0.12
+narrowPulled.volumetricTextCentreBias = 3
+var narrowEven = narrowPulled
+narrowEven.volumetricTextCentreBias = 0
+let narrowPulledAcross = meanAcross(corridorLandings(narrowPulled))
+let narrowEvenAcross = meanAcross(corridorLandings(narrowEven))
+check("and goes on pulling when the corridor is narrower than the screen",
+      narrowPulledAcross <= narrowEvenAcross * 0.7,
+      String(format: "%.4f from the middle at full pull against %.4f at none",
+             narrowPulledAcross, narrowEvenAcross))
+
 // The bound itself. Recomputed here from the projection rather than asked of
 // the code under test — the whole point is that the two agree.
 func offScreen(_ run: (director: GridTextDirector, landings: [GridTextDirector.Landing]),

@@ -381,6 +381,7 @@ enum ConfigParams {
             c.crtFadeOutAt = v
         }
         t["crtNoise"] = number("crtNoise", lo: 0, hi: 1) { c, v in c.crtNoise = v }
+        t["crtNoiseSize"] = number("crtNoiseSize", lo: 1, hi: 8) { c, v in c.crtNoiseSize = v }
         t["crtJitter"] = number("crtJitter", lo: 0, hi: 1) { c, v in c.crtJitter = v }
         t["crtRGBShift"] = number("crtRGBShift", lo: 0, hi: 1) { c, v in c.crtRGBShift = v }
         t["crtAmbient"] = number("crtAmbient", lo: 0, hi: 1) { c, v in c.crtAmbient = v }
@@ -589,7 +590,7 @@ enum ConfigParams {
         "crtMask", "crtMaskPitch", "crtMaskStrength", "crtBrightness",
         "crtAfterglow", "crtAfterglowColor", "crtAfterglowHSL",
         "crtFlicker", "crtRoll", "crtRollSpeed",
-        "crtNoise", "crtJitter", "crtRGBShift", "crtAmbient",
+        "crtNoise", "crtNoiseSize", "crtJitter", "crtRGBShift", "crtAmbient",
         "crtTube", "crtRaster", "crtPhosphor", "crtFaults",
         "crtFadeIn", "crtFadeInAt", "crtFadeOut", "crtFadeOutAt",
     ]

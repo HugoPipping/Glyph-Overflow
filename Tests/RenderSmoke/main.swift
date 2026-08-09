@@ -2153,6 +2153,221 @@ for columns in [0, -1, 99_999_999] {
     }
 }
 
+// MARK: - The tube's static
+//
+// Four things had to change together to make the old grey fizz look like snow:
+// a blue-noise tile in place of a sin-hash, a grain bigger than one screen
+// pixel, a cell wider than it is tall, and a distribution that goes sparse as
+// the slider rises. Each is checked here against the thing it fixed.
+
+print("")
+print("— the tile the static is made of —")
+
+/// Reads the committed blue-noise tile as one value per texel.
+func noiseTile() -> [Double]? {
+    let path = ProcessInfo.processInfo.environment["GLYPH_RESOURCES"]
+        .map { "\($0)/textures/bluenoise64.png" } ?? "Resources/textures/bluenoise64.png"
+    guard let source = CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, nil),
+          let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
+          let px = pixels(image), image.width == 64, image.height == 64 else { return nil }
+    return (0..<(64 * 64)).map { Double(px[$0 * 4]) }
+}
+
+checks += 1
+if let tile = noiseTile() {
+    // Void and cluster ranks every texel exactly once, and sixteen ranks go to
+    // a byte, so a correct tile is a permutation: all 256 values, 16 of each.
+    // A subtly wrong implementation still makes a plausible grey square, and
+    // this is the cheapest thing that says it is not one.
+    var counts = [Int](repeating: 0, count: 256)
+    for value in tile { counts[Int(value)] += 1 }
+    if counts.allSatisfy({ $0 == 16 }) {
+        print("✓ the tile is a permutation  all 256 values, 16 of each")
+    } else {
+        failures += 1
+        print("✗ the tile is not a permutation  \(counts.filter { $0 != 16 }.count) "
+              + "values appear other than 16 times")
+    }
+} else {
+    failures += 1
+    print("✗ could not read the blue-noise tile")
+}
+
+checks += 1
+if let tile = noiseTile() {
+    // And that it is *blue*: almost nothing in the lowest eighth of the
+    // spectrum, which is the whole reason for going to the trouble. White
+    // noise of this size puts about 1.2% of its energy there — the share of
+    // the plane that circle covers — so a tenth of that is a wide margin and
+    // still nowhere near what a hash would produce.
+    let n = 64
+    let mean = tile.reduce(0, +) / Double(n * n)
+    var lowEnergy = 0.0, totalEnergy = 0.0
+    for v in 0..<n {
+        for u in 0..<n where !(u == 0 && v == 0) {
+            var real = 0.0, imaginary = 0.0
+            for y in 0..<n {
+                for x in 0..<n {
+                    let angle = -2 * Double.pi
+                        * (Double(u * x) / Double(n) + Double(v * y) / Double(n))
+                    let value = tile[y * n + x] - mean
+                    real += value * cos(angle)
+                    imaginary += value * sin(angle)
+                }
+            }
+            let power = real * real + imaginary * imaginary
+            let fu = Double(min(u, n - u)), fv = Double(min(v, n - v))
+            totalEnergy += power
+            if (fu * fu + fv * fv).squareRoot() / Double(n / 2) < 0.125 { lowEnergy += power }
+        }
+    }
+    let share = totalEnergy > 0 ? lowEnergy / totalEnergy : 1
+    if share < 0.0012 {
+        print(String(format: "✓ and it is blue  %.4f%% of its energy is low, against "
+                     + "1.2%% for white noise", share * 100))
+    } else {
+        failures += 1
+        print(String(format: "✗ the tile is not blue noise  %.3f%% of its energy is low",
+                     share * 100))
+    }
+} else {
+    failures += 1
+    print("✗ could not read the blue-noise tile")
+}
+
+print("")
+print("— and the static made out of it —")
+
+// The tube with nothing behind it. The palette is black at both ends and the
+// cursor and glint are black too, so the frame is the static and nothing else
+// — which is the only way to measure the grain rather than the rain.
+let darkTube = "crt=true&crtFaults=true&crtScanlineStrength=0&crtMaskStrength=0"
+    + "&crtCurvature=0&crtVignette=0&crtBezel=0&crtAmbient=0&crtFlicker=0&crtRoll=0"
+    + "&palette=0,0,0,0,0,0,0,1&cursorColor=0,0,0&glintColor=0,0,0"
+    + "&ditherMagnitude=0&bloomStrength=0&backgroundDim=0&crtNoise="
+
+/// How much a pixel resembles its neighbour, one step away. 1 is identical,
+/// 0 is unrelated. Bigger grains correlate further; a cell wider than it is
+/// tall correlates further across than down.
+func correlation(_ image: CGImage, dx: Int, dy: Int) -> Double? {
+    guard let px = pixels(image) else { return nil }
+    let w = image.width, h = image.height
+    func lit(_ x: Int, _ y: Int) -> Double {
+        let o = (y * w + x) * 4
+        return (0.2126 * Double(px[o]) + 0.7152 * Double(px[o + 1])
+                + 0.0722 * Double(px[o + 2])) / 255
+    }
+    var sum = 0.0, count = 0
+    for y in 0..<(h - dy) {
+        for x in 0..<(w - dx) { sum += lit(x, y); count += 1 }
+    }
+    guard count > 0 else { return nil }
+    let mean = sum / Double(count)
+    var covariance = 0.0, variance = 0.0
+    for y in 0..<(h - dy) {
+        for x in 0..<(w - dx) {
+            let a = lit(x, y) - mean, b = lit(x + dx, y + dy) - mean
+            covariance += a * b
+            variance += a * a
+        }
+    }
+    return variance > 0 ? covariance / variance : nil
+}
+
+checks += 1
+if let fine = renderFrame(darkTube + "0.4&crtNoiseSize=1", width: 400, height: 300),
+   let coarse = renderFrame(darkTube + "0.4&crtNoiseSize=6", width: 400, height: 300),
+   let fineAcross = correlation(fine, dx: 1, dy: 0),
+   let coarseAcross = correlation(coarse, dx: 1, dy: 0) {
+    // A grain six pixels tall is nearly the same value as the pixel beside it;
+    // a grain of one is not. Ignoring the setting leaves the two identical.
+    if coarseAcross > fineAcross + 0.2 {
+        print(String(format: "✓ the grain is the size it is asked for  %.2f neighbouring "
+                     + "at six pixels against %.2f at one", coarseAcross, fineAcross))
+    } else {
+        failures += 1
+        print(String(format: "✗ grain size changed little  %.2f against %.2f",
+                     coarseAcross, fineAcross))
+    }
+} else {
+    failures += 1
+    print("✗ could not render the two grain sizes")
+}
+
+checks += 1
+if let frame = renderFrame(darkTube + "0.4&crtNoiseSize=3", width: 400, height: 300),
+   let across = correlation(frame, dx: 1, dy: 0),
+   let down = correlation(frame, dx: 0, dy: 1) {
+    // The beam sweeps sideways and the signal has a bandwidth, so snow is
+    // short dashes. A square cell would make these two equal.
+    if across > down + 0.1 {
+        print(String(format: "✓ and lies along the scanline  %.2f across against %.2f down",
+                     across, down))
+    } else {
+        failures += 1
+        print(String(format: "✗ the grain is not smeared across  %.2f against %.2f",
+                     across, down))
+    }
+} else {
+    failures += 1
+    print("✗ could not render the grain")
+}
+
+/// The share of a black frame that the static has lifted at all, and how
+/// bright its brightest hundredth is.
+func snowShape(_ image: CGImage) -> (lit: Double, peak: Double)? {
+    guard let px = pixels(image) else { return nil }
+    let n = image.width * image.height
+    var values = (0..<n).map { Double(px[$0 * 4 + 1]) / 255 }   // green, the tallest channel
+    values.sort()
+    let above = values.filter { $0 > 0.02 }.count
+    return (Double(above) / Double(n), values[Int(Double(n) * 0.99)])
+}
+
+checks += 1
+if let full = renderFrame(darkTube + "1", width: 400, height: 300),
+   let shape = snowShape(full) {
+    // This is the fog test. The old static added a symmetric white noise of
+    // fixed amplitude, so half of every black frame came up a uniform dim grey
+    // and nothing in it was ever bright: about half the pixels lifted and a
+    // top hundredth of 0.17. Sparse specks invert both numbers.
+    if shape.lit < 0.3 && shape.peak > 0.3 {
+        print(String(format: "✓ and goes sparse rather than foggy  %.0f%% of a black "
+                     + "frame lifted, brightest hundredth at %.2f",
+                     shape.lit * 100, shape.peak))
+    } else {
+        failures += 1
+        print(String(format: "✗ the static fogs the black  %.0f%% lifted, brightest "
+                     + "hundredth at %.2f", shape.lit * 100, shape.peak))
+    }
+} else {
+    failures += 1
+    print("✗ could not render the static at full")
+}
+
+checks += 1
+if let amber = renderFrame(darkTube + "0.5&crtAfterglowColor=1,0.6,0.1",
+                           width: 400, height: 300),
+   let px = pixels(amber) {
+    // Noise in the signal drives the beam, and the beam only knows one colour.
+    let n = amber.width * amber.height
+    var red = 0.0, blue = 0.0
+    for i in 0..<n {
+        red += Double(px[i * 4]); blue += Double(px[i * 4 + 2])
+    }
+    if red > blue * 2 {
+        print(String(format: "✓ and takes the phosphor's colour  red %.1f against blue %.1f",
+                     red / Double(n), blue / Double(n)))
+    } else {
+        failures += 1
+        print(String(format: "✗ the static ignored the phosphor  red %.1f, blue %.1f",
+                     red / Double(n), blue / Double(n)))
+    }
+} else {
+    failures += 1
+    print("✗ could not render the amber tube")
+}
+
 print("")
 print("\(checks - failures)/\(checks) render checks passed")
 exit(failures == 0 ? 0 : 1)

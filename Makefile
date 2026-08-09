@@ -26,7 +26,7 @@ AIR        := $(patsubst Shaders/%.metal,$(BUILD)/air/%.air,$(METAL_SRC))
 FRAMEWORKS := -framework ScreenSaver -framework AppKit -framework Metal -framework QuartzCore
 SWIFTFLAGS := -swift-version 5 -module-name $(NAME) -O $(FRAMEWORKS)
 
-.PHONY: all install preview preview-capture settings fullscreen app run-app release test test-config test-settings test-atlas test-glyphs test-gridtext test-render test-install clean uninstall
+.PHONY: all install preview preview-capture settings fullscreen app run-app release test test-config test-settings test-atlas test-glyphs test-gridtext test-render test-install clean uninstall blue-noise
 
 all: $(BUNDLE)
 
@@ -129,6 +129,15 @@ clock-glyphs:
 	@$(BUILD)/clock-glyphs Resources/fonts/matrixcode_msdf.png Resources/fonts
 	@rm -f Resources/fonts/clockcode-preview.png Resources/fonts/clock-colon-msdf.png
 	@echo "wrote Resources/fonts/clockcode_msdf.png"
+
+# The tile the static is made of. Committed like the clock's alphabet, and for
+# the same reason: it is derived, not drawn, and the derivation should be here.
+blue-noise:
+	@mkdir -p $(BUILD)
+	swiftc -swift-version 5 -O \
+		-target arm64-apple-macos$(DEPLOY) \
+		Tools/BlueNoise/main.swift -o $(BUILD)/blue-noise
+	@$(BUILD)/blue-noise Resources/textures/bluenoise64.png
 
 test-config: $(BUILD)/test-config
 	@$(BUILD)/test-config
