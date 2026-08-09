@@ -437,8 +437,13 @@ if let fontPopup = control("fontPopup", as: NSPopUpButton.self),
    let glyphs = control("glyphsField", as: NSTextField.self),
    let resetGlyphs = controls.first(where: { $0.identifier?.rawValue == "glyphsResetButton" }) {
 
-    check("the font controls are off until a custom glyph set is chosen",
-          !familyPopup.isEnabled && !glyphs.isEnabled)
+    // Dimmed, not disabled: a typeface and a set of characters chosen before
+    // the glyph set is switched to custom are kept, and used the moment it is.
+    check("the font controls are dimmed until a custom glyph set is chosen",
+          familyPopup.alphaValue < 1 && glyphs.alphaValue < 1
+              && familyPopup.isEnabled && glyphs.isEnabled,
+          String(format: "family %.2f, characters %.2f",
+                 familyPopup.alphaValue, glyphs.alphaValue))
 
     check("every installed family is offered", familyPopup.numberOfItems > 10,
           "\(familyPopup.numberOfItems) families")
@@ -454,7 +459,7 @@ if let fontPopup = control("fontPopup", as: NSPopUpButton.self),
           (Settings.shared.value("fontFamily") ?? "").isEmpty == false,
           "fontFamily is \(Settings.shared.value("fontFamily") ?? "nil")")
     check("the font controls come alive with it",
-          familyPopup.isEnabled && glyphs.isEnabled)
+          familyPopup.alphaValue == 1 && glyphs.alphaValue == 1)
 
     if familyPopup.itemTitles.contains("Helvetica") {
         familyPopup.selectItem(withTitle: "Helvetica")
@@ -533,8 +538,18 @@ for (name, ownWindow) in ownWindows {
     // was really a check that every slider in the app kept two, and it started
     // failing the moment one of them honestly kept fewer. Box against store is
     // the stronger statement anyway: what it shows is what it saved.
+    // Every one of them, not only the ones that happen to be live.
+    //
+    // This used to say `where slider.isEnabled`, and four of the five windows
+    // switched their contents off until a master checkbox was ticked — so the
+    // clock's six sliders and all eighteen of the faux-3D window's were never
+    // driven at all, and which of the rest were depended on whatever settings
+    // happened to be saved on the machine running the test. Twenty-eight of
+    // sixty-two went untested, and a mistyped key in any of them would have
+    // left the suite green. Nothing is disabled now — a row that is doing
+    // nothing is dimmed instead — and the check below holds it that way.
     var stuck: [String] = []
-    for slider in ownSliders where slider.isEnabled {
+    for slider in ownSliders {
         guard let key = slider.identifier?.rawValue else { continue }
         let knob = slider.minValue + (slider.maxValue - slider.minValue) * 0.375
         // A reversed slider reads high on the left, so the value it should
@@ -564,6 +579,17 @@ for (name, ownWindow) in ownWindows {
     check("every slider in the \(name) window has an editable value box",
           ownValues.count == ownSliders.count && ownValues.allSatisfy { $0.isEditable },
           "\(ownValues.count) boxes for \(ownSliders.count) sliders")
+
+    // And that none of them is ever switched off — the guard on the loop
+    // above. A setting that is not reaching the picture is dimmed, which says
+    // the same thing to the eye and leaves the row adjustable, so a look can
+    // be assembled before it is revealed. Disable one and it silently drops
+    // out of every check in this file.
+    let switchedOff = (ownSliders.map { $0 as NSControl } + ownValues.map { $0 as NSControl })
+        .filter { !$0.isEnabled }
+        .map { $0.identifier?.rawValue ?? "unnamed" }
+    check("and nothing in the \(name) window is switched off rather than dimmed",
+          switchedOff.isEmpty, "disabled: \(switchedOff.joined(separator: ", "))")
 
     let boxes = ownControls.filter {
         !($0 is NSTextField) || ($0 as? NSTextField)?.isEditable == true

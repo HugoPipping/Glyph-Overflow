@@ -212,6 +212,17 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
 
     // MARK: - Layout
 
+    /// Which label names which control, so a row can be dimmed as one thing.
+    private var rowLabels: [ObjectIdentifier: NSTextField] = [:]
+
+    /// Greys a row that is not reaching the picture, and leaves it working.
+    /// The same rule the other five windows follow; see `FormLayout.dimmed`.
+    private func setInUse(_ control: NSControl, _ inUse: Bool) {
+        let alpha = inUse ? 1 : FormLayout.dimmed
+        control.alphaValue = alpha
+        rowLabels[ObjectIdentifier(control)]?.alphaValue = alpha
+    }
+
     private func addLabel(_ text: String, at y: CGFloat, to parent: NSView) -> NSTextField {
         let label = NSTextField(labelWithString: text)
         label.frame = NSRect(x: ConfigureSheet.leftMargin, y: y,
@@ -238,13 +249,14 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
         let cw = ConfigureSheet.controlWidth
 
         func popup(_ title: String, _ items: [String], extraFirst: String? = nil) -> NSPopUpButton {
-            _ = addLabel(title, at: y, to: content)
+            let name = addLabel(title, at: y, to: content)
             let p = NSPopUpButton(frame: NSRect(x: cx, y: y - 3, width: cw, height: 26))
             if let extraFirst { p.addItem(withTitle: extraFirst) }
             p.addItems(withTitles: items)
             p.target = self
             p.action = #selector(controlChanged(_:))
             content.addSubview(p)
+            rowLabels[ObjectIdentifier(p)] = name
             y -= 32
             return p
         }
@@ -260,8 +272,9 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
         customFontPopup.toolTip = "Any installed typeface. The atlas is built once "
             + "and kept, so switching back to it later is instant."
 
-        _ = addLabel("Characters", at: y, to: content)
+        let charactersLabel = addLabel("Characters", at: y, to: content)
         glyphsField = NSTextField(frame: NSRect(x: cx, y: y - 3, width: cw - 66, height: 24))
+        rowLabels[ObjectIdentifier(glyphsField)] = charactersLabel
         glyphsField.identifier = .init("glyphsField")
         glyphsField.target = self
         glyphsField.action = #selector(controlChanged(_:))
@@ -770,8 +783,13 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
         }
         glyphsField.stringValue = config.customGlyphs
         glyphsField.placeholderString = String(CustomGlyphSet.defaultCharacters.prefix(28)) + "…"
-        customFontPopup.isEnabled = isCustom
-        glyphsField.isEnabled = isCustom
+        // Dimmed rather than switched off — see ScreenWindow's note. A typeface
+        // and a set of characters chosen before the glyph set is switched to
+        // custom are kept and used the moment it is. The reset *button* stays
+        // disabled: it is an action, not a setting, and there is nothing for it
+        // to undo.
+        setInUse(customFontPopup, isCustom)
+        setInUse(glyphsField, isCustom)
         glyphsResetButton.isEnabled = isCustom && !config.customGlyphs.isEmpty
 
         effectPopup.selectItem(withTitle:
@@ -786,14 +804,14 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
         glyphFlipCheck.state = config.glyphFlip ? .on : .off
         clickRippleCheck.state = config.clickRipples ? .on : .off
         clickAtPointerCheck.state = config.clickRipplesAtPointer ? .on : .off
-        clickAtPointerCheck.isEnabled = config.clickRipples
+        setInUse(clickAtPointerCheck, config.clickRipples)
 
         let source = ConfigureSheet.backgroundSources.contains(config.background)
             ? config.background : "none"
         backgroundPopup.selectItem(withTitle: source)
         chooseImageButton.isEnabled = source == "file"
         matchPaletteCheck.state = config.paletteFromBackground ? .on : .off
-        matchPaletteCheck.isEnabled = source != "none"
+        setInUse(matchPaletteCheck, source != "none")
 
         for spec in ConfigureSheet.sliderSpecs {
             let value = spec.read(config)

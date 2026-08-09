@@ -16,12 +16,19 @@ import AppKit
 /// the raster here is set in physical pixels and there is nothing to align to,
 /// and none of those controls would have meant anything.
 ///
-/// ## Nothing is greyed out
+/// ## Greyed out, and still working
 ///
-/// Deliberately, including while the tube is switched off. These are settings
-/// you tune towards a look and then turn on to see, and a panel that disables
-/// half of itself until a checkbox is ticked makes that a two-step job. It also
-/// keeps the panel test honest: a disabled slider is one it cannot drive.
+/// A row that is not reaching the picture is dimmed, and remains fully
+/// adjustable. The two used to come together — `isEnabled = false` greys a
+/// control *and* takes it away — and neither half alone is right. Taking the
+/// control away makes every look a two-step job: switch it on, watch something
+/// you have not configured yet, then fix it. Leaving it bright says a setting
+/// is doing something when it is not. Dimming without disabling says the one
+/// true thing, which is that this is stored and waiting rather than live.
+///
+/// It also keeps the panel test honest: a disabled slider is one it cannot
+/// drive, and this window is where that reasoning was first written down. The
+/// rest of the app now follows it — see `FormLayout.dimmed`.
 final class ScreenWindow: NSObject, NSWindowDelegate {
 
     let window: NSWindow
@@ -346,6 +353,57 @@ final class ScreenWindow: NSObject, NSWindowDelegate {
         jitterSlider.value = config.crtJitter
         shiftSlider.value = config.crtRGBShift
         ambientSlider.value = config.crtAmbient
+
+        dimWhatIsIdle(config)
+    }
+
+    /// Greys the rows that are not reaching the picture, and leaves every one
+    /// of them working. See `FormLayout.dimmed`.
+    ///
+    /// Four group switches, one master switch, and five settings that depend on
+    /// a neighbour rather than on a group. The last of those is worth reading
+    /// twice: the afterglow's colour is also the static's colour, since noise
+    /// in the signal drives the beam and the beam only knows one phosphor — so
+    /// that row is live whenever *either* is turned up.
+    private func dimWhatIsIdle(_ config: MatrixConfig) {
+        let on = config.crt
+        form.inUse([tubeCheck, rasterCheck, phosphorCheck, faultsCheck], on)
+        strengthSlider.isInUse = on
+
+        let tube = on && config.crtTube
+        for slider in [curvatureSlider, cornerSlider, vignetteSlider, bezelSlider] {
+            slider?.isInUse = tube
+        }
+        // Pre-shrinking to keep the corners inside the frame is measured from
+        // the warp, so with no curve there is nothing to bring back.
+        form.inUse(fillCheck, tube && config.crtCurvature > 0)
+
+        let raster = on && config.crtRaster
+        for slider in [spacingSlider, scanSlider, beamSlider, brightnessSlider] {
+            slider?.isInUse = raster
+        }
+        form.inUse(maskPopup, raster)
+        let masked = raster && config.crtMask != "none"
+        pitchSlider.isInUse = masked
+        maskSlider.isInUse = masked
+
+        let phosphor = on && config.crtPhosphor
+        for slider in [glowSlider, flickerSlider, rollSlider] { slider?.isInUse = phosphor }
+        rollSpeedSlider.isInUse = phosphor && config.crtRoll > 0
+
+        let faults = on && config.crtFaults
+        for slider in [noiseSlider, jitterSlider, shiftSlider, ambientSlider] {
+            slider?.isInUse = faults
+        }
+        noiseSizeSlider.isInUse = faults && config.crtNoise > 0
+
+        // The one row two groups share.
+        form.inUse(tintPopup, (phosphor && config.crtAfterglow > 0)
+                              || (faults && config.crtNoise > 0))
+
+        for slider in [fadeInSlider, fadeInAtSlider, fadeOutSlider, fadeOutAtSlider] {
+            slider?.isInUse = on
+        }
     }
 
     // MARK: - The afterglow's colour

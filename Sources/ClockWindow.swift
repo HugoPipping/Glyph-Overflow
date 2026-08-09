@@ -171,8 +171,8 @@ final class ClockWindow: NSObject, NSWindowDelegate {
         // Volumetric folds both to one answer, and the config already says so
         // — these read the effective config, so they show what will happen.
         let inCorridor = config.volumetric
-        orientationPopup.isEnabled = config.clock && config.clockStyle == "glyphs"
-            && !inCorridor
+        form.inUse(orientationPopup, config.clock && config.clockStyle == "glyphs"
+                   && !inCorridor)
         corridorNote.stringValue = inCorridor && config.clock
             ? "3D: written down one column, in glyphs — see the tooltip." : ""
         positionPopup.selectItem(withTitle:
@@ -197,30 +197,26 @@ final class ClockWindow: NSObject, NSWindowDelegate {
 
         // Shape style needs the grid to be fine enough to make a letter out of,
         // and there is nothing about the control itself that says so.
-        sizeSlider.isEnabled = config.clock && config.clockStyle == "shape"
+        sizeSlider.isInUse = config.clock && config.clockStyle == "shape"
         // Both only mean anything for a shape with a date under it.
         let datedShape = config.clock && config.clockStyle == "shape" && config.clockDate
-        dateSizeSlider.isEnabled = datedShape
-        dateGapSlider.isEnabled = datedShape
+        dateSizeSlider.isInUse = datedShape
+        dateGapSlider.isInUse = datedShape
         // The fade is only a setting in shape style: glyph-space text takes the
         // rain's own trail.
-        fadeSlider.isEnabled = config.clock && config.clockStyle == "shape"
-        for control in [positionPopup, fontPopup, colorPopup] as [NSControl] {
-            control.isEnabled = config.clock
-        }
-        stylePopup.isEnabled = config.clock && !inCorridor
-        for control in [check24, secondsCheck, dateCheck] as [NSControl] {
-            control.isEnabled = config.clock
-        }
+        fadeSlider.isInUse = config.clock && config.clockStyle == "shape"
+        form.inUse([positionPopup, fontPopup, colorPopup], config.clock)
+        form.inUse(stylePopup, config.clock && !inCorridor)
+        form.inUse([check24, secondsCheck, dateCheck], config.clock)
         // The rain's own code has one weight, and no letters: nothing to
         // embolden, and no AM or PM to show.
-        boldCheck.isEnabled = config.clock && !config.clockUsesCode
-        check24.isEnabled = config.clock
-            && !(config.clockUsesCode && config.clockStyle == "glyphs")
+        form.inUse(boldCheck, config.clock && !config.clockUsesCode)
+        form.inUse(check24, config.clock
+                   && !(config.clockUsesCode && config.clockStyle == "glyphs"))
         // Glyphs style only: a shape is picked out of the grid and has a
         // size of its own already.
-        letterSizeSlider.isEnabled = config.clock && config.clockStyle == "glyphs"
-        legibilitySlider.isEnabled = config.clock
+        letterSizeSlider.isInUse = config.clock && config.clockStyle == "glyphs"
+        legibilitySlider.isInUse = config.clock
 
         if config.clock, config.clockStyle == "shape",
            config.numColumns < ClockWindow.columnsNeededForShape {

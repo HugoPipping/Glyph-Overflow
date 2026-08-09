@@ -73,13 +73,16 @@ final class LayersWindow: NSObject, NSWindowDelegate {
         let labelWidth: CGFloat = 160
         let controlX: CGFloat = 190
 
-        func label(_ text: String, bold: Bool = false, width: CGFloat = 160) {
+        @discardableResult
+        func label(_ text: String, bold: Bool = false, width: CGFloat = 160)
+            -> NSTextField {
             let field = NSTextField(labelWithString: text)
             field.alignment = bold ? .left : .right
             if bold { field.font = .boldSystemFont(ofSize: 13) }
             field.frame = NSRect(x: bold ? labelX : labelX, y: y,
                                  width: bold ? 420 : width, height: 20)
             content.addSubview(field)
+            return field
         }
 
         let blurb = NSTextField(wrappingLabelWithString:
@@ -110,10 +113,11 @@ final class LayersWindow: NSObject, NSWindowDelegate {
 
         func slider(_ title: String, key: String, min: Double, max: Double,
                     decimals: Int = 2, reversed: Bool = false, note: String? = nil) {
-            label(title)
+            let name = label(title)
             let control = ValueSlider(key: key, min: min, max: max, decimals: decimals,
                                       reversed: reversed)
                 { [weak self] key, text in self?.sliderChanged(key, text) }
+            control.rowLabel = name
             control.toolTip = note
             control.place(in: content, x: controlX, y: y, width: 300)
 
@@ -198,13 +202,15 @@ final class LayersWindow: NSObject, NSWindowDelegate {
             row.control.value = value
             let columns = Int((Double(config.numColumns) * value).rounded())
             row.columnsLabel?.stringValue = String(format: "%d columns", columns)
-            // A sheet nobody has switched on should not look adjustable.
-            let enabled: Bool
-            if row.key.hasPrefix("layer1") { enabled = config.layers >= 1 }
-            else if row.key.hasPrefix("layer2") { enabled = config.layers >= 2 }
-            else { enabled = config.frontLayer }
-            row.control.isEnabled = enabled
-            row.columnsLabel?.textColor = enabled ? .secondaryLabelColor : .tertiaryLabelColor
+            // A sheet nobody has switched on should not look as though it is
+            // doing anything — but it stays adjustable, so a stack can be set
+            // up and then revealed rather than switched on and then fixed.
+            let inUse: Bool
+            if row.key.hasPrefix("layer1") { inUse = config.layers >= 1 }
+            else if row.key.hasPrefix("layer2") { inUse = config.layers >= 2 }
+            else { inUse = config.frontLayer }
+            row.control.isInUse = inUse
+            row.columnsLabel?.alphaValue = inUse ? 1 : FormLayout.dimmed
         }
 
         warningLabel.stringValue = config.hasExtraLayers && settings.value("volumetric") != nil

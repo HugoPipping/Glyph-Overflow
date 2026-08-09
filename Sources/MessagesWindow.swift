@@ -203,10 +203,8 @@ final class MessagesWindow: NSObject, NSWindowDelegate, NSTextViewDelegate {
 
         let on = config.showMessages
         let rainWritten = config.messageStyle == "glyphs" && config.messageReveal == "cursor"
-        for control in [stylePopup, orderPopup, placementPopup,
-                        everyField, holdField, fontPopup, colorPopup] as [NSControl] {
-            control.isEnabled = on
-        }
+        form.inUse([stylePopup, orderPopup, placementPopup,
+                    everyField, holdField, fontPopup, colorPopup], on)
         // A shape is drawn as a shape: there is no writing to run downward, so
         // there is no direction to choose.
         // Volumetric folds both to one answer; these read the effective config,
@@ -214,20 +212,20 @@ final class MessagesWindow: NSObject, NSWindowDelegate, NSTextViewDelegate {
         let inCorridor = config.volumetric
         corridorNote.stringValue = inCorridor && on
             ? "3D: written down one column, in glyphs — see the tooltip." : ""
-        stylePopup.isEnabled = on && !inCorridor
-        orientationPopup.isEnabled = on && config.messageStyle == "glyphs" && !inCorridor
-        boldCheck.isEnabled = on
-        revealPopup.isEnabled = on && config.messageStyle == "glyphs"
-        sizeSlider.isEnabled = on && config.messageStyle == "shape"
+        form.inUse(stylePopup, on && !inCorridor)
+        form.inUse(orientationPopup, on && config.messageStyle == "glyphs" && !inCorridor)
+        form.inUse(boldCheck, on)
+        form.inUse(revealPopup, on && config.messageStyle == "glyphs")
+        sizeSlider.isInUse = on && config.messageStyle == "shape"
         // The fade only exists in shape style; glyph-space phrases take the
         // rain's own trail.
-        fadeSlider.isEnabled = on && config.messageStyle == "shape"
+        fadeSlider.isInUse = on && config.messageStyle == "shape"
         // Glyphs style only: a shape is picked out of the grid and has a
         // size of its own already.
-        letterSizeSlider.isEnabled = on && config.messageStyle == "glyphs"
-        legibilitySlider.isEnabled = on
-        corruptSlider.isEnabled = on && rainWritten
-        exitPopup.isEnabled = on && rainWritten
+        letterSizeSlider.isInUse = on && config.messageStyle == "glyphs"
+        legibilitySlider.isInUse = on
+        corruptSlider.isInUse = on && rainWritten
+        form.inUse(exitPopup, on && rainWritten)
 
         if on, !GridTextDirector.messageList(config.messages).isEmpty,
            config.messageStyle == "shape",

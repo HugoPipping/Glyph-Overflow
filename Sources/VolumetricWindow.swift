@@ -140,13 +140,13 @@ final class VolumetricWindow: NSObject, NSWindowDelegate {
                        nearBlurFromSlider, nearBlurCurveSlider,
                        textDepthSlider, textSpreadSlider, centreBiasSlider,
                        minGlyphSlider] {
-            slider?.isEnabled = config.volumetric
+            slider?.isInUse = config.volumetric
         }
-        onScreenCheck.isEnabled = config.volumetric
+        form.inUse(onScreenCheck, config.volumetric)
         // Nothing to keep small when nothing is being kept on screen.
-        minGlyphSlider.isEnabled = config.volumetric && config.volumetricTextOnScreen
-        nearBlurFromSlider.isEnabled = config.volumetric && config.nearBlur > 0
-        nearBlurCurveSlider.isEnabled = config.volumetric && config.nearBlur > 0
+        minGlyphSlider.isInUse = config.volumetric && config.volumetricTextOnScreen
+        nearBlurFromSlider.isInUse = config.volumetric && config.nearBlur > 0
+        nearBlurCurveSlider.isInUse = config.volumetric && config.nearBlur > 0
     }
 
     private func sliderChanged(_ key: String, _ text: String) {

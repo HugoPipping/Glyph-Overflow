@@ -14,6 +14,8 @@ final class ValueSlider: NSObject {
 
     let slider: NSSlider
     let field: NSTextField
+    /// The name at the left of the row, so the whole row can be dimmed as one.
+    var rowLabel: NSTextField?
     let key: String
     let decimals: Int
     private let onChange: (String, String) -> Void
@@ -82,9 +84,21 @@ final class ValueSlider: NSObject {
         }
     }
 
-    var isEnabled: Bool {
-        get { slider.isEnabled }
-        set { slider.isEnabled = newValue; field.isEnabled = newValue }
+    /// Whether this setting is doing anything at the moment.
+    ///
+    /// Dims the row rather than switching it off. See `FormLayout.dimmed`: the
+    /// point of the greying is to say "this is not reaching the picture right
+    /// now", and taking the control away as well answers a question nobody
+    /// asked — a look is something you assemble and then reveal, so the
+    /// controls have to keep working while they are still irrelevant.
+    var isInUse: Bool {
+        get { slider.alphaValue > FormLayout.dimmed }
+        set {
+            let alpha = newValue ? 1 : FormLayout.dimmed
+            slider.alphaValue = alpha
+            field.alphaValue = alpha
+            rowLabel?.alphaValue = alpha
+        }
     }
 
     var toolTip: String? {
@@ -127,12 +141,27 @@ final class ValueSlider: NSObject {
 /// four times over. It keeps a cursor and moves it down; nothing else.
 final class FormLayout {
 
+    /// How far down a row is taken when the setting is not reaching the
+    /// picture. Enough to read as inactive at a glance, not so far that the
+    /// number in the box cannot be read and changed.
+    static let dimmed: CGFloat = 0.4
+
+    /// Which label belongs to which control, so a row dims as one thing.
+    ///
+    /// Shared between a window's columns — `column(offsetBy:)` hands the same
+    /// registry on — because a window dims rows from one `reload()` without
+    /// caring which column the control was placed through.
+    private final class LabelRegistry {
+        var labels: [ObjectIdentifier: NSTextField] = [:]
+    }
+
     let content: NSView
     private(set) var y: CGFloat
     private let target: AnyObject
     private let action: Selector
     private let onSlider: (String, String) -> Void
     private let originX: CGFloat
+    private let registry: LabelRegistry
 
     var labelX: CGFloat { originX + 20 }
     let labelWidth: CGFloat = 150
@@ -144,6 +173,7 @@ final class FormLayout {
         content = NSView(frame: NSRect(x: 0, y: 0, width: width, height: height))
         y = height - 40
         originX = 0
+        registry = LabelRegistry()
         self.target = target
         self.action = action
         self.onSlider = onSlider
@@ -157,18 +187,35 @@ final class FormLayout {
     /// controls placed through either one land in the same window and are found
     /// by the same checks.
     func column(offsetBy dx: CGFloat) -> FormLayout {
-        FormLayout(sharing: content, originX: originX + dx,
+        FormLayout(sharing: content, originX: originX + dx, registry: registry,
                    target: target, action: action, onSlider: onSlider)
     }
 
-    private init(sharing view: NSView, originX: CGFloat, target: AnyObject,
+    private init(sharing view: NSView, originX: CGFloat, registry: LabelRegistry,
+                 target: AnyObject,
                  action: Selector, onSlider: @escaping (String, String) -> Void) {
         content = view
         y = view.frame.height - 40
         self.originX = originX
+        self.registry = registry
         self.target = target
         self.action = action
         self.onSlider = onSlider
+    }
+
+    /// Marks a row as doing nothing at the moment.
+    ///
+    /// Dims it — the control, its label, and the box beside it if it has one —
+    /// and leaves every one of them working. See `ValueSlider.isInUse` for why
+    /// the two are separate.
+    func inUse(_ control: NSControl, _ inUse: Bool) {
+        let alpha = inUse ? 1 : FormLayout.dimmed
+        control.alphaValue = alpha
+        registry.labels[ObjectIdentifier(control)]?.alphaValue = alpha
+    }
+
+    func inUse(_ controls: [NSControl], _ inUse: Bool) {
+        for control in controls { self.inUse(control, inUse) }
     }
 
     func heading(_ text: String) {
@@ -211,18 +258,26 @@ final class FormLayout {
         return label
     }
 
-    func label(_ text: String) {
+    @discardableResult
+    func label(_ text: String) -> NSTextField {
         let field = NSTextField(labelWithString: text)
         field.alignment = .right
         field.frame = NSRect(x: labelX, y: y, width: labelWidth, height: 20)
         content.addSubview(field)
+        return field
+    }
+
+    /// Ties a label to the control it names, so `inUse` can dim both.
+    private func remember(_ label: NSTextField, for control: NSControl) {
+        registry.labels[ObjectIdentifier(control)] = label
     }
 
     func gap(_ amount: CGFloat = 8) { y -= amount }
 
     func popup(_ title: String, _ items: [String], _ identifier: String) -> NSPopUpButton {
-        label(title)
+        let name = label(title)
         let p = NSPopUpButton(frame: NSRect(x: controlX, y: y - 3, width: 180, height: 26))
+        remember(name, for: p)
         p.addItems(withTitles: items)
         p.target = target
         p.action = action
@@ -245,9 +300,10 @@ final class FormLayout {
     func slider(_ title: String, _ key: String,
                 min: Double, max: Double, decimals: Int = 2,
                 reversed: Bool = false) -> ValueSlider {
-        label(title)
+        let name = label(title)
         let s = ValueSlider(key: key, min: min, max: max, decimals: decimals,
                             reversed: reversed, onChange: onSlider)
+        s.rowLabel = name
         y -= s.place(in: content, x: controlX, y: y, width: controlWidth)
         return s
     }
@@ -269,8 +325,9 @@ final class FormLayout {
     }
 
     func numberField(_ title: String, _ identifier: String) -> NSTextField {
-        label(title)
+        let name = label(title)
         let field = NSTextField(frame: NSRect(x: controlX, y: y - 3, width: 80, height: 24))
+        remember(name, for: field)
         field.identifier = .init(identifier)
         field.target = target
         field.action = action
