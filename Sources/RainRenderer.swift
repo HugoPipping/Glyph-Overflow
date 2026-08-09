@@ -394,7 +394,8 @@ final class RainRenderer {
     private let paletteTexture: MTLTexture
     private let glyphIndexTexture: MTLTexture
     private let stripeTexture: MTLTexture
-    private let backgroundTexture: MTLTexture
+    /// What the image and mirror effects show through the rain.
+    private let effectPictureTexture: MTLTexture
     private let pictureTexture: MTLTexture?
     private let blackTexture: MTLTexture
     private let endEffect: EndEffect
@@ -726,19 +727,25 @@ final class RainRenderer {
         stripeTexture = TextureLoader.make1DTexture(
             TextureLoader.stripeColors(for: config), device: device) ?? placeholder
 
-        // The image and mirror effects take a picture. The original fetches
-        // one over the network; offline, it has to be a local file the user
-        // points at with `url=`. Without one, a white placeholder leaves the
-        // rain visible rather than a black screen.
-        if let path = config.backgroundImagePath {
+        // The image and mirror effects take a picture — not the same thing as
+        // the background picture, which is `pictureTexture` and is drawn behind
+        // the rain rather than through it. The original fetches one over the
+        // network; offline, it has to be a local file.
+        //
+        // The effect's own `effectImage` first, then `url`, because that is
+        // what an original link means by it. They were one setting here for a
+        // while, which meant choosing a picture for the effect silently changed
+        // the backdrop. Without either, a white placeholder leaves the rain
+        // visible rather than a black screen.
+        if let path = config.effectImagePath ?? config.backgroundImagePath {
             if let loaded = try? TextureLoader.loadImage(atPath: path, device: device) {
-                backgroundTexture = loaded
+                effectPictureTexture = loaded
             } else {
                 RainRenderer.fail("could not load image at \(path); using a blank background")
-                backgroundTexture = placeholder
+                effectPictureTexture = placeholder
             }
         } else {
-            backgroundTexture = placeholder
+            effectPictureTexture = placeholder
         }
 
         // 1x1 black stands in for bloom until M5, so the palette maths is
@@ -1881,26 +1888,26 @@ final class RainRenderer {
 
             case .image:
                 encoder.setRenderPipelineState(imagePipeline)
-                var imageScale = pictureCoverScale(pictureWidth: backgroundTexture.width,
-                                                   pictureHeight: backgroundTexture.height,
+                var imageScale = pictureCoverScale(pictureWidth: effectPictureTexture.width,
+                                                   pictureHeight: effectPictureTexture.height,
                                                    screenAspect: aspect)
                 encoder.setFragmentBytes(&imageScale, length: MemoryLayout<SIMD2<Float>>.stride,
                                          index: 0)
                 encoder.setFragmentTexture(output, index: 0)
                 encoder.setFragmentTexture(bloom, index: 1)
-                encoder.setFragmentTexture(backgroundTexture, index: 2)
+                encoder.setFragmentTexture(effectPictureTexture, index: 2)
 
             case .mirror:
                 encoder.setRenderPipelineState(mirrorPipeline)
                 var mu = MirrorUniforms()
                 mu.time = time
                 mu.aspectRatio = aspect
-                mu.sourceAspectRatio = Float(backgroundTexture.width)
-                    / Float(max(1, backgroundTexture.height))
+                mu.sourceAspectRatio = Float(effectPictureTexture.width)
+                    / Float(max(1, effectPictureTexture.height))
                 encoder.setFragmentBytes(&mu, length: MemoryLayout<MirrorUniforms>.stride, index: 0)
                 encoder.setFragmentTexture(output, index: 0)
                 encoder.setFragmentTexture(bloom, index: 1)
-                encoder.setFragmentTexture(backgroundTexture, index: 2)
+                encoder.setFragmentTexture(effectPictureTexture, index: 2)
 
             case .none:
                 // The original drops the colouring pass entirely and shows the

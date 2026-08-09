@@ -625,6 +625,41 @@ CustomGlyphSet.clearCache()
 check("clearing the cache removes it",
       !FileManager.default.fileExists(atPath: CustomGlyphSet.cacheDirectory.path))
 
+// MARK: - An accent must not shrink the alphabet
+//
+// The scale every glyph in a set shares is pinned to cap height, measured from
+// the outlines. "Å" is an uppercase letter whose ink reaches well above cap
+// height, so the tallest *capital* was the ring and not the letter — and the
+// whole alphabet was scaled down to make room for it. A Swedish set came out a
+// fifth smaller than the same set without ÅÄÖ, which showed up on screen as the
+// rain being visibly smaller than a message written into it in the same face at
+// the same size, because the message had no accented capital in it.
+
+if let plainCaps = try? GlyphAtlasBuilder.build(fontNamed: testFont,
+                                                characters: "ABCDEFGHIJKLMNOPQRSTUVWXYZ"),
+   let withRings = try? GlyphAtlasBuilder.build(fontNamed: testFont,
+                                                characters: "ABCDEFGHIJKLMNOPQRSTUVWXYZÅÄÖ") {
+    let ratio = withRings.placement.scale / plainCaps.placement.scale
+    // Not exactly equal: with the rings in the set the ink band is taller, and
+    // past a point it genuinely will not fit the cell — that clamp is real and
+    // costs a couple of percent. Twenty percent was the bug.
+    check("an accented capital barely changes the alphabet's size",
+          ratio > 0.94 && ratio <= 1.0,
+          String(format: "%.3f of the unaccented scale", ratio))
+} else {
+    check("an accented capital barely changes the alphabet's size", false,
+          "could not build one of the two atlases")
+}
+
+// And a set with no plain capital in it at all still gets a size, from the
+// font's own declared cap height rather than from nothing.
+if let ringsOnly = try? GlyphAtlasBuilder.build(fontNamed: testFont, characters: "ÅÄÖ") {
+    check("a set of only accented capitals still has a scale",
+          ringsOnly.placement.scale > 0, "scale \(ringsOnly.placement.scale)")
+} else {
+    check("a set of only accented capitals still has a scale", false, "would not build")
+}
+
 // MARK: - Written output
 
 if let path = ProcessInfo.processInfo.environment["GLYPH_ATLAS_OUT"] {

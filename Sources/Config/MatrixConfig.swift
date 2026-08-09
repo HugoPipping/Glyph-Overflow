@@ -442,6 +442,15 @@ struct MatrixConfig {
     // Not in the original, which only has the ten atlases it ships. With
     // `font=custom` the atlas is generated from an installed typeface instead.
 
+    /// The picture the `image` and `mirror` effects show through the rain.
+    ///
+    /// Its own setting rather than the background picture's `url`, which the
+    /// original uses for both. Sharing one meant choosing a picture for the
+    /// effect silently changed the backdrop and the other way about. An
+    /// original link saying `url=` is still honoured when this is unset, so a
+    /// link from rezmason.github.io reads exactly as it did.
+    var effectImagePath: String?
+
     /// Font family (`"Menlo"`) or a path to a font file. Only read when
     /// `font` is `custom`.
     var customFontName: String?

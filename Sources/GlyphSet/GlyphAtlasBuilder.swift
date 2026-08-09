@@ -181,9 +181,30 @@ enum GlyphAtlasBuilder {
         // same principle as everything else here. A set with no capitals in it
         // — a glyph set of symbols, say — has nothing to measure, and falls
         // back to filling the band.
+        // Unaccented capitals only. An "Å" is an uppercase letter whose ink
+        // reaches a long way above cap height, so measuring the tallest capital
+        // measures the ring and not the letter — and every glyph in the set is
+        // then scaled down to make room for it. A Swedish alphabet came out a
+        // fifth smaller than the same alphabet without ÅÄÖ: an H covering 53.2%
+        // of its cell against 66.5%, beside a message in the same face at the
+        // same size covering the full amount, because the message happened to
+        // have no accented capital in it.
+        //
+        // Tested by decomposing the character rather than by listing accents:
+        // "Å" is A plus a combining ring once taken apart, and so is every
+        // other accented letter in every alphabet. Æ stays one scalar and is
+        // rightly kept — it is a ligature of two letters, not a letter with
+        // something on top, and it is exactly cap height.
         let capitals = zip(characters, outlines)
-            .filter { $0.0.isUppercase && !$0.1.isEmpty }
+            .filter { character, outline in
+                character.isUppercase && !outline.isEmpty
+                    && String(character).decomposedStringWithCanonicalMapping
+                        .unicodeScalars.count == 1
+            }
             .map { Double($0.1.bounds.maxY) }
+        // The font's own declared cap height when the set has no plain capital
+        // in it at all — a set of symbols, say, or one written in an alphabet
+        // that has no case.
         let capHeight = capitals.max() ?? Double(CTFontGetCapHeight(font))
 
         var scale: Double

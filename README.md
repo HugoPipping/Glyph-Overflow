@@ -215,6 +215,13 @@ target/action and used to skip the disabled ones — 28 of 62 went untested, and
 which of them depended on whatever settings happened to be saved on the machine
 running it.
 
+**The extra-parameters box is a way in, not a display.** It starts empty and
+stays empty; what you type is merged into the settings and the box clears again.
+It used to show every setting with no control of its own and *replace* that whole
+set on Return, so typing one parameter quietly removed the others. A name it does
+not recognise is now said out loud rather than stored in silence. Link-Fu lists
+every name there is, and Copy Link hands over the whole configuration.
+
 **A reset goes back to where you started.** Every row that has been changed is
 marked and gains a `⟲`, and what that button restores is the preset the settings
 came from — or the version's own value when no preset is loaded, or the built-in
@@ -243,6 +250,19 @@ the rain is made of, the effect that colours it, and how a glyph is turned or
 mirrored. The last of those exists because four popups and a text field sat at
 the top of the main page and only two of them meant anything unless a glyph set
 built from your own typeface was chosen.
+
+One thing measured there, because it was visible and the cause was not. The
+scale every glyph in a generated set shares is pinned to cap height, measured
+from the outlines rather than read from the font. But "Å" is an uppercase letter
+whose ink reaches well above cap height, so the tallest *capital* was the ring
+and not the letter, and the whole alphabet shrank to make room for it: with ÅÄÖ
+in the set an H covered 53.2% of its cell against 66.5% without them. It showed
+as the rain being a fifth smaller than a message written into it in the same
+face at the same size — the message had no accented capital in it. Cap height is
+now measured only from capitals that survive being decomposed as a single
+scalar, which is every plain letter in every alphabet and no accented one. Æ
+stays, rightly: it is a ligature of two letters, not a letter with something on
+top, and it is exactly cap height.
 
 That window can also build a set from any installed family, in its real bold
 face, at a chosen size — and it offers two ways to find characters worth using.

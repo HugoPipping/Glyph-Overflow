@@ -25,19 +25,19 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
 
     // Geometry
     private static let windowWidth: CGFloat = 820
-    // Was 948 with headings and the glyph-set rows on it. Both are gone — the
-    // headings made the page taller and busier than the flat list they were
-    // breaking up, and the glyph set has a window of its own now. The layout
-    // test catches the overlap if this stops being enough.
-    private static let windowHeight: CGFloat = 820
+    // Was 948 with headings and the glyph-set rows on it, and 876 before that.
+    // The headings made the page taller and busier than the flat list they were
+    // breaking up; the glyph set has a window of its own now; and the line of
+    // grey text that repeated the whole configuration under the boxes is gone.
+    // The floor is about 730 — below that the background section in the preview
+    // column reaches the buttons — so this leaves a little air. The layout test
+    // catches the overlap if it stops being enough.
+    private static let windowHeight: CGFloat = 760
     private static let leftMargin: CGFloat = 20
     private static let labelWidth: CGFloat = 150
     private static let controlX: CGFloat = 180
     private static let controlWidth: CGFloat = 230
     private static let previewX: CGFloat = 450
-    /// Where the full-width link and extra-parameter rows begin, measured up
-    /// from the bottom edge. Both columns above have to stop clear of it.
-    private static let bottomRowTop: CGFloat = 86
     private static let previewWidth: CGFloat = 350
 
     private var versionPopup: NSPopUpButton!
@@ -46,7 +46,6 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
     private var introCheck: NSButton!
     private var linkField: NSTextField!
     private var extraField: NSTextField!
-    private var summaryLabel: NSTextField!
 
     private var cursorWell: NSColorWell!
     private var glintWell: NSColorWell!
@@ -275,7 +274,6 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
         buildPreviewColumn(in: content)
         buildLeftColumn(in: content)
         buildButtons(in: content)
-        buildBottomRow(in: content)
     }
 
     private func buildLeftColumn(in content: NSView) {
@@ -475,8 +473,52 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
         paletteResetButton = addResetButton(at: NSPoint(x: cx + cw - 24, y: y - 2),
                                             identifier: "paletteResetButton",
                                             action: #selector(resetPalette(_:)), in: content)
-        y -= 34
+        y -= 40
+
+        _ = addLabel("Paste a matrix link", at: y, to: content)
+        linkField = NSTextField(frame: NSRect(x: cx, y: y - 3, width: cw, height: 24))
+        linkField.placeholderString = "rezmason.github.io/matrix/?version=…"
+        linkField.toolTip = "Paste a link from rezmason.github.io/matrix, or any query "
+            + "string of settings, and press Return. Every setting in it is applied and "
+            + "everything else is left alone."
+        linkField.target = self
+        linkField.action = #selector(linkPasted(_:))
+        linkField.identifier = .init("linkField")
+        content.addSubview(linkField)
+        y -= 22
+
+        let hint = NSTextField(labelWithString: "Press Return to apply every setting in the link.")
+        hint.frame = NSRect(x: cx, y: y, width: cw, height: 16)
+        hint.font = .systemFont(ofSize: 10)
+        hint.textColor = .tertiaryLabelColor
+        content.addSubview(hint)
+        y -= 28
+
+        _ = addLabel("Extra parameters", at: y, to: content)
+        extraField = NSTextField(frame: NSRect(x: cx, y: y - 3, width: cw, height: 24))
+        extraField.placeholderString = "cycleFrameSkip=2&fps=30"
+        extraField.toolTip = ConfigureSheet.extraTip
+        extraField.target = self
+        extraField.action = #selector(extraChanged(_:))
+        extraField.identifier = .init("extraField")
+        content.addSubview(extraField)
+        y -= 30
     }
+
+    /// The box is a way in, not a display.
+    ///
+    /// It used to show every setting that had no control of its own and replace
+    /// that whole set when you pressed Return — so typing one parameter quietly
+    /// removed any others already set. It starts empty now and stays empty, and
+    /// what is typed is merged in, which is the only behaviour that is safe for
+    /// a box you cannot see the current contents of.
+    static let extraTip = """
+        Any setting, typed by name, for the ones with no control of their own.
+
+        Write it as name=value, joining several with & — the same vocabulary a         rezmason.github.io link uses. Press Return and they are applied: named         settings are set or overwritten, everything else is left exactly as it         is, and the box clears again.
+
+        A name it does not recognise is reported rather than stored. Link-Fu         lists every name there is, and Copy Link gives you the whole         configuration to read.
+        """
 
     private func addResetButton(at origin: NSPoint, identifier: String,
                                 action: Selector, in content: NSView) -> NSButton {
@@ -489,56 +531,6 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
         reset.identifier = .init(identifier)
         content.addSubview(reset)
         return reset
-    }
-
-    /// The link box, the extra-parameters box and the summary, across the whole
-    /// window rather than squeezed into the left column.
-    ///
-    /// A link is long, and a column half the window wide showed about a fifth
-    /// of one. These are the two fields where seeing what you have typed is the
-    /// entire point, so they get the width and sit under both columns.
-    private func buildBottomRow(in content: NSView) {
-        let left = ConfigureSheet.leftMargin
-        let width = ConfigureSheet.windowWidth - left * 2
-        let labelWidth: CGFloat = 150
-        let fieldX = left + labelWidth + 10
-        let fieldWidth = width - labelWidth - 10
-        var y: CGFloat = ConfigureSheet.bottomRowTop
-
-        func label(_ text: String, at y: CGFloat) {
-            let field = NSTextField(labelWithString: text)
-            field.alignment = .right
-            field.frame = NSRect(x: left, y: y, width: labelWidth, height: 20)
-            content.addSubview(field)
-        }
-
-        label("Paste a matrix link", at: y)
-        linkField = NSTextField(frame: NSRect(x: fieldX, y: y - 3,
-                                              width: fieldWidth, height: 24))
-        linkField.placeholderString =
-            "rezmason.github.io/matrix/?version=…    (Return applies every setting in it)"
-        linkField.target = self
-        linkField.action = #selector(linkPasted(_:))
-        linkField.identifier = .init("linkField")
-        content.addSubview(linkField)
-        y -= 34
-
-        label("Extra parameters", at: y)
-        extraField = NSTextField(frame: NSRect(x: fieldX, y: y - 3,
-                                               width: fieldWidth, height: 24))
-        extraField.placeholderString = "anything not on a control here — ditherMagnitude=0.1"
-        extraField.target = self
-        extraField.action = #selector(extraChanged(_:))
-        extraField.identifier = .init("extraField")
-        content.addSubview(extraField)
-        y -= 26
-
-        summaryLabel = NSTextField(labelWithString: "")
-        summaryLabel.frame = NSRect(x: fieldX, y: y, width: fieldWidth, height: 16)
-        summaryLabel.font = .monospacedSystemFont(ofSize: 9, weight: .regular)
-        summaryLabel.textColor = .tertiaryLabelColor
-        summaryLabel.lineBreakMode = .byTruncatingMiddle
-        content.addSubview(summaryLabel)
     }
 
     private func buildPreviewColumn(in content: NSView) {
@@ -762,7 +754,7 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
             alert.informativeText = "\(url.lastPathComponent) could not be opened. If it "
                 + "lives on iCloud Drive it may not be downloaded yet — open it in Finder "
                 + "once, then choose it again."
-            alert.runModal()
+            show(alert)
             return
         }
         settings.set("url", kept.path)
@@ -780,9 +772,14 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
         // Say what could not travel, rather than handing over a link that
         // quietly does less than the settings it came from.
         let omitted = ConfigParams.omittedFromWebLink(params)
-        summaryLabel.stringValue = omitted.isEmpty
-            ? "Copied: \(link)"
-            : "Copied — \(omitted.joined(separator: ", ")) left out, the web version has no such setting"
+        guard !omitted.isEmpty else { return }
+        let alert = NSAlert()
+        alert.messageText = "Copied, with \(omitted.count) setting"
+            + (omitted.count == 1 ? "" : "s") + " left out"
+        alert.informativeText = omitted.joined(separator: ", ")
+            + "\n\nThe web version has no such setting, so the link cannot carry "
+            + "them. Everything else is in it."
+        show(alert)
     }
 
     // MARK: - Preview lifecycle
@@ -890,9 +887,6 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
 
         reloadPresetPopup()
 
-        summaryLabel.stringValue = settings.queryString.isEmpty
-            ? "(default settings)"
-            : settings.queryString
     }
 
     /// The preset the settings came from stays selected after they are edited,
@@ -994,7 +988,6 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
         settings.set(key, spec.toStored(value))
         sliderValueLabels[key]?.stringValue = format(value, decimals: spec.decimals)
         markOverridden(key, true)
-        summaryLabel.stringValue = settings.queryString
     }
 
     /// A typed value. Stored exactly as entered (subject to parsing), so it
@@ -1015,7 +1008,6 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
         sliders[key]?.doubleValue = typed          // NSSlider pins to its range
         sender.stringValue = format(typed, decimals: spec.decimals)
         markOverridden(key, true)
-        summaryLabel.stringValue = settings.queryString
     }
 
     /// The colour rows, which have one label between two wells in the cursor
@@ -1062,13 +1054,11 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
     @objc private func cursorColorChanged(_ sender: NSColorWell) {
         let (r, g, b) = components(sender.color)
         settings.set("cursorRGB", "\(r),\(g),\(b)")
-        summaryLabel.stringValue = settings.queryString
     }
 
     @objc private func glintColorChanged(_ sender: NSColorWell) {
         let (r, g, b) = components(sender.color)
         settings.set("glintRGB", "\(r),\(g),\(b)")
-        summaryLabel.stringValue = settings.queryString
     }
 
     @objc private func paletteColorChanged(_ sender: NSColorWell) {
@@ -1081,7 +1071,6 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
             flat.append(contentsOf: ["\(color.0)", "\(color.1)", "\(color.2)", "\(stop.at)"])
         }
         settings.set("palette", flat.joined(separator: ","))
-        summaryLabel.stringValue = settings.queryString
     }
 
     @objc private func linkPasted(_ sender: NSTextField) {
@@ -1089,7 +1078,12 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
         guard !text.isEmpty else { return }
         let parsed = ConfigParams.parameters(from: text)
         guard !parsed.isEmpty else {
-            summaryLabel.stringValue = "nothing recognised in that link"
+            let alert = NSAlert()
+            alert.messageText = "Nothing recognised in that"
+            alert.informativeText = "A link looks like "
+                + "rezmason.github.io/matrix/?version=nightmare&fallSpeed=0.2 — or paste "
+                + "just the settings part."
+            show(alert)
             return
         }
         settings.parameters = parsed
@@ -1098,18 +1092,36 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
 
         let unknown = ConfigParams.build(parsed).unknown
         if !unknown.isEmpty {
-            summaryLabel.stringValue =
-                "applied; ignored unknown: \(unknown.sorted().joined(separator: ", "))"
+            let alert = NSAlert()
+            alert.messageText = "Applied, ignoring \(unknown.count) unknown name"
+                + (unknown.count == 1 ? "" : "s")
+            alert.informativeText = unknown.sorted().joined(separator: ", ")
+                + "\n\nLink-Fu lists every name there is."
+            show(alert)
         }
     }
 
     @objc private func extraChanged(_ sender: NSTextField) {
-        var params = settings.parameters.filter { ConfigureSheet.handledKeys.contains($0.key) }
-        for (name, value) in ConfigParams.parameters(from: sender.stringValue) {
-            params[name] = value
-        }
+        let typed = ConfigParams.parameters(from: sender.stringValue)
+        sender.stringValue = ""
+        guard !typed.isEmpty else { return }
+        var params = settings.parameters
+        for (name, value) in typed { params[name] = value }
         settings.parameters = params
         reloadFromSettings()
+
+        // Say so when a name means nothing, rather than storing it silently and
+        // leaving someone to wonder why the rain did not change.
+        let unknown = ConfigParams.build(typed).unknown
+        if !unknown.isEmpty {
+            let alert = NSAlert()
+            alert.messageText = unknown.count == 1
+                ? "\(unknown[0]) is not a setting"
+                : "\(unknown.count) of those are not settings"
+            alert.informativeText = unknown.joined(separator: ", ")
+                + "\n\nLink-Fu lists every name there is."
+            show(alert)
+        }
     }
 
     // MARK: - Presets
@@ -1150,6 +1162,16 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
         guard let name = presetName(at: presetPopup.indexOfSelectedItem) else { return }
         settings.deletePreset(named: name)
         reloadPresetPopup()
+    }
+
+    /// Attached to the panel, never run modally.
+    ///
+    /// `runModal` blocks the caller until someone dismisses it, and the panel
+    /// test fires these same actions with no window on screen — so a modal
+    /// alert there waits for a click that can never come. A sheet on a window
+    /// nobody is showing simply never appears, and the code carries on.
+    private func show(_ alert: NSAlert) {
+        alert.beginSheetModal(for: window, completionHandler: nil)
     }
 
     @objc private func restoreDefaults(_ sender: Any) {

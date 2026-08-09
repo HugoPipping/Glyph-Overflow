@@ -1,4 +1,5 @@
 import AppKit
+import UniformTypeIdentifiers
 
 /// What the rain is made of, in a window of its own.
 ///
@@ -16,6 +17,8 @@ final class GlyphSetWindow: NSObject, NSWindowDelegate, NSTextViewDelegate {
     private var form: FormLayout!
     private var fontPopup: NSPopUpButton!
     private var effectPopup: NSPopUpButton!
+    private var effectPictureButton: NSButton!
+    private var effectPictureName: NSTextField!
     private var rotationPopup: NSPopUpButton!
     private var flipCheck: NSButton!
     private var blankCheck: NSButton!
@@ -47,15 +50,22 @@ final class GlyphSetWindow: NSObject, NSWindowDelegate, NSTextViewDelegate {
     static let rotations = ["0", "90", "180", "270"]
 
     /// Offered first when a custom glyph set is switched on and no font has been
-    /// chosen yet. Monospaced, present on every Mac, and legible small — which
-    /// is what rain asks of a typeface.
-    static let preferredFonts = ["Menlo", "Courier New", "Helvetica"]
+    /// chosen yet, in this order.
+    ///
+    /// Bitstream Vera Sans Mono first: it is the one that looks most like the
+    /// film's own code — even weight, open counters, legible at the size a
+    /// column of rain gives a glyph. It does not ship with macOS, so the rest
+    /// are the fallbacks, monospaced and present on every Mac.
+    static let preferredFonts = [
+        "Bitstream Vera Sans Mono", "Menlo", "Courier New", "Helvetica",
+    ]
 
     /// Every setting this window owns, so the main page knows to leave them out
     /// of its "extra parameters" box.
     static let ownedKeys: Set<String> = [
         "font", "effect", "glyphRotation", "glyphFlip", "skipBlankGlyphs",
         "fontFamily", "fontFile", "glyphs", "glyphBold", "glyphLetterSize",
+        "effectImage",
     ]
 
     @discardableResult
@@ -73,7 +83,7 @@ final class GlyphSetWindow: NSObject, NSWindowDelegate, NSTextViewDelegate {
 
     override init() {
         window = EditableSheetWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 620, height: 560),
+            contentRect: NSRect(x: 0, y: 0, width: 620, height: 620),
             styleMask: [.titled, .closable], backing: .buffered, defer: false)
         window.title = "Glyph set"
         super.init()
@@ -88,7 +98,7 @@ final class GlyphSetWindow: NSObject, NSWindowDelegate, NSTextViewDelegate {
     }
 
     private func build() {
-        form = FormLayout(width: 620, height: 560, target: self,
+        form = FormLayout(width: 620, height: 620, target: self,
                           action: #selector(changed(_:))) { [weak self] key, text in
             self?.settings.set(key, text)
             self?.reload()
@@ -101,6 +111,12 @@ final class GlyphSetWindow: NSObject, NSWindowDelegate, NSTextViewDelegate {
         fontPopup.toolTip = "Ten atlases ship with the app. The last, custom, is not an "
             + "atlas at all but an instruction to build one from a typeface you have."
         effectPopup = form.popup("Effect", GlyphSetWindow.effects, "effectPopup")
+        effectPictureButton = form.buttons([("Choose picture…", "effectPictureButton")])[0]
+        effectPictureButton.toolTip = "The picture the image and mirror effects show "
+            + "through the rain. Its own, not the background picture on the main page — "
+            + "an original link that says url= is still read, so a link from "
+            + "rezmason.github.io keeps working."
+        effectPictureName = form.note("")
         effectPopup.toolTip = "What colours the finished picture. Lives here because it is "
             + "the last thing done to the glyphs. Note that none is a debug view rather "
             + "than a plain one — it shows the raw brightness the palette reads."
@@ -203,6 +219,40 @@ final class GlyphSetWindow: NSObject, NSWindowDelegate, NSTextViewDelegate {
         glyphsView.enclosingScrollView?.alphaValue = isCustom ? 1 : FormLayout.dimmed
 
         coverageNote.stringValue = coverageDescription(config)
+
+        // The two effects that show a picture through the rain, and nothing
+        // else on this window, care about it.
+        let showsPicture = config.effect == "image" || config.effect == "mirror"
+        form.inUse(effectPictureButton, showsPicture)
+        let picture = settings.value("effectImage") ?? settings.value("url")
+        effectPictureName.stringValue = showsPicture
+            ? (picture.map { URL(fileURLWithPath: $0).lastPathComponent }
+                ?? "No picture chosen — the rain falls over white.")
+            : ""
+        effectPictureName.alphaValue = showsPicture ? 1 : FormLayout.dimmed
+    }
+
+    /// Kept next to the settings rather than remembered by path, for the same
+    /// reason the background picture is: the installed screensaver runs in a
+    /// container and cannot open a file outside it, and this is the one moment
+    /// the chosen file is readable.
+    private func chooseEffectPicture() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.image]
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        panel.message = "Pick a picture for the image effect to show through the rain"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard let kept = BackgroundImage.keep(url, in: Settings.supportDirectory) else {
+            let alert = NSAlert()
+            alert.messageText = "That picture could not be read"
+            alert.informativeText = "\(url.lastPathComponent) could not be opened. If it "
+                + "lives on iCloud Drive it may not be downloaded yet — open it in Finder "
+                + "once, then choose it again."
+            alert.beginSheetModal(for: window, completionHandler: nil)
+            return
+        }
+        settings.set("effectImage", kept.path)
     }
 
     /// What the set will actually contain, and what it quietly will not.
@@ -246,6 +296,8 @@ final class GlyphSetWindow: NSObject, NSWindowDelegate, NSTextViewDelegate {
             }
         case effectPopup:
             settings.set("effect", effectPopup.titleOfSelectedItem)
+        case effectPictureButton:
+            chooseEffectPicture()
         case rotationPopup:
             let value = rotationPopup.titleOfSelectedItem ?? "0"
             settings.set("glyphRotation", value == "0" ? nil : value)

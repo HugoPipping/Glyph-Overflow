@@ -81,6 +81,16 @@ enum ParameterReference {
                   defaultValue: "A–Z, a–z and 0–9",
                   note: "Not in the original."),
 
+            Entry(name: "effectImage",
+                  summary: "The picture the image and mirror effects show through the "
+                         + "rain. A path to a file.",
+                  values: "a path", defaultValue: "none",
+                  note: "Not in the original, which uses url for this and for the "
+                      + "background picture both. Two settings here, because one meant "
+                      + "that choosing a picture for the effect silently changed the "
+                      + "backdrop. A link saying url= and nothing else still works: it "
+                      + "is what the effect falls back to."),
+
             Entry(name: "glyphBold",
                   summary: "Build the atlas from the family's bold face, when font=custom.",
                   values: "true or false", defaultValue: "false",

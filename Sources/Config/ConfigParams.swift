@@ -342,6 +342,7 @@ enum ConfigParams {
         t["fontFamily"] = text("customFontName") { c, v in c.customFontName = v }
         t["fontFile"] = text("customFontName") { c, v in c.customFontName = v }
         t["glyphs"] = text("customGlyphs") { c, v in c.customGlyphs = v }
+        t["effectImage"] = text("effectImagePath") { c, v in c.effectImagePath = v }
         t["glyphBold"] = flag("glyphBold") { c, v in c.glyphBold = v }
         t["glyphLetterSize"] = number("glyphLetterSize", lo: 0.4, hi: 1.6) { c, v in
             c.glyphLetterSize = v
@@ -570,6 +571,7 @@ enum ConfigParams {
         "background", "backgroundDim", "backgroundBlur",
         "paletteFromBackground", "paletteSaturation",
         "fontFamily", "fontFile", "glyphs", "glyphBold", "glyphLetterSize",
+        "effectImage",
         "clickRipples", "clickRipplesAtPointer", "clickRippleSpeed",
         "clock", "clockStyle", "clock24", "clockSeconds", "clockDate", "clockSize",
         "clockPosition", "clockOrientation", "clockDateSize", "clockDateGap",
