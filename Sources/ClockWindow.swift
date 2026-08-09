@@ -108,7 +108,10 @@ final class ClockWindow: NSObject, NSWindowDelegate {
             + "carrying on below it in the same column. In glyphs style it is written by "
             + "one of the rain's own drops, the way a message is."
         positionPopup = form.popup("Position", ClockWindow.positions, "clockPositionPopup")
-        sizeSlider = form.slider("Size", "clockSize", min: 0.05, max: 0.8)
+        sizeSlider = form.slider("Clock size", "clockSize", min: 0.05, max: 0.8)
+        sizeSlider.toolTip = "Cap height as a share of the grid's height. Shape style "
+            + "only — in glyphs style the clock is one character per cell and takes its "
+            + "size from the column count."
         dateSizeSlider = form.slider("Date size", "clockDateSize", min: 0.1, max: 1.5)
         dateSizeSlider.toolTip = "The date's size as a share of the time's. Shape style "
             + "only \u{2014} in glyphs style everything is one character per cell."

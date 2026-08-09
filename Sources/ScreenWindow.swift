@@ -207,6 +207,8 @@ final class ScreenWindow: NSObject, NSWindowDelegate {
         cornerSlider = form.slider("Rounded corners", "crtCorner", min: 0, max: 1)
         cornerSlider.toolTip = "Only visible when the image is not filling the screen."
         vignetteSlider = form.slider("Vignette", "crtVignette", min: 0, max: 1)
+        vignetteSlider.toolTip = "Darkening towards the edges of the picture, from the "
+            + "beam striking the corners of the face at an angle."
         bezelSlider = form.slider("Surround", "crtBezel", min: 0, max: 1)
         bezelSlider.toolTip = "How dark it is beyond the edge of the picture. Never quite "
             + "black: a switched-off corner of a tube still catches the light in the room."
@@ -219,6 +221,8 @@ final class ScreenWindow: NSObject, NSWindowDelegate {
             + "grid. Nothing to align to here: the rain is drawn at full resolution and "
             + "has no scanlines of its own."
         scanSlider = right.slider("Scanline strength", "crtScanlineStrength", min: 0, max: 1)
+        scanSlider.toolTip = "How dark the gaps between the lines go. The spacing above "
+            + "decides how many there are; this decides how much they are seen."
         beamSlider = right.slider("Beam bloom", "crtBeamBloom", min: 0, max: 1)
         beamSlider.toolTip = "How far a bright line spills across the gap above it. This is "
             + "most of what separates a tube from a picture of stripes: a dim line stays "
@@ -232,6 +236,8 @@ final class ScreenWindow: NSObject, NSWindowDelegate {
                                    decimals: 1)
         pitchSlider.toolTip = "One whole red-green-blue group, in real pixels."
         maskSlider = right.slider("Mask strength", "crtMaskStrength", min: 0, max: 1)
+        maskSlider.toolTip = "How strongly the mask above is applied. It costs brightness "
+            + "by its nature, and the tube compensates for that on its own."
         brightnessSlider = right.slider("Brightness", "crtBrightness", min: 0.25, max: 3)
         brightnessSlider.toolTip = "On top of the mask's own compensation, which already "
             + "gives back exactly the light the mask takes. This is for taste."
@@ -262,8 +268,7 @@ final class ScreenWindow: NSObject, NSWindowDelegate {
         noiseSlider.toolTip = "Snow on the face of the tube. Low down it is an even grain "
             + "sitting on the glass; by the top it has gone sparse and bright, which is "
             + "what a weak signal actually looks like."
-        noiseSizeSlider = right.slider("Grain size", "crtNoiseSize", min: 1, max: 8,
-                                       decimals: 1)
+        noiseSizeSlider = right.slider("Grain size", "crtNoiseSize", min: 1, max: 8)
         noiseSizeSlider.toolTip = "In screen pixels. One pixel is below what the eye can "
             + "see on a dense display, which is why this is not the smallest it goes."
         jitterSlider = right.slider("Sync jitter", "crtJitter", min: 0, max: 1, decimals: 4)

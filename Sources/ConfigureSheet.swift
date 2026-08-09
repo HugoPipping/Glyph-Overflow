@@ -27,7 +27,7 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
     private static let windowWidth: CGFloat = 820
     // Grew by one slider row when the ripple speed control arrived; the
     // layout test catches the overlap if this stops being enough.
-    private static let windowHeight: CGFloat = 876
+    private static let windowHeight: CGFloat = 948
     private static let leftMargin: CGFloat = 20
     private static let labelWidth: CGFloat = 150
     private static let controlX: CGFloat = 180
@@ -77,56 +77,99 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
         var toStored: (Double) -> String = { String(format: "%.2f", $0) }
         var fromConfig: ((MatrixConfig) -> Double)?
         var column: SliderColumn = .left
+        /// The heading this row sits under. A heading is drawn when it changes
+        /// from the row above, so the order of this list *is* the layout.
+        var group: String = ""
+        /// What it does, on hover. Every slider in every other window has one
+        /// of these; the main page had none at all until the four the original
+        /// had always carried arrived without an obvious meaning between them.
+        var tip: String = ""
     }
 
+    /// The left column, in the order it is drawn, under the headings it is
+    /// drawn under. Every other window in the app groups its settings and says
+    /// what each one is for; this page was fifteen sliders in a flat list.
     private static let sliderSpecs: [SliderSpec] = [
         SliderSpec(key: "numColumns", title: "Columns", min: 10, max: 400, decimals: 0,
                    read: { Double($0.numColumns) },
-                   toStored: { String(Int($0.rounded())) }),
+                   toStored: { String(Int($0.rounded())) },
+                   group: "The rain",
+                   tip: "How many columns across the screen, which is also how small each "
+                      + "glyph is. Everything else that is measured in cells follows it."),
         SliderSpec(key: "fallSpeed", title: "Fall speed", min: 0, max: 2, decimals: 2,
-                   read: { $0.fallSpeed }),
-        SliderSpec(key: "cycleSpeed", title: "Glyph cycle speed", min: 0, max: 0.5, decimals: 3,
+                   read: { $0.fallSpeed }, group: "The rain",
+                   tip: "How fast a drop travels down its column. 0 stops the rain where "
+                      + "it is; the glyphs go on changing."),
+        SliderSpec(key: "cycleSpeed", title: "Glyph cycling", min: 0, max: 0.5, decimals: 3,
                    read: { $0.cycleSpeed },
-                   toStored: { String(format: "%.3f", $0) }),
+                   toStored: { String(format: "%.3f", $0) },
+                   group: "The rain",
+                   tip: "How often a glyph turns into another one where it stands. "
+                      + "Nothing to do with falling — a still rain still cycles."),
         SliderSpec(key: "animationSpeed", title: "Animation speed", min: 0, max: 3, decimals: 2,
-                   read: { $0.animationSpeed }),
-        SliderSpec(key: "bloomStrength", title: "Glow strength", min: 0, max: 1, decimals: 2,
-                   read: { $0.bloomStrength }),
-        SliderSpec(key: "bloomSize", title: "Glow size", min: 0, max: 1, decimals: 2,
-                   read: { $0.bloomSize }),
+                   read: { $0.animationSpeed }, group: "The rain",
+                   tip: "The clock everything else runs on: falling, cycling, and the "
+                      + "approach speed in 3D are all multiplied by it."),
         SliderSpec(key: "raindropLength", title: "Raindrop length", min: 0.1, max: 3, decimals: 2,
-                   read: { $0.raindropLength }),
+                   read: { $0.raindropLength }, group: "The rain",
+                   tip: "How long a lit trail is behind each drop, and so how much of a "
+                      + "column is lit at once."),
         // Stored in degrees, held in the config as radians.
         SliderSpec(key: "slant", title: "Slant (degrees)", min: -45, max: 45, decimals: 0,
                    read: { $0.slant * 180 / .pi },
-                   toStored: { String(Int($0.rounded())) }),
+                   toStored: { String(Int($0.rounded())) },
+                   group: "The rain",
+                   tip: "Tilts the whole grid. Kept here rather than in the 3D window "
+                      + "because it tilts the flat rain too."),
 
-        // The original's own three, and none of them had a control until now.
-        // Grain is `ditherMagnitude` — per-pixel dimming, there to hide the
-        // banding in the palette's gradients, and at anything past a tenth it
-        // is plainly film grain, which is what the label says it is.
-        SliderSpec(key: "ditherMagnitude", title: "Film grain", min: 0, max: 1, decimals: 2,
-                   read: { $0.ditherMagnitude }),
+        SliderSpec(key: "bloomStrength", title: "Glow strength", min: 0, max: 1, decimals: 2,
+                   read: { $0.bloomStrength }, group: "Light",
+                   tip: "How much light spills off a bright glyph onto what is around it. "
+                      + "0 skips the whole bloom pass."),
+        SliderSpec(key: "bloomSize", title: "Glow size", min: 0, max: 1, decimals: 2,
+                   read: { $0.bloomSize }, group: "Light",
+                   tip: "How far that spill reaches. 0 turns the glow off outright, "
+                      + "however far the strength is up."),
         // No slider for glyphIntensity, which sits beside cursorIntensity in
         // the original's parameter list and looks like its twin. It is dead
         // there — parsed, defaulted to 1, and never handed to a shader — and
         // dead here for the same reason. A control for it would move a number
         // nothing reads.
         SliderSpec(key: "cursorIntensity", title: "Head brightness", min: 0, max: 4,
-                   decimals: 2, read: { $0.cursorIntensity }),
+                   decimals: 2, read: { $0.cursorIntensity }, group: "Light",
+                   tip: "The bright glyph at the front of each drop, against the trail "
+                      + "behind it. Its colour is the cursor well below."),
+        // `ditherMagnitude` is the original's own: per-pixel dimming, there to
+        // hide the banding in the palette's gradients. At anything past a tenth
+        // it is plainly film grain, which is what the label says it is.
+        SliderSpec(key: "ditherMagnitude", title: "Film grain", min: 0, max: 1, decimals: 2,
+                   read: { $0.ditherMagnitude }, group: "Light",
+                   tip: "Fine noise over the whole picture. It is there to hide the "
+                      + "banding in a smooth palette, and past a tenth it reads as grain. "
+                      + "Not the tube's static, which is in the Screen window."),
 
         SliderSpec(key: "resolution", title: "Render scale", min: 0.25, max: 2, decimals: 2,
-                   read: { $0.resolution }),
+                   read: { $0.resolution }, group: "Drawing",
+                   tip: "How large the rain is drawn before it is scaled to the screen. "
+                      + "Below 1 is softer and cheaper — the lever to pull on an old "
+                      + "machine. Above 1 costs more and buys very little."),
 
         SliderSpec(key: "clickRippleSpeed", title: "Ripple speed", min: 0.1, max: 5, decimals: 2,
-                   read: { $0.clickRippleSpeed }),
+                   read: { $0.clickRippleSpeed }, group: "Clicking",
+                   tip: "How fast the ring travels outward from the click."),
 
         SliderSpec(key: "backgroundDim", title: "Dim", min: 0, max: 1, decimals: 2,
-                   read: { $0.backgroundDim }, column: .right),
+                   read: { $0.backgroundDim }, column: .right,
+                   tip: "Darkens the picture behind the rain. At 1 it is black."),
         SliderSpec(key: "backgroundBlur", title: "Blur", min: 0, max: 1, decimals: 2,
-                   read: { $0.backgroundBlur }, column: .right),
-        SliderSpec(key: "paletteSaturation", title: "Colour strength", min: 0, max: 3, decimals: 2,
-                   read: { $0.paletteSaturation }, column: .right),
+                   read: { $0.backgroundBlur }, column: .right,
+                   tip: "Softens the picture behind the rain, so it reads as a backdrop "
+                      + "rather than as something to look at."),
+        SliderSpec(key: "paletteSaturation", title: "Colour strength", min: 0, max: 3,
+                   decimals: 2,
+                   read: { $0.paletteSaturation }, column: .right,
+                   tip: "How strongly the rain takes its colours. 0 is grey, 1 is as "
+                      + "given, above 1 pushes them further."),
     ]
 
     private var sliders: [String: NSSlider] = [:]
@@ -326,12 +369,60 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
         content.addSubview(blankGlyphCheck)
         y -= 24
 
+        // Sliders, each with a value readout and a reset button that only
+        // lights up when that setting is explicitly overridden — under the
+        // heading its group names. The heading is drawn when the group changes,
+        // so the order of `sliderSpecs` is the order of the page.
+        var currentGroup = ""
+        for spec in ConfigureSheet.sliderSpecs where spec.column == .left {
+            if spec.group != currentGroup {
+                currentGroup = spec.group
+                y -= 8
+                addHeading(spec.group, at: y, to: content)
+                y -= 22
+                // The two ripple checkboxes belong with the speed they govern,
+                // rather than up among the glyph-set switches where they used
+                // to sit. The note says the thing worth knowing about all
+                // three: a click never reaches the screensaver, because a
+                // click is what dismisses it.
+                if spec.group == "Clicking" { addClickChecks(at: &y, in: content) }
+            }
+            addSliderRow(spec, at: y, labelX: ConfigureSheet.leftMargin,
+                         labelWidth: ConfigureSheet.labelWidth,
+                         controlX: cx, controlWidth: cw, in: content)
+            y -= 26
+        }
+
+        y -= 6
+        buildRestOfLeftColumn(in: content, startingAt: &y)
+    }
+
+    private func addHeading(_ text: String, at y: CGFloat, to parent: NSView) {
+        let label = NSTextField(labelWithString: text)
+        label.font = .boldSystemFont(ofSize: 13)
+        label.frame = NSRect(x: ConfigureSheet.leftMargin, y: y, width: 300, height: 20)
+        parent.addSubview(label)
+    }
+
+    private func addNote(_ text: String, at y: CGFloat, to parent: NSView) {
+        let label = NSTextField(labelWithString: text)
+        label.font = .systemFont(ofSize: 10)
+        label.textColor = .tertiaryLabelColor
+        label.frame = NSRect(x: ConfigureSheet.leftMargin, y: y, width: 400, height: 14)
+        parent.addSubview(label)
+    }
+
+    private func addClickChecks(at y: inout CGFloat, in content: NSView) {
+        let cx = ConfigureSheet.controlX
+        addNote("A click never reaches the screensaver — one dismisses it. This is for "
+                + "the app and the full screen view.", at: y + 4, to: content)
+        y -= 18
+
         clickRippleCheck = NSButton(checkboxWithTitle: "Ripple on click",
                                     target: self, action: #selector(controlChanged(_:)))
         clickRippleCheck.identifier = .init("clickRippleCheck")
-        clickRippleCheck.toolTip = "Clicking sends a ripple through the rain. The screensaver "
-            + "never sees a click — one dismisses it — so this is for the app and the full "
-            + "screen view, where a double click goes full screen and back."
+        clickRippleCheck.toolTip = "Clicking sends a ripple through the rain. In the full "
+            + "screen view a double click goes full screen and back."
         clickRippleCheck.frame = NSRect(x: cx, y: y, width: 140, height: 22)
         content.addSubview(clickRippleCheck)
 
@@ -342,19 +433,7 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
             + "each click starts somewhere new at random."
         clickAtPointerCheck.frame = NSRect(x: cx + 145, y: y, width: 130, height: 22)
         content.addSubview(clickAtPointerCheck)
-        y -= 28
-
-        // Sliders, each with a value readout and a reset button that only
-        // lights up when that setting is explicitly overridden.
-        for spec in ConfigureSheet.sliderSpecs where spec.column == .left {
-            addSliderRow(spec, at: y, labelX: ConfigureSheet.leftMargin,
-                         labelWidth: ConfigureSheet.labelWidth,
-                         controlX: cx, controlWidth: cw, in: content)
-            y -= 28
-        }
-
-        y -= 6
-        buildRestOfLeftColumn(in: content, startingAt: &y)
+        y -= 26
     }
 
     /// One slider row: label, slider, editable value, reset button.
@@ -366,6 +445,7 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
             let title = NSTextField(labelWithString: spec.title)
             title.frame = NSRect(x: labelX, y: y, width: labelWidth, height: 20)
             title.alignment = .right
+            title.toolTip = spec.tip
             content.addSubview(title)
             sliderTitleLabels[spec.key] = title
 
@@ -375,6 +455,7 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
             slider.target = self
             slider.action = #selector(sliderChanged(_:))
             slider.identifier = NSUserInterfaceItemIdentifier(spec.key)
+            slider.toolTip = spec.tip
             content.addSubview(slider)
             sliders[spec.key] = slider
 
@@ -391,7 +472,10 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
             value.target = self
             value.action = #selector(valueFieldChanged(_:))
             value.identifier = NSUserInterfaceItemIdentifier("value-\(spec.key)")
-            value.toolTip = "Type an exact value. Values outside the slider's range are allowed."
+            value.toolTip = spec.tip.isEmpty
+                ? "Type an exact value. Values outside the slider's range are allowed."
+                : spec.tip + "\n\nType an exact value here; values outside the slider's "
+                    + "range are allowed."
             content.addSubview(value)
             sliderValueLabels[spec.key] = value
 
@@ -547,7 +631,7 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
         windowButton("Clock…", "clockButton", #selector(showClock(_:)),
                      "A clock made of rain", column: 1, row: 0)
         windowButton("3D…", "volumetricButton", #selector(showVolumetric(_:)),
-                     "Volumetric rain, and the depth of field that goes with it",
+                     "Rain with depth, and the blur that comes on near the lens",
                      column: 0, row: 1)
         windowButton("Faux 3D…", "layersButton", #selector(showLayers(_:)),
                      "Sheets of rain behind and in front of the main one",

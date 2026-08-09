@@ -10,6 +10,25 @@ import AppKit
 /// The two halves are one control as far as the rest of the panel is concerned:
 /// whichever the user touches, `onChange` gets the same number and the other
 /// half catches up.
+///
+/// ## How many decimal places
+///
+/// About three significant figures of the slider's *range*, which keeps the
+/// finest step the knob can reach at roughly a thousandth of what it covers.
+/// A range in the hundreds shows whole numbers, in the tens one place, around
+/// one two places, under one three. That is the rule; before it there was none,
+/// and Sync jitter showed four places beside Static showing two in the same
+/// group of the same window.
+///
+/// Two settings are deliberately finer than the rule, both because their useful
+/// values live in the first hundredth of their range and the rule would round
+/// the interesting part away: **Sync jitter** at four places and **Approach
+/// speed** at three. The four fade timers go the other way, staying at one
+/// place over a range of minutes, because a tenth of a second is finer than
+/// anyone needs a fade timed to and whole seconds is coarser than it reads.
+///
+/// None of it constrains what can be *set*: the box takes any number typed into
+/// it, so a value finer than the display is reachable everywhere.
 final class ValueSlider: NSObject {
 
     let slider: NSSlider

@@ -78,6 +78,14 @@ check("seven popups", popups.count == 7,
 check("fifteen sliders", sliders.count == 15, "found \(sliders.count)")
 check("an editable value field for every slider", valueFields.count == sliders.count,
       "\(valueFields.count) fields for \(sliders.count) sliders")
+// Every slider in every other window carries one of these. This page had none
+// at all, which was survivable while the labels were self-evident and stopped
+// being so the moment Film grain, Glow size, Head brightness and Render scale
+// arrived on it.
+let untipped = sliders.filter { ($0.toolTip ?? "").isEmpty }
+    .map { $0.identifier?.rawValue ?? "unnamed" }
+check("every slider says what it does", untipped.isEmpty,
+      "no tooltip: \(untipped.joined(separator: ", "))")
 // The link box, the extra-parameters box, and the characters of a custom
 // glyph set.
 check("the three free-text fields are editable",
@@ -590,6 +598,11 @@ for (name, ownWindow) in ownWindows {
         .map { $0.identifier?.rawValue ?? "unnamed" }
     check("and nothing in the \(name) window is switched off rather than dimmed",
           switchedOff.isEmpty, "disabled: \(switchedOff.joined(separator: ", "))")
+
+    let silent = ownSliders.filter { ($0.toolTip ?? "").isEmpty }
+        .map { $0.identifier?.rawValue ?? "unnamed" }
+    check("every slider in the \(name) window says what it does", silent.isEmpty,
+          "no tooltip: \(silent.joined(separator: ", "))")
 
     let boxes = ownControls.filter {
         !($0 is NSTextField) || ($0 as? NSTextField)?.isEditable == true

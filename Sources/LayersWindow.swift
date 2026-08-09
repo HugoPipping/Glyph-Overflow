@@ -152,7 +152,7 @@ final class LayersWindow: NSObject, NSWindowDelegate {
         func sheet(_ title: String, prefix: String, sizeKey: String, inFront: Bool) {
             label(title, bold: true)
             y -= 26
-            slider("Size", key: sizeKey, min: 0.2, max: 5, reversed: inFront,
+            slider("Sheet scale", key: sizeKey, min: 0.2, max: 5, reversed: inFront,
                    note: inFront
                      ? "Right brings the sheet forward: fewer, larger glyphs. The number "
                        + "is a multiple of the main column count, so it falls as the "

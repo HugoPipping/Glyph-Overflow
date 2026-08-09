@@ -116,7 +116,10 @@ final class MessagesWindow: NSObject, NSWindowDelegate, NSTextViewDelegate {
             + "write the phrase as it falls past — so a phrase appears when the rain gets "
             + "to it, not on a schedule. fade brings the whole message up at once, which is "
             + "easier to read and exactly timed. Glyphs style only."
-        sizeSlider = form.slider("Size", "messageSize", min: 0.05, max: 0.8)
+        sizeSlider = form.slider("Phrase size", "messageSize", min: 0.05, max: 0.8)
+        sizeSlider.toolTip = "Cap height as a share of the grid's height. Shape style "
+            + "only — in glyphs style a phrase is one character per cell and takes its "
+            + "size from the column count."
         everyField = form.numberField("One every (s)", "messageEveryField")
         everyField.toolTip = "The gap: counted from the end of the last phrase's stay, not "
             + "from it leaving. With cursor reveal the next phrase then waits for the "

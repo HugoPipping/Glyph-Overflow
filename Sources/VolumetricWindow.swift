@@ -71,6 +71,10 @@ final class VolumetricWindow: NSObject, NSWindowDelegate {
             + "1 they overlap, which is what makes the depth read."
         approachSlider = form.slider("Approach speed", "forwardSpeed", min: 0, max: 1,
                                      decimals: 3)
+        approachSlider.toolTip = "How fast the columns travel towards the lens. Multiplied "
+            + "by the animation speed on the main page, and shown to three places because "
+            + "everything worth having is in the first tenth of it. 0 holds the corridor "
+            + "still, with the rain still falling down it."
 
         form.gap()
         form.heading("Messages")
@@ -89,7 +93,7 @@ final class VolumetricWindow: NSObject, NSWindowDelegate {
             + "Half the corridor either way is already all of it, since the corridor wraps; "
             + "past that the preference itself flattens, until at 1 distance barely counts."
         centreBiasSlider = form.slider("Pull to the middle", "volumetricTextCentreBias",
-                                       min: 0, max: 4, decimals: 1)
+                                       min: 0, max: 4)
         centreBiasSlider.toolTip = "Sharpens as a column nears the lens, where an off-centre "
             + "phrase is both enormous and halfway out of frame. 0 spreads them evenly "
             + "across whatever is in view."

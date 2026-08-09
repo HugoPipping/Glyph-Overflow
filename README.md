@@ -199,6 +199,29 @@ Resident memory is about 75 MB either way.
 The view also skips drawing entirely when its window is covered or minimised,
 rather than rendering frames nobody can see.
 
+## The settings panel
+
+Two conventions, both arrived at the hard way and both held to by
+`make test-settings`.
+
+**A setting that is doing nothing is dimmed, and still works.** Disabling a
+control greys it *and* takes it away, and only the first half is wanted. Taking
+it away makes every look a two-step job — switch it on, watch something you have
+not configured yet, then fix it — while leaving it bright says a setting is live
+when it is not. So a row that is not reaching the picture goes to 40% opacity
+and stays fully adjustable: the value is stored and waiting. This also keeps the
+panel honest under test, which drives every slider in the app by its real
+target/action and used to skip the disabled ones — 28 of 62 went untested, and
+which of them depended on whatever settings happened to be saved on the machine
+running it.
+
+**Decimal places follow the range**, at about three significant figures of it:
+whole numbers in the hundreds, one place in the tens, two around one, three
+below. Sync jitter keeps four and Approach speed three, because their useful
+values live in the first hundredth of the range; the four fade timers keep one
+over a range of minutes. The box beside every slider takes any number typed into
+it, so nothing is out of reach whatever is displayed.
+
 ## What a link may say
 
 Settings travel as a query string — the original's "link fu", and the same
@@ -749,8 +772,8 @@ is not a message.
 
 ## Words and a clock
 
-The rain can be made to say things. **Words & Clock…** in the settings panel,
-or `clock=true` and `words=…` in a link.
+The rain can be made to say things. **Messages…** and **Clock…** in the settings
+panel, or `clock=true` and `words=…` in a link.
 
 Both come from one mechanism. The rain is a grid of cells — everything the
 simulation does is per cell, one texel per cell in its state textures — so text
