@@ -829,7 +829,51 @@ final class GridTextDirector {
     /// True when nothing is configured to say anything, so the renderer can
     /// skip the whole path.
     var isIdle: Bool {
-        !config.clock && phrases.isEmpty
+        !config.clock && !config.fpsCounter && phrases.isEmpty
+    }
+
+    // MARK: - The frame-rate counter
+
+    /// Frames a second, as the renderer last measured it.
+    ///
+    /// Handed in rather than measured here: this file is told the time, it does
+    /// not look at a clock, and every test in it depends on that.
+    var frameRate: Double = 0
+
+    /// What the counter says, updated twice a second.
+    ///
+    /// Not every frame. The grid is only rasterised when what it says changes —
+    /// see `signature` — so a number twitching between 59 and 60 would put the
+    /// rasteriser back on the frame-rate treadmill the throttle was written to
+    /// keep it off. Twice a second is as often as anyone can read it anyway.
+    private var shownRate = 0
+    private var rateShownAt = -1.0
+
+    private func rateText(at time: Double) -> String {
+        if rateShownAt < 0 || time - rateShownAt >= 0.5 || time < rateShownAt {
+            shownRate = max(0, min(999, Int(frameRate.rounded())))
+            rateShownAt = time
+        }
+        return String(shownRate)
+    }
+
+    /// Where the counter sits: a corner of what is on screen, inset by whole
+    /// cells on both sides.
+    private func fpsPlacement(_ characters: Int,
+                              in seen: GridText.Visible) -> GridText.Placement {
+        let inset = max(0, min(Double(min(seen.columns, seen.rows) / 2 - 1),
+                               config.fpsInset))
+        let corner = config.fpsCorner
+        let right = !corner.lowercased().contains("left")
+        let bottom = corner.lowercased().contains("bottom")
+        let half = Double(characters - 1) / 2
+        let column = right
+            ? Double(seen.lastColumn) - inset - half
+            : Double(seen.firstColumn) + inset + half
+        let row = bottom
+            ? Double(seen.lastRow) - inset
+            : Double(seen.firstRow) + inset
+        return GridText.Placement(centreColumn: column, centreRow: row)
     }
 
     /// True when phrases are written into the rain by the rain's own drops,
@@ -979,7 +1023,10 @@ final class GridTextDirector {
         }
 
         let words = phrases
-        guard !words.isEmpty else { return grid }
+        guard !words.isEmpty else {
+            drawFrameRate(into: &grid, in: seen, time: time, indexOfCharacter: clockIndex)
+            return grid
+        }
         updatePhrases(words: words, in: seen, gridRows: rows,
                       heightScale: heightScale, time: time)
 
@@ -1006,7 +1053,29 @@ final class GridTextDirector {
             }
         }
 
+        drawFrameRate(into: &grid, in: seen, time: time, indexOfCharacter: clockIndex)
         return grid
+    }
+
+    /// The counter, last of all and over the top of everything.
+    ///
+    /// Not merged by emphasis the way the clock and the phrases are. Those two
+    /// are the picture and it matters which wins; this is an instrument, and an
+    /// instrument a message can sit on top of is no instrument.
+    private func drawFrameRate(into grid: inout GridText.Grid,
+                               in seen: GridText.Visible,
+                               time: Double,
+                               indexOfCharacter: (Character) -> Int?) {
+        guard config.fpsCounter else { return }
+        let text = rateText(at: time)
+        var counter = GridText.Grid(columns: grid.columns, rows: grid.rows)
+        GridText.letters(text, in: &counter,
+                         placement: fpsPlacement(text.count, in: seen),
+                         vertical: false, fade: 1, indexOfCharacter: indexOfCharacter)
+        for index in counter.cells.indices where counter.cells[index].emphasis > 0 {
+            counter.cells[index].fromClock = true
+            grid.cells[index] = counter.cells[index]
+        }
     }
 
     /// A short description of what the rain says at this moment.
@@ -1018,6 +1087,10 @@ final class GridTextDirector {
     /// anyone can see and coarse enough to settle.
     func signature(time: Double) -> String {
         var parts: [String] = []
+        // The counter is in here or the grid would never be rebuilt to show a
+        // new number — and it is asked through `rateText`, which is what holds
+        // it to twice a second.
+        if config.fpsCounter { parts.append("f:\(rateText(at: time))") }
         if config.clock {
             if clockIsWritten {
                 // How much of it the rain has reached while it is arriving, and
@@ -1089,7 +1162,10 @@ final class GridTextDirector {
     /// Separate from the phrases' because the two can be set in different
     /// typefaces, and a face gets an atlas of its own.
     func clockCharacters() -> String {
-        guard config.clock else { return "" }
+        // The frame-rate counter is set in the clock's face and drawn from the
+        // clock's atlas, so it needs the digits even with no clock on screen.
+        guard config.clock || config.fpsCounter else { return "" }
+        guard config.clock else { return "0123456789" }
         // Every digit, not just the ones the clock happens to show now.
         var characters = "0123456789:"
         if !clockIsCode { characters += "APM " }
@@ -1162,7 +1238,11 @@ final class GridTextDirector {
         for index in active.indices {
             var phrase = active[index]
             if phrase.isWriting {
+                // The clock is in here as well: the column a vertical phrase
+                // anchors to is chosen at this moment, and a column the clock
+                // is lying across is not a column to write down.
                 let taken = occupiedCells(of: active, excluding: index)
+                    .union(writtenClockCells())
                 advanceWriting(&phrase, avoiding: taken, time: time)
             } else {
                 advanceWiping(&phrase, time: time)
@@ -1737,7 +1817,8 @@ final class GridTextDirector {
         // and a long stay and the screen fills up.
         //
         // Nothing lands on anything else: `start` refuses a placement that
-        // collides with a phrase already there or with the clock.
+        // collides with a phrase already there, or with a written clock unless
+        // both have been centred on the same spot.
         guard time >= nextDueAt else { return }
         // A phrase becomes due on the schedule's own clock, not on the clock of
         // whichever frame happened to notice. Otherwise its fade-in would start
@@ -1819,14 +1900,20 @@ final class GridTextDirector {
         occupiedCells(of: active, excluding: nil)
     }
 
-    /// The same, plus every other clock — so clocks stop landing on each other.
+    /// Every cell a written clock is holding.
     ///
-    /// Deliberately not folded into the plain `occupiedCells`, which the
-    /// phrases use. A clock at the centre is up permanently by default, and
-    /// making the phrases avoid it would leave a centred message with nowhere
-    /// to go at all rather than merely overlapping one.
-    private func occupiedCells(forClockAt skip: Int?) -> Set<CellKey> {
-        var taken = occupiedCells()
+    /// The phrases avoid these too now. They did not, and the reasoning was
+    /// that a centred clock is up permanently by default, so avoiding it would
+    /// leave a centred message with nowhere to go at all rather than merely
+    /// overlapping one. That is true, and it is handled where it arises — see
+    /// `start`, which drops the clock from the reckoning only when the
+    /// placement is the one spot it has to be. Everywhere else the phrase has
+    /// somewhere else to go, and a word written across the time is the one
+    /// thing on screen nobody can read. It shows up most with a horizontal
+    /// clock and few columns, where the clock spans most of the width and a
+    /// falling message crosses it almost every time.
+    private func writtenClockCells(skipping skip: Int? = nil) -> Set<CellKey> {
+        var taken: Set<CellKey> = []
         for (index, clock) in writtenClocks.enumerated() where index != skip {
             // One that has neither column nor row yet holds nothing, the same
             // as an unanchored phrase.
@@ -1837,6 +1924,11 @@ final class GridTextDirector {
             }
         }
         return taken
+    }
+
+    /// What a clock must keep off: the phrases, and every other clock.
+    private func occupiedCells(forClockAt skip: Int?) -> Set<CellKey> {
+        occupiedCells().union(writtenClockCells(skipping: skip))
     }
 
     private func occupiedCells(of phrases: [ActivePhrase],
@@ -1881,20 +1973,37 @@ final class GridTextDirector {
         guard count > 0 else { return false }
         let vertical = config.messageOrientation == "vertical"
         let centred = config.messagePlacement == "centre" || config.messagePlacement == "center"
-        let taken = occupiedCells()
+        let phraseCells = occupiedCells()
+        // Two goes at it. The first keeps off the clock as well; the second,
+        // only reached when the first found nowhere, keeps off the other
+        // phrases alone.
+        //
+        // The second exists for one case: a centred message and a clock the
+        // message is centred on. There is one placement, the clock is on it,
+        // and insisting would mean the message never appears at all — which is
+        // worse than the overlap, and is a thing the user asked for twice by
+        // centring both. Anywhere the placement is chosen rather than fixed,
+        // the first pass has a whole screen to find room in and the second is
+        // never needed.
+        let passes: [Set<CellKey>] = centred
+            ? [phraseCells.union(writtenClockCells()), phraseCells]
+            : [phraseCells.union(writtenClockCells())]
 
         var placement = GridText.Placement(centreColumn: 0, centreRow: 0)
         var clear = false
-        for attempt in 0..<GridTextDirector.placementAttempts {
-            placement = placementForWord(text, in: seen, heightScale: heightScale)
-            if vertical, !centred {
-                // The column is not chosen yet, so only the rows can be judged
-                // here; the anchor picks a column whose cells are free.
-                clear = true
-            } else {
-                clear = !collides(text, placement: placement, vertical: vertical, with: taken)
+        for taken in passes {
+            for attempt in 0..<GridTextDirector.placementAttempts {
+                placement = placementForWord(text, in: seen, heightScale: heightScale)
+                if vertical, !centred {
+                    // The column is not chosen yet, so only the rows can be judged
+                    // here; the anchor picks a column whose cells are free.
+                    clear = true
+                } else {
+                    clear = !collides(text, placement: placement, vertical: vertical, with: taken)
+                }
+                if clear || attempt == GridTextDirector.placementAttempts - 1 { break }
             }
-            if clear || attempt == GridTextDirector.placementAttempts - 1 { break }
+            if clear { break }
         }
         guard clear else { return false }
         phrasesStartedForTesting += 1

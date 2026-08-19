@@ -903,7 +903,7 @@ final class RainRenderer {
         var built: [RainLayer] = []
 
         // Furthest away first.
-        if config.layers >= 2 {
+        if config.layer2On {
             let (columns, rows) = scaled(config.layer2Scale)
             built.append(RainLayer(columns: columns, rows: rows,
                                    brightness: Float(config.layer2Brightness),
@@ -912,7 +912,7 @@ final class RainRenderer {
                                    dropLengthScale: Float(config.layer2Drops),
                                    blur: Float(config.layer2Blur)))
         }
-        if config.layers >= 1 {
+        if config.layer1On {
             let (columns, rows) = scaled(config.layer1Scale)
             built.append(RainLayer(columns: columns, rows: rows,
                                    brightness: Float(config.layer1Brightness),
@@ -2126,11 +2126,39 @@ final class RainRenderer {
         encoder.endEncoding()
     }
 
+    // MARK: - Frames a second
+    //
+    // Measured on the live path only, which is the only path where the number
+    // means anything: the headless one runs as fast as it is asked to and the
+    // preview capture renders exactly one frame.
+    //
+    // Smoothed, because a raw reciprocal of one frame's interval is unreadable
+    // — a single late frame throws it by ten. A tenth weight settles in about
+    // half a second, which is roughly how long the readout holds a number for
+    // anyway.
+    private var lastFrameClock: CFTimeInterval = 0
+
+    private func measureFrameRate() {
+        let now = CACurrentMediaTime()
+        defer { lastFrameClock = now }
+        guard lastFrameClock > 0 else { return }
+        let interval = now - lastFrameClock
+        // A frame that took a second is the screensaver having been paused, not
+        // the card struggling; letting it in would drag the average down for
+        // seconds afterwards.
+        guard interval > 0.0005, interval < 0.5 else { return }
+        let measured = 1 / interval
+        textDirector.frameRate = textDirector.frameRate > 0
+            ? textDirector.frameRate * 0.9 + measured * 0.1
+            : measured
+    }
+
     /// Live path.
     func draw() {
         guard let layer else { return }
         let size = layer.drawableSize
         guard size.width >= 1, size.height >= 1 else { return }
+        measureFrameRate()
         guard let drawable = layer.nextDrawable(),
               let commandBuffer = queue.makeCommandBuffer() else { return }
 
@@ -2279,6 +2307,11 @@ final class RainRenderer {
         if frames > 0 {
             for i in 0..<frames {
                 guard let warm = queue.makeCommandBuffer() else { return nil }
+                // Measured here too, so a capture shows a counter reading
+                // something rather than a stuck nought. Headless frames come
+                // as fast as the card will make them and the number says so,
+                // which is the truth about this path.
+                measureFrameRate()
                 let t = time * Float(i + 1) / Float(frames)
                 encode(into: texture, commandBuffer: warm, time: t)
                 warm.commit()

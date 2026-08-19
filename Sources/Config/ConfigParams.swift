@@ -205,10 +205,18 @@ enum ConfigParams {
         }
 
         // Faux 3D layers. Not in the original.
+        // The old count, kept for every link and preset that carries it: one
+        // means the near sheet, two means both. The panel writes the two flags
+        // below instead, so nothing new is written in this shape.
         t["layers"] = ParamSpec(key: "layers") { s in
             guard let v = jsParseInt(s) else { return nil }
-            return { c in c.layers = max(0, min(2, v)) }
+            return { c in
+                c.layer1On = v >= 1
+                c.layer2On = v >= 2
+            }
         }
+        t["layer1"] = flag("layer1") { c, v in c.layer1On = v }
+        t["layer2"] = flag("layer2") { c, v in c.layer2On = v }
         t["frontLayer"] = flag("frontLayer") { c, v in c.frontLayer = v }
         for (name, apply) in [
             ("layer1Scale", { (c: inout MatrixConfig, v: Double) in c.layer1Scale = v }),
@@ -231,6 +239,21 @@ enum ConfigParams {
             // at nought: a sheet of no size, no brightness or no drops is a
             // sheet that is not there, and there is a switch for that.
             t[name] = number(name, lo: 0.02, hi: 8, apply)
+        }
+
+        // The three scales get a ceiling of their own. Eight was the same
+        // number as its neighbours rather than a measured one, and it is the
+        // wrong number here: a sheet's scale is a multiple of the column count,
+        // so it is the one knob that buys a genuinely denser backdrop at a
+        // modest main grid — and at every layer wide open with a thousand
+        // columns neither the card nor the processor is troubled, so there is
+        // no reason to stop at eight.
+        for (name, apply) in [
+            ("layer1Scale", { (c: inout MatrixConfig, v: Double) in c.layer1Scale = v }),
+            ("layer2Scale", { c, v in c.layer2Scale = v }),
+            ("frontScale", { c, v in c.frontScale = v }),
+        ] as [(String, (inout MatrixConfig, Double) -> Void)] {
+            t[name] = number(name, lo: 0.02, hi: 24, apply)
         }
 
         // Blur is the exception, and it was sharing the floor above — so a
@@ -267,6 +290,11 @@ enum ConfigParams {
         t["clockDate"] = flag("clockDate") { c, v in c.clockDate = v }
         t["clockSize"] = number("clockSize", lo: 0.05, hi: 1) { c, v in c.clockSize = v }
         t["clockPosition"] = text("clockPosition") { c, v in c.clockPosition = v }
+        t["fpsCounter"] = flag("fpsCounter") { c, v in c.fpsCounter = v }
+        t["fpsCorner"] = text("fpsCorner") { c, v in c.fpsCorner = v }
+        // Twenty cells in from a corner is already most of a small grid; past
+        // that the counter would be hiding behind the rain in the middle.
+        t["fpsInset"] = number("fpsInset", lo: 0, hi: 20) { c, v in c.fpsInset = v }
         t["clockOrientation"] = text("clockOrientation") { c, v in c.clockOrientation = v }
         t["clockDateSize"] = number("clockDateSize", lo: 0.1, hi: 1.5) { c, v in
             c.clockDateSize = v
@@ -573,6 +601,7 @@ enum ConfigParams {
         "fontFamily", "fontFile", "glyphs", "glyphBold", "glyphLetterSize",
         "effectImage",
         "clickRipples", "clickRipplesAtPointer", "clickRippleSpeed",
+        "fpsCounter", "fpsCorner", "fpsInset",
         "clock", "clockStyle", "clock24", "clockSeconds", "clockDate", "clockSize",
         "clockPosition", "clockOrientation", "clockDateSize", "clockDateGap",
         "clockEvery", "clockHold",
@@ -583,7 +612,7 @@ enum ConfigParams {
         "messageLegibility", "messageFade", "messageFont", "messageBold", "messageColor",
         "textLegibility", "textFade", "textFont", "textBold", "textColor",
         "clockLetterSize", "messageLetterSize", "textLetterSize",
-        "layers", "frontLayer",
+        "layers", "layer1", "layer2", "frontLayer",
         "layer1Scale", "layer1Brightness", "layer1FallSpeed", "layer1Drops",
         "layer1CycleSpeed", "layer1Blur",
         "layer2Scale", "layer2Brightness", "layer2FallSpeed", "layer2Drops",

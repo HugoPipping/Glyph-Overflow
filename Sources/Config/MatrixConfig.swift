@@ -215,8 +215,15 @@ struct MatrixConfig {
     // an absolute number, so changing the main grid keeps the whole stack in
     // proportion instead of quietly breaking it.
 
-    /// Sheets behind the main rain: 0, 1 or 2.
-    var layers: Int = 0
+    /// The two sheets behind the main rain, each on its own switch.
+    ///
+    /// This was a count — none, one or two — which is why the panel had a popup
+    /// where everything else in the app has a checkbox, and why the far sheet
+    /// could not be had without the near one. Two switches say the same thing
+    /// and say it better. `layers=2` in a link still sets both, so nothing
+    /// saved before this stops meaning what it meant.
+    var layer1On = false
+    var layer2On = false
     /// A sheet in front, usually large and out of focus.
     var frontLayer = false
 
@@ -242,7 +249,7 @@ struct MatrixConfig {
     var frontBlur: Double = 0.6
 
     /// True when anything beyond the main sheet is being drawn.
-    var hasExtraLayers: Bool { layers > 0 || frontLayer }
+    var hasExtraLayers: Bool { layer1On || layer2On || frontLayer }
 
     // MARK: Text in the rain
     //
@@ -272,6 +279,20 @@ struct MatrixConfig {
     var clockDateGap: Double = 0.18
     /// "centre" · "top" · "bottom" · "random"
     var clockPosition = "centre"
+
+    /// A frame-rate readout, drawn the way the clock is.
+    ///
+    /// Kept next to the clock rather than off in a debug corner of its own,
+    /// because it is the same thing: a number written into the rain's grid in
+    /// the clock's face and the clock's colour. It is a diagnostic, so it sits
+    /// in a corner and stays there — no schedule, no fade, no waiting for a
+    /// drop to write it.
+    var fpsCounter = false
+    /// Which corner: topLeft | topRight | bottomLeft | bottomRight.
+    var fpsCorner = "topRight"
+    /// How many cells in from that corner, on both sides. A counter hard
+    /// against the edge is the first thing a curved tube throws away.
+    var fpsInset: Double = 2
     /// Seconds between appearances. 0 keeps it on screen, which is what a
     /// clock is usually for.
     var clockEvery: Double = 0

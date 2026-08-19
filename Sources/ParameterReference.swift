@@ -26,13 +26,33 @@ enum ParameterReference {
     }
 
     static let intro = """
+        So you want to talk to the rain directly.
+
         Every setting is a name and a value joined by "=", and settings are \
-        chained together with "&" — the same vocabulary the original uses in \
-        its web address. Paste a link from rezmason.github.io/matrix into the \
-        settings panel and it will be read exactly as written here, or type \
-        the parts you want into the "Extra parameters" box.
+        chained together with "&". That is not a shape we invented: it is the \
+        vocabulary of Rezmason's Matrix, which keeps its entire configuration \
+        in its own web address. Paste a link from rezmason.github.io/matrix \
+        into the settings panel and it is read exactly as written below, or \
+        type only the parts you want into the "Extra parameters" box and leave \
+        everything else alone.
 
         For example:   version=nightmare&fallSpeed=0.2&numColumns=60
+
+        And while you are here: this is Rezmason's work. They built the digital \
+        rain — thirteen versions of it, each one faithful to a different film, \
+        several cut from the real code the productions used — and then gave the \
+        whole thing away. Glyph Overflow is a port of that: their shaders, their \
+        parameter names, their versions, their glyphs. What sits on top — a \
+        clock, messages, sheets of rain, a cathode ray tube, a counter in the \
+        corner — is us vibe-coding a little extra onto something genuinely \
+        brilliant, because it was too good not to play with. Every frame worth \
+        looking at is still theirs. Thank you, Rezmason.
+
+        A name Rezmason chose behaves the way it does in the original. Where we \
+        had to differ, the entry says "differs here" and why; anything marked \
+        "not in the original" is ours, and is ours to be blamed for.
+
+        Go on, then. Break something.
         """
 
     static let sections: [Section] = [
@@ -513,7 +533,25 @@ enum ParameterReference {
             + "multiple of the main column count, so the stack stays in proportion when "
             + "you change it — over 1 means more columns and so smaller glyphs.", entries: [
 
-            Entry(name: "layers", summary: "How many sheets behind the main rain.",
+            Entry(name: "fpsCounter",
+                  summary: "A frame-rate readout in a corner, drawn in the clock's "
+                         + "face and the clock's colour.",
+                  values: "true or false", defaultValue: "false"),
+            Entry(name: "fpsCorner",
+                  summary: "Which corner the counter sits in.",
+                  values: "topRight, topLeft, bottomRight or bottomLeft",
+                  defaultValue: "topRight"),
+            Entry(name: "fpsInset",
+                  summary: "How many cells in from that corner, on both sides.",
+                  values: "0 to 20", defaultValue: "2"),
+
+            Entry(name: "layer1", aliases: ["layer2"],
+                  summary: "The near and far sheets behind the main rain, each on "
+                         + "its own switch.",
+                  values: "true or false", defaultValue: "false"),
+            Entry(name: "layers",
+                  summary: "The older way of asking for the same two sheets, by "
+                         + "count. 1 is the near one, 2 is both.",
                   values: "0, 1 or 2", defaultValue: "0"),
             Entry(name: "frontLayer",
                   summary: "A sheet in front, usually large and out of focus.",

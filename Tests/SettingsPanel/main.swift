@@ -729,6 +729,52 @@ if let layersContent = layersWindow.window.contentView {
             && (layerControls.map { layerRect($0).minY }.min() ?? 0) >= 14,
           "lowest control at \(Int(layerControls.map { layerRect($0).minY }.min() ?? 0))")
 }
+
+// Each sheet is its own switch now, where a popup used to count the two
+// behind. The far one on its own is the case the count could not express.
+let layersBeforeChecks = Settings.shared.queryString
+Settings.shared.restoreDefaults()
+func layerCheck(_ name: String) -> NSButton? {
+    guard let content = layersWindow.window.contentView else { return nil }
+    return allControls(content).compactMap { $0 as? NSButton }
+        .first { $0.identifier?.rawValue == name }
+}
+if let one = layerCheck("layer1Check"), let two = layerCheck("layer2Check"),
+   let all = layerCheck("layersOnCheck") {
+    two.state = .on
+    fire(two)
+    check("the far sheet can be had on its own",
+          Settings.shared.effectiveConfig.layer2On
+            && !Settings.shared.effectiveConfig.layer1On,
+          "layer1 \(Settings.shared.effectiveConfig.layer1On), "
+            + "layer2 \(Settings.shared.effectiveConfig.layer2On)")
+    check("and asking for a sheet puts volumetric away",
+          Settings.shared.value("volumetric") == nil)
+
+    one.state = .on
+    fire(one)
+    all.state = .off
+    fire(all)
+    check("switching the section off draws none of them",
+          !Settings.shared.effectiveConfig.hasExtraLayers)
+    all.state = .on
+    fire(all)
+    check("and switching it back on brings the same sheets back",
+          Settings.shared.effectiveConfig.layer1On
+            && Settings.shared.effectiveConfig.layer2On)
+
+    // A preset carrying the old count must not be left sitting beside the
+    // flags, where which one won would depend on the order they were read in.
+    Settings.shared.set("layers", "2")
+    one.state = .off
+    two.state = .off
+    fire(one)
+    check("writing a switch clears the count it replaced",
+          Settings.shared.value("layers") == nil
+            && !Settings.shared.effectiveConfig.hasExtraLayers,
+          "layers is \(Settings.shared.value("layers") ?? "nil")")
+}
+Settings.shared.queryString = layersBeforeChecks
 layersWindow.window.close()
 
 // Faux 3D and volumetric are alternatives: switching one on puts the other
@@ -736,12 +782,16 @@ layersWindow.window.close()
 let settingsBeforeLayerChecks = Settings.shared.queryString
 Settings.shared.restoreDefaults()
 Settings.shared.set("layers", "2")
+Settings.shared.set("layer1", "true")
+Settings.shared.set("layer2", "true")
 Settings.shared.set("frontLayer", "true")
 if let volumetric = control("volumetricCheck", as: NSButton.self) {
     volumetric.state = .on
     fire(volumetric)
     check("turning on volumetric puts the faux 3D sheets away",
           Settings.shared.value("layers") == nil
+            && Settings.shared.value("layer1") == nil
+            && Settings.shared.value("layer2") == nil
             && Settings.shared.value("frontLayer") == nil)
 }
 check("and asking for sheets in a link turns volumetric off",

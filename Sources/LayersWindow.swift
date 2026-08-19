@@ -17,9 +17,16 @@ final class LayersWindow: NSObject, NSWindowDelegate {
 
     private let settings = Settings.shared
 
-    private var countPopup: NSPopUpButton!
+    private var allCheck: NSButton!
+    private var layer1Check: NSButton!
+    private var layer2Check: NSButton!
     private var frontCheck: NSButton!
     private var warningLabel: NSTextField!
+
+    /// What was on when the whole section was switched off, so switching it
+    /// back on brings the same stack back rather than a default one. Panel
+    /// state, not a setting: it is worth exactly as long as the window is open.
+    private var rememberedSheets: (one: Bool, two: Bool, front: Bool)?
 
     /// One row of controls, and the setting each writes to.
     private struct Row {
@@ -95,21 +102,31 @@ final class LayersWindow: NSObject, NSWindowDelegate {
         content.addSubview(blurb)
         y -= 62
 
-        label("Sheets behind")
-        countPopup = NSPopUpButton(frame: NSRect(x: controlX, y: y - 3, width: 120, height: 26))
-        countPopup.addItems(withTitles: ["none", "one", "two"])
-        countPopup.target = self
-        countPopup.action = #selector(changed(_:))
-        countPopup.identifier = .init("layerCountPopup")
-        content.addSubview(countPopup)
-
-        frontCheck = NSButton(checkboxWithTitle: "A sheet in front",
-                              target: self, action: #selector(changed(_:)))
-        frontCheck.identifier = .init("frontLayerCheck")
-        frontCheck.frame = NSRect(x: controlX + 140, y: y, width: 200, height: 22)
-        frontCheck.toolTip = "Large, out-of-focus glyphs drifting across everything else."
-        content.addSubview(frontCheck)
+        // One switch for the section and one for each sheet, the way the Screen
+        // window is arranged. There used to be a popup here counting the sheets
+        // behind — none, one, two — which meant the far sheet could not be had
+        // without the near one, and which read as an odd exception next to a
+        // checkbox for the sheet in front.
+        allCheck = NSButton(checkboxWithTitle: "Show the extra sheets",
+                            target: self, action: #selector(changed(_:)))
+        allCheck.identifier = .init("layersOnCheck")
+        allCheck.font = .boldSystemFont(ofSize: 13)
+        allCheck.frame = NSRect(x: labelX, y: y, width: 420, height: 22)
+        allCheck.toolTip = "Off draws none of them. Switching it back on brings back "
+            + "whichever sheets were up before."
+        content.addSubview(allCheck)
         y -= 38
+
+        func sectionCheck(_ title: String, _ name: String, _ tip: String) -> NSButton {
+            let check = NSButton(checkboxWithTitle: title,
+                                 target: self, action: #selector(changed(_:)))
+            check.identifier = .init(name)
+            check.font = .boldSystemFont(ofSize: 13)
+            check.frame = NSRect(x: labelX, y: y, width: 420, height: 22)
+            check.toolTip = tip
+            content.addSubview(check)
+            return check
+        }
 
         func slider(_ title: String, key: String, min: Double, max: Double,
                     decimals: Int = 2, reversed: Bool = false, note: String? = nil) {
@@ -149,16 +166,24 @@ final class LayersWindow: NSObject, NSWindowDelegate {
         // So the two behind keep the raw sense and the one in front is
         // mirrored. Only the knob moves; the stored multiple is untouched, so
         // links and presets are unaffected either way.
-        func sheet(_ title: String, prefix: String, sizeKey: String, inFront: Bool) {
-            label(title, bold: true)
+        func sheet(_ title: String, prefix: String, sizeKey: String, inFront: Bool,
+                   check name: String, tip: String) -> NSButton {
+            let check = sectionCheck(title, name, tip)
             y -= 26
-            slider("Sheet scale", key: sizeKey, min: 0.2, max: 5, reversed: inFront,
+            // A sheet behind reaches twelve, where the knob is doing the work
+            // a dense backdrop wants at a modest main grid; the box goes to
+            // twenty-four. The sheet in front keeps the old five, because it is
+            // nearer than the rain by definition and everything it is for lives
+            // below one.
+            slider("Sheet scale", key: sizeKey, min: 0.2, max: inFront ? 5 : 12,
+                   reversed: inFront,
                    note: inFront
                      ? "Right brings the sheet forward: fewer, larger glyphs. The number "
                        + "is a multiple of the main column count, so it falls as the "
                        + "sheet comes nearer."
                      : "Right pushes the sheet further back: more, smaller glyphs. The "
-                       + "number is a multiple of the main column count.")
+                       + "number is a multiple of the main column count. The box takes up "
+                       + "to 24 if the knob is not enough.")
             slider("Brightness", key: "\(prefix)Brightness", min: 0.02, max: 1.5,
                    note: "A sheet that is meant to sit behind the rain has to be dimmer "
                        + "than it, or it reads as a second wall rather than as distance.")
@@ -176,11 +201,22 @@ final class LayersWindow: NSObject, NSWindowDelegate {
                        + "the same amount, since a flat sheet has only one distance. The "
                        + "knob stops at 1; type up to 8 in the box for a smear.")
             y -= 10
+            return check
         }
 
-        sheet("Behind — first sheet", prefix: "layer1", sizeKey: "layer1Scale", inFront: false)
-        sheet("Behind — second sheet", prefix: "layer2", sizeKey: "layer2Scale", inFront: false)
-        sheet("In front", prefix: "front", sizeKey: "frontScale", inFront: true)
+        layer1Check = sheet("Behind — first sheet", prefix: "layer1",
+                            sizeKey: "layer1Scale", inFront: false,
+                            check: "layer1Check",
+                            tip: "The nearer of the two sheets behind the rain.")
+        layer2Check = sheet("Behind — second sheet", prefix: "layer2",
+                            sizeKey: "layer2Scale", inFront: false,
+                            check: "layer2Check",
+                            tip: "The further of the two. It can be had on its own: the "
+                               + "two sheets are independent now, not a count.")
+        frontCheck = sheet("In front", prefix: "front", sizeKey: "frontScale", inFront: true,
+                           check: "frontLayerCheck",
+                           tip: "Large, out-of-focus glyphs drifting across everything "
+                              + "else.")
 
         warningLabel = NSTextField(labelWithString: "")
         warningLabel.font = .systemFont(ofSize: 11)
@@ -194,8 +230,16 @@ final class LayersWindow: NSObject, NSWindowDelegate {
     func reload() {
         let config = settings.effectiveConfig
 
-        countPopup.selectItem(at: max(0, min(2, config.layers)))
+        let anySheet = config.hasExtraLayers
+        allCheck.state = anySheet ? .on : .off
+        layer1Check.state = config.layer1On ? .on : .off
+        layer2Check.state = config.layer2On ? .on : .off
         frontCheck.state = config.frontLayer ? .on : .off
+        // Dimmed, never disabled: a stack can be assembled with the section
+        // switched off and then revealed. Same rule as everywhere else.
+        for check in [layer1Check, layer2Check, frontCheck] {
+            check?.alphaValue = anySheet ? 1 : FormLayout.dimmed
+        }
 
         for row in rows {
             let value = LayersWindow.value(of: row.key, in: config)
@@ -206,8 +250,8 @@ final class LayersWindow: NSObject, NSWindowDelegate {
             // doing anything — but it stays adjustable, so a stack can be set
             // up and then revealed rather than switched on and then fixed.
             let inUse: Bool
-            if row.key.hasPrefix("layer1") { inUse = config.layers >= 1 }
-            else if row.key.hasPrefix("layer2") { inUse = config.layers >= 2 }
+            if row.key.hasPrefix("layer1") { inUse = config.layer1On }
+            else if row.key.hasPrefix("layer2") { inUse = config.layer2On }
             else { inUse = config.frontLayer }
             row.control.isInUse = inUse
             row.columnsLabel?.alphaValue = inUse ? 1 : FormLayout.dimmed
@@ -254,16 +298,39 @@ final class LayersWindow: NSObject, NSWindowDelegate {
         NotificationCenter.default.post(name: Settings.didChange, object: nil)
     }
 
+    /// Writes all three switches at once, and clears the old count.
+    ///
+    /// The count has to go every time: a link or preset carrying `layers=2` is
+    /// still in the settings, and leaving it beside a `layer1=false` would make
+    /// what happens depend on which of the two was read last. Written together,
+    /// there is only ever one answer.
+    private func setSheets(one: Bool, two: Bool, front: Bool) {
+        settings.set("layers", nil)
+        settings.set("layer1", one ? "true" : nil)
+        settings.set("layer2", two ? "true" : nil)
+        settings.set("frontLayer", front ? "true" : nil)
+        // Two kinds of depth at once is neither; asking for sheets turns the
+        // volumetric mode off rather than quietly ignoring one of them.
+        if one || two || front { settings.set("volumetric", nil) }
+    }
+
     @objc private func changed(_ sender: NSControl) {
-        if sender === countPopup {
-            let count = countPopup.indexOfSelectedItem
-            settings.set("layers", count == 0 ? nil : String(count))
-            // Two kinds of depth at once is neither; asking for sheets turns
-            // the volumetric mode off rather than quietly ignoring one of them.
-            if count > 0 { settings.set("volumetric", nil) }
-        } else if sender === frontCheck {
-            settings.set("frontLayer", frontCheck.state == .on ? "true" : nil)
-            if frontCheck.state == .on { settings.set("volumetric", nil) }
+        if sender === allCheck {
+            if allCheck.state == .on {
+                // Back to whatever was up before it was switched off. With
+                // nothing to go back to — the window was opened with the whole
+                // section off — the near sheet is the one to start from.
+                let back = rememberedSheets ?? (one: true, two: false, front: false)
+                setSheets(one: back.one, two: back.two, front: back.front)
+            } else {
+                let config = settings.effectiveConfig
+                rememberedSheets = (config.layer1On, config.layer2On, config.frontLayer)
+                setSheets(one: false, two: false, front: false)
+            }
+        } else if sender === layer1Check || sender === layer2Check || sender === frontCheck {
+            setSheets(one: layer1Check.state == .on,
+                      two: layer2Check.state == .on,
+                      front: frontCheck.state == .on)
         } else if let key = sender.identifier?.rawValue,
                   let row = rows.first(where: { $0.key == key }) {
             settings.set(key, String(format: "%.2f", row.control.value))

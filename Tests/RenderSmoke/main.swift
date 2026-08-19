@@ -763,7 +763,7 @@ if let bare = renderFrame("numColumns=50&skipIntro=true"),
 // try to do both.
 checks += 1
 let bothConfig = ConfigParams.build(link: "volumetric=true&layers=2&frontLayer=true").config
-if !bothConfig.volumetric && bothConfig.layers == 2 {
+if !bothConfig.volumetric && bothConfig.layer1On && bothConfig.layer2On {
     print("✓ sheets and volumetric do not both happen")
 } else {
     failures += 1

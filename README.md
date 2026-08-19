@@ -799,16 +799,27 @@ Four checks, each with the injection that matches its claim:
 ## Faux 3D
 
 Flat sheets of rain behind and in front of the main one — **Faux 3D…** in the
-settings panel, or `layers=1|2` and `frontLayer=true` in a link. A different
-kind of depth from the volumetric mode: sheets at distances rather than a
-corridor of glyphs coming at you. Asking for sheets switches volumetric off,
-since running both is neither.
+settings panel, or `layer1=true`, `layer2=true` and `frontLayer=true` in a
+link. A different kind of depth from the volumetric mode: sheets at distances
+rather than a corridor of glyphs coming at you. Asking for sheets switches
+volumetric off, since running both is neither.
+
+Three switches and a switch for the section, the way the Screen window is
+arranged. It used to be a popup counting the sheets behind — none, one, two —
+which meant the far sheet could not be had without the near one. `layers=1|2`
+still works and still means what it meant, so nothing saved before this has
+changed.
 
 Each sheet is a whole simulation of its own, with six controls: **size**
 (smaller glyphs read as further away), **brightness**, **fall speed** (slower
 reads as further away — the strongest cue of the lot), **drop spacing**
 (sparser keeps a distant sheet from becoming a second wall of noise), **glyph
 cycling**, and **blur**.
+
+The scale knob reaches twelve on a sheet behind and the box takes twenty-four:
+scale is the one control that buys a genuinely denser backdrop at a modest main
+grid, and at every sheet wide open with a thousand columns neither the card nor
+the processor is troubled.
 
 Sizes are multiples of the main column count, not absolute numbers — set 80
 columns, tune the sheets, then raise it to 200 and the stack stays in
@@ -1028,6 +1039,21 @@ a digit is readable, and more if you add seconds or the date. The panel says so
 when the grid is too coarse for what has been asked for. Text wider than the
 grid is shrunk to fit rather than clipped, and the date is a second, smaller
 line so that adding it does not shrink the time.
+
+### The frame-rate counter
+
+`fpsCounter=true` puts a frame-rate readout in a corner — `fpsCorner` picks
+which (`topRight`, `topLeft`, `bottomRight`, `bottomLeft`) and `fpsInset` says
+how many cells in from it, on both sides. It sits with the clock in the panel
+because it is the same machinery: a number written into the rain's grid in the
+clock's typeface and the clock's colour.
+
+Two things about it are deliberate. It is smoothed over about half a second
+and read out only twice a second, because the grid is rasterised only when what
+it says changes — a number twitching between 59 and 60 would put the rasteriser
+back on the frame-rate treadmill the throttle exists to keep it off. And
+nothing is drawn over the top of it: the clock and the phrases merge by
+whichever says more, but an instrument a message can sit on is no instrument.
 
 ## Clicking
 

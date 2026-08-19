@@ -1638,6 +1638,152 @@ let worst = (0..<3).map { abs(Double(tally[$0]) / total - wanted[$0]) }.max() ??
 check("the weighted pick picks in proportion to the weights", worst < 0.015,
       String(format: "worst share was off by %.3f", worst))
 
+// MARK: - A message never lands on the clock
+//
+// The clock the rain writes is a row of cells like any other text, and the
+// phrases used to be told nothing about it. With a horizontal clock and few
+// columns the clock spans most of the width, so a vertical message crossed it
+// almost every time — and the crossing is not a near miss, it is the message
+// taking the cells and the time losing digits out of the middle of itself.
+//
+// Two directors, the same rain and the same moment: one with messages and one
+// without. The clock is centred, so where it lands is not a matter of chance
+// and the clock-only run says exactly which cells it wanted.
+
+var crossing = MatrixConfig()
+crossing.clock = true
+crossing.clockStyle = "glyphs"
+crossing.clockOrientation = "horizontal"
+crossing.clockPosition = "centre"
+crossing.clockSeconds = true
+crossing.messageStyle = "glyphs"
+crossing.messageOrientation = "vertical"
+crossing.messagePlacement = "random"
+crossing.messageEvery = 0.4
+crossing.messageHold = 2
+
+var clockNoWords = crossing
+clockNoWords.messages = ""
+crossing.messages = "WAKE UP|NEO|FOLLOW"
+
+/// Every cell the run ever lit, split by who lit it.
+///
+/// Eighteen columns, which is the case being described: "09:05:07" is eight
+/// cells of it, so the clock lies across nearly half the screen and a column
+/// picked at random has a good chance of running into it.
+let fewColumns = 18
+
+func crossingRun(_ c: MatrixConfig) -> (clock: Set<Int>, words: Set<Int>) {
+    let director = GridTextDirector(config: c, now: { moment(9, 5, 7) })
+    var clockCells: Set<Int> = [], wordCells: Set<Int> = []
+    var time = 0.0, row = 0
+    while time < 60 {
+        time += 0.05
+        var drops = [Bool](repeating: false, count: fewColumns * fewColumns)
+        let line = row % fewColumns
+        for column in 0..<fewColumns { drops[line * fewColumns + column] = true }
+        director.observe(cursors: drops, columns: fewColumns, time: time)
+        let g = director.grid(columns: fewColumns, rows: fewColumns, time: time,
+                              screenAspect: 1.6, indexOfCharacter: index)
+        for cell in g.cells.indices where g.cells[cell].emphasis > 0.01 {
+            if g.cells[cell].fromClock { clockCells.insert(cell) }
+            else if g.cells[cell].letter >= 0 { wordCells.insert(cell) }
+        }
+        row += 1
+    }
+    return (clockCells, wordCells)
+}
+
+let clockAlone = crossingRun(clockNoWords).clock
+let together = crossingRun(crossing)
+check("the clock-only run wrote a clock to compare against",
+      clockAlone.count >= 6, "\(clockAlone.count) cells")
+check("and the run with messages wrote messages",
+      together.words.count >= 6, "\(together.words.count) cells")
+check("no message ever took a cell the clock wanted",
+      together.words.isDisjoint(with: clockAlone),
+      "\(together.words.intersection(clockAlone).count) cells shared")
+
+// The escape hatch, and the reason it is there: centre both and there is one
+// placement, the clock is on it, and refusing would mean no message at all.
+var bothCentred = crossing
+bothCentred.messagePlacement = "centre"
+bothCentred.messageOrientation = "horizontal"
+check("a message centred on a centred clock is still shown",
+      crossingRun(bothCentred).words.count >= 3,
+      "\(crossingRun(bothCentred).words.count) cells")
+
+// MARK: - The frame-rate counter
+//
+// Drawn the way the clock is — same atlas, same `fromClock` flag — but with no
+// schedule and nothing allowed over the top of it. It is an instrument.
+
+print("")
+print("— the frame-rate counter —")
+
+var counterConfig = MatrixConfig()
+counterConfig.fpsCounter = true
+counterConfig.fpsInset = 2
+let counter = GridTextDirector(config: counterConfig, now: { moment(9, 0) })
+counter.frameRate = 60
+let counterBand = GridText.Visible(firstColumn: 0, lastColumn: gridSize - 1,
+                                   firstRow: 5, lastRow: 34)
+let counterGrid = counter.grid(columns: gridSize, rows: gridSize, visible: counterBand,
+                               time: 1, screenAspect: 1.6, indexOfCharacter: index)
+let counterCells = counterGrid.cells.indices.filter { counterGrid.cells[$0].letter >= 0 }
+check("it draws its digits", counterCells.count == 2, "\(counterCells.count) cells")
+check("in one row, two cells wide",
+      Set(counterCells.map { $0 / gridSize }).count == 1
+        && Set(counterCells.map { $0 % gridSize }).count == 2)
+check("in the upper right of what is on screen, inset by the cells asked for",
+      counterCells.allSatisfy { $0 / gridSize == counterBand.firstRow + 2 }
+        && counterCells.map { $0 % gridSize }.max() == gridSize - 1 - 2,
+      "row \(counterCells.first.map { $0 / gridSize } ?? -1), "
+        + "rightmost column \(counterCells.map { $0 % gridSize }.max() ?? -1)")
+check("and reads what the renderer measured",
+      counterCells.sorted().compactMap { alphabet[counterGrid.cells[$0].letter] }
+        == ["6", "0"])
+check("marked as the clock's, so it is drawn in the clock's face",
+      counterCells.allSatisfy { counterGrid.cells[$0].fromClock })
+
+// The corners are the corners of what is *shown*, not of the grid: on a wide
+// screen most of the grid's rows are never sampled, and a counter in the grid's
+// own top row would be a counter nobody ever sees.
+var lowLeft = counterConfig
+lowLeft.fpsCorner = "bottomLeft"
+lowLeft.fpsInset = 1
+let lowDirector = GridTextDirector(config: lowLeft, now: { moment(9, 0) })
+lowDirector.frameRate = 30
+let lowGrid = lowDirector.grid(columns: gridSize, rows: gridSize, visible: counterBand,
+                               time: 1, screenAspect: 1.6, indexOfCharacter: index)
+let lowCells = lowGrid.cells.indices.filter { lowGrid.cells[$0].letter >= 0 }
+check("the other corners are the other corners",
+      lowCells.allSatisfy { $0 / gridSize == counterBand.lastRow - 1 }
+        && lowCells.map { $0 % gridSize }.min() == 1,
+      "row \(lowCells.first.map { $0 / gridSize } ?? -1), "
+        + "leftmost column \(lowCells.map { $0 % gridSize }.min() ?? -1)")
+
+// Twice a second, not every frame: the grid is only rasterised when the
+// signature changes, and a number flickering between 59 and 60 would put the
+// rasteriser back on the frame-rate treadmill.
+let heldSignature = counter.signature(time: 1.2)
+counter.frameRate = 12
+check("a new reading is not taken every frame",
+      counter.signature(time: 1.2) == heldSignature)
+check("but it is taken twice a second",
+      counter.signature(time: 1.6) != heldSignature)
+
+// Off is off: no cells, and nothing asked of the atlas.
+var noCounter = MatrixConfig()
+noCounter.fpsCounter = false
+let quiet = GridTextDirector(config: noCounter, now: { moment(9, 0) })
+check("with it off nothing is drawn and no alphabet is asked for",
+      quiet.grid(columns: gridSize, rows: gridSize, time: 1, screenAspect: 1.6,
+                 indexOfCharacter: index).isEmpty
+        && quiet.clockCharacters().isEmpty && quiet.isIdle)
+check("and with it on the digits are asked for even with no clock",
+      counter.clockCharacters().contains("7") && !counter.isIdle)
+
 print("")
 print("\(checks - failures)/\(checks) checks passed")
 exit(failures == 0 ? 0 : 1)

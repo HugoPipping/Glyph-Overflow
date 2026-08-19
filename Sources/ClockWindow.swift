@@ -34,6 +34,9 @@ final class ClockWindow: NSObject, NSWindowDelegate {
     private var fontPopup: NSPopUpButton!
     private var boldCheck: NSButton!
     private var colorPopup: NSPopUpButton!
+    private var fpsCheck: NSButton!
+    private var fpsCornerPopup: NSPopUpButton!
+    private var fpsInsetSlider: ValueSlider!
     private var warningLabel: NSTextField!
 
     /// The clock's default is not a typeface at all: it is the rain's own code,
@@ -44,6 +47,11 @@ final class ClockWindow: NSObject, NSWindowDelegate {
     static let positions = ["centre", "top", "bottom", "random"]
     static let orientations = ["horizontal", "vertical"]
     static let colours = ["palette", "cursor"]
+    /// Written the way they read, and mapped to the parameter's own spelling
+    /// on the way in and out.
+    static let corners = ["upper right", "upper left", "lower right", "lower left"]
+    static let cornerValues = ["upper right": "topRight", "upper left": "topLeft",
+                               "lower right": "bottomRight", "lower left": "bottomLeft"]
 
     /// Below this many columns there are not enough cells to make a letter out
     /// of, and shape style turns to mush. Measured by eye, then checked in the
@@ -68,7 +76,7 @@ final class ClockWindow: NSObject, NSWindowDelegate {
             // Tall enough for every row with room to spare underneath — the
             // panel test measures that, because the first version of the window
             // this was split from ran forty points off the bottom edge.
-            contentRect: NSRect(x: 0, y: 0, width: 560, height: 690),
+            contentRect: NSRect(x: 0, y: 0, width: 560, height: 860),
             styleMask: [.titled, .closable], backing: .buffered, defer: false)
         window.title = "Clock"
         super.init()
@@ -83,7 +91,7 @@ final class ClockWindow: NSObject, NSWindowDelegate {
     }
 
     private func build() {
-        form = FormLayout(width: 560, height: 690, target: self,
+        form = FormLayout(width: 560, height: 860, target: self,
                           action: #selector(changed(_:))) { [weak self] key, text in
             self?.sliderChanged(key, text)
         }
@@ -152,6 +160,23 @@ final class ClockWindow: NSObject, NSWindowDelegate {
         colorPopup.toolTip = "palette takes the rain's own colours; cursor uses the cursor "
             + "colour, usually white, which makes the clock stand out."
 
+        form.gap()
+        form.heading("Frames a second")
+        form.note("A counter in a corner, drawn the same way the clock is — the "
+                  + "clock's typeface, the clock's colour.")
+        fpsCheck = form.check("Show a frame counter", "fpsCounterCheck", width: 220)
+        fpsCheck.toolTip = "How many frames the rain is drawing each second, smoothed "
+            + "over about half a second and read out twice a second. It sits in its "
+            + "corner and stays there: no schedule, no fade, and nothing is drawn over "
+            + "the top of it."
+        fpsCornerPopup = form.popup("Corner", ClockWindow.corners, "fpsCornerPopup")
+        fpsCornerPopup.toolTip = "Which corner of what is actually on screen — not of "
+            + "the grid, most of which a wide display never shows."
+        fpsInsetSlider = form.slider("Inset (cells)", "fpsInset", min: 0, max: 12,
+                                     decimals: 0)
+        fpsInsetSlider.toolTip = "How many glyphs in from the corner, on both sides. "
+            + "Hard against the edge is the first thing a curved tube throws away."
+
         warningLabel = NSTextField(labelWithString: "")
         warningLabel.font = .systemFont(ofSize: 11)
         warningLabel.textColor = NSColor.systemOrange
@@ -197,6 +222,14 @@ final class ClockWindow: NSObject, NSWindowDelegate {
         colorPopup.selectItem(withTitle:
             ClockWindow.colours.contains(config.clockColorSource)
                 ? config.clockColorSource : "palette")
+
+        fpsCheck.state = config.fpsCounter ? .on : .off
+        let cornerName = ClockWindow.cornerValues
+            .first { $0.value == config.fpsCorner }?.key ?? "upper right"
+        fpsCornerPopup.selectItem(withTitle: cornerName)
+        fpsInsetSlider.value = config.fpsInset
+        form.inUse(fpsCornerPopup, config.fpsCounter)
+        fpsInsetSlider.isInUse = config.fpsCounter
 
         // Shape style needs the grid to be fine enough to make a letter out of,
         // and there is nothing about the control itself that says so.
@@ -267,6 +300,12 @@ final class ClockWindow: NSObject, NSWindowDelegate {
             settings.set("clockBold", boldCheck.state == .on ? "true" : nil)
         case colorPopup:
             settings.set("clockColor", pick(colorPopup, default: "palette"))
+        case fpsCheck:
+            settings.set("fpsCounter", fpsCheck.state == .on ? "true" : nil)
+        case fpsCornerPopup:
+            let name = fpsCornerPopup.titleOfSelectedItem ?? "upper right"
+            let value = ClockWindow.cornerValues[name] ?? "topRight"
+            settings.set("fpsCorner", value == "topRight" ? nil : value)
         default:
             break
         }

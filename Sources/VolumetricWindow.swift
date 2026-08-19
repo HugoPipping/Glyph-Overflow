@@ -171,6 +171,8 @@ final class VolumetricWindow: NSObject, NSWindowDelegate {
             // puts them away rather than drawing both.
             if onCheck.state == .on {
                 settings.set("layers", nil)
+                settings.set("layer1", nil)
+                settings.set("layer2", nil)
                 settings.set("frontLayer", nil)
             }
         default:
