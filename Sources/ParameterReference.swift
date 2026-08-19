@@ -534,15 +534,20 @@ enum ParameterReference {
             + "you change it — over 1 means more columns and so smaller glyphs.", entries: [
 
             Entry(name: "fpsCounter",
-                  summary: "A frame-rate readout in a corner, drawn in the clock's "
-                         + "face and the clock's colour.",
+                  summary: "A frame-rate readout in a corner of the screen, drawn in "
+                         + "the clock's face and the clock's colour. Not grid text — "
+                         + "it is its own pass, so it stays put in 3D too.",
                   values: "true or false", defaultValue: "false"),
             Entry(name: "fpsCorner",
                   summary: "Which corner the counter sits in.",
                   values: "topRight, topLeft, bottomRight or bottomLeft",
                   defaultValue: "topRight"),
+            Entry(name: "fpsSize",
+                  summary: "How tall a digit is, as a share of the screen's height.",
+                  values: "0.005 to 0.3", defaultValue: "0.025"),
             Entry(name: "fpsInset",
-                  summary: "How many cells in from that corner, on both sides.",
+                  summary: "How far in from that corner, counted in the counter's own "
+                         + "glyphs, on both sides.",
                   values: "0 to 20", defaultValue: "2"),
 
             Entry(name: "layer1", aliases: ["layer2"],

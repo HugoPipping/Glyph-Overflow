@@ -205,6 +205,20 @@ enum EndEffect {
 }
 
 /// Must match `struct BackgroundUniforms` in Rain.metal.
+/// Mirrors `CounterUniforms` in Rain.metal. The `float4` and `float3` are
+/// sixteen-byte aligned on both sides, so the two layouts agree member for
+/// member without padding written by hand.
+struct CounterUniformsSwift {
+    var origin = SIMD2<Float>(0, 0)
+    var cellSize = SIMD2<Float>(0, 0)
+    var atlasGrid = SIMD2<Float>(1, 1)
+    var atlasSize = SIMD2<Float>(1, 1)
+    var digits = SIMD4<Float>(-1, -1, -1, -1)
+    var color = SIMD3<Float>(1, 1, 1)
+    var count: Float = 0
+    var pxRange: Float = 4
+}
+
 struct BackgroundUniformsSwift {
     var texelSize = SIMD2<Float>(0, 0)
     var dim: Float = 0.45
@@ -413,6 +427,7 @@ final class RainRenderer {
     private let imagePipeline: MTLRenderPipelineState
     private let mirrorPipeline: MTLRenderPipelineState
     private let blitPipeline: MTLRenderPipelineState
+    private let counterPipeline: MTLRenderPipelineState
     private let sheetBlurPipeline: MTLRenderPipelineState
     private let sheetCompositePipeline: MTLRenderPipelineState
     private let backgroundPipeline: MTLRenderPipelineState
@@ -816,7 +831,12 @@ final class RainRenderer {
               // Additive, because a sheet joins the rain the same way every
               // other sheet does.
               let p18 = pipeline("screenVertex", "sheetCompositeFragment",
-                                 format: Self.outputFormat, additiveBlend: true)
+                                 format: Self.outputFormat, additiveBlend: true),
+              // Additive, the way every other glyph in this app joins the
+              // picture. It is drawn into whatever the colouring pass wrote,
+              // which is the tube's source when there is a tube.
+              let p19 = pipeline("counterVertex", "counterFragment",
+                                 format: Self.screenFormat, additiveBlend: true)
         else {
             RainRenderer.fail("pipeline creation failed"); return nil
         }
@@ -827,6 +847,7 @@ final class RainRenderer {
         backgroundPipeline = p14
         pictureHalvePipeline = p15; pictureBlurPipeline = p16
         sheetBlurPipeline = p17; sheetCompositePipeline = p18
+        counterPipeline = p19
 
         // The tube. Built only when it is switched on, so a saver that never
         // uses it never compiles the pipelines or allocates the buffers. The
@@ -1920,6 +1941,13 @@ final class RainRenderer {
             encoder.endEncoding()
         }
 
+        // --- the instrument ---
+        //
+        // Over the coloured frame and under the tube, so the counter lives in
+        // the picture: scanlines, curvature and phosphor all reach it.
+        encodeCounter(into: tube ? (crtSource ?? target) : target,
+                      commandBuffer: commandBuffer)
+
         // --- the screen it is being shown on ---
         if tube {
             encodeCRT(into: target, commandBuffer: commandBuffer, time: time, showing: showing)
@@ -2137,6 +2165,16 @@ final class RainRenderer {
     // half a second, which is roughly how long the readout holds a number for
     // anyway.
     private var lastFrameClock: CFTimeInterval = 0
+    private var frameRate: Double = 0
+
+    /// What the counter says, and when it last changed its mind.
+    ///
+    /// Held for half a second rather than read out every frame. Not for the
+    /// rasteriser's sake any more — the counter is its own pass and costs the
+    /// same whatever it says — but for the reader's: a number flickering
+    /// between 59 and 60 sixty times a second cannot be read at all.
+    private var shownRate = 0
+    private var rateShownAt: CFTimeInterval = 0
 
     private func measureFrameRate() {
         let now = CACurrentMediaTime()
@@ -2148,9 +2186,90 @@ final class RainRenderer {
         // seconds afterwards.
         guard interval > 0.0005, interval < 0.5 else { return }
         let measured = 1 / interval
-        textDirector.frameRate = textDirector.frameRate > 0
-            ? textDirector.frameRate * 0.9 + measured * 0.1
-            : measured
+        frameRate = frameRate > 0 ? frameRate * 0.9 + measured * 0.1 : measured
+    }
+
+    private func rateText() -> String {
+        let now = CACurrentMediaTime()
+        // `shownRate == 0` refreshes without waiting: the first frame is
+        // measured against nothing and reads nought, and half a second of a
+        // counter insisting the rain has stopped is half a second of it being
+        // wrong on the only reading anyone would call a fault.
+        if rateShownAt == 0 || shownRate == 0
+            || now - rateShownAt >= 0.5 || now < rateShownAt {
+            shownRate = max(0, min(999, Int(frameRate.rounded())))
+            rateShownAt = now
+        }
+        return String(shownRate)
+    }
+
+    /// The counter, drawn over the coloured frame and under the tube.
+    ///
+    /// Its own quad in screen space, because the grid it used to live in has no
+    /// fixed screen position once the rain has depth — see the comment on
+    /// `counterVertex`.
+    private func encodeCounter(into target: MTLTexture,
+                               commandBuffer: MTLCommandBuffer) {
+        guard config.fpsCounter else { return }
+        let text = rateText()
+        let indices = text.compactMap { clockIndex[$0] }
+        guard indices.count == text.count, !indices.isEmpty else { return }
+
+        var u = CounterUniformsSwift()
+        u.atlasGrid = clockGrid
+        u.atlasSize = SIMD2(Float(clockMSDF.width), Float(clockMSDF.height))
+        // The same range the atlases were built with; see `msdfPxRange`.
+        u.pxRange = 4
+        u.count = Float(min(4, indices.count))
+        for (position, index) in indices.prefix(4).enumerated() {
+            u.digits[position] = Float(index)
+        }
+
+        // A digit is square on screen, so its width is its height corrected for
+        // the shape of the target rather than a second setting nobody wants.
+        let height = Float(max(0.001, config.fpsSize))
+        let width = height * Float(target.height) / Float(max(1, target.width))
+        u.cellSize = SIMD2(width, height)
+
+        // The inset counts the counter's own glyphs, not the rain's cells: it
+        // then means the same thing at any column count, which is the whole
+        // point of the counter having a size of its own.
+        let inset = Float(max(0, config.fpsInset))
+        let block = width * u.count
+        let corner = config.fpsCorner.lowercased()
+        let left = corner.contains("left")
+        let bottom = corner.contains("bottom")
+        u.origin = SIMD2(left ? inset * width : 1 - inset * width - block,
+                         bottom ? 1 - inset * height - height : inset * height)
+        u.color = counterColor()
+
+        let pass = MTLRenderPassDescriptor()
+        pass.colorAttachments[0].texture = target
+        pass.colorAttachments[0].loadAction = .load
+        pass.colorAttachments[0].storeAction = .store
+        guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: pass) else {
+            return
+        }
+        encoder.setRenderPipelineState(counterPipeline)
+        encoder.setVertexBytes(&u, length: MemoryLayout<CounterUniformsSwift>.stride, index: 0)
+        encoder.setFragmentBytes(&u, length: MemoryLayout<CounterUniformsSwift>.stride, index: 0)
+        encoder.setFragmentTexture(clockMSDF, index: 0)
+        encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
+        encoder.endEncoding()
+    }
+
+    /// The clock's own colour rule, applied on the processor so the pass needs
+    /// no palette texture: `cursor` is the cursor colour, usually white, and
+    /// `palette` is the brightest colour the rain has.
+    private func counterColor() -> SIMD3<Float> {
+        if config.clockColorSource == "cursor" {
+            let c = config.cursorColor
+            return SIMD3(Float(c.r), Float(c.g), Float(c.b))
+        }
+        guard let brightest = config.palette.max(by: { $0.at < $1.at })?.color else {
+            return SIMD3(1, 1, 1)
+        }
+        return SIMD3(Float(brightest.r), Float(brightest.g), Float(brightest.b))
     }
 
     /// Live path.

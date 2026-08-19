@@ -1043,17 +1043,29 @@ line so that adding it does not shrink the time.
 ### The frame-rate counter
 
 `fpsCounter=true` puts a frame-rate readout in a corner — `fpsCorner` picks
-which (`topRight`, `topLeft`, `bottomRight`, `bottomLeft`) and `fpsInset` says
-how many cells in from it, on both sides. It sits with the clock in the panel
-because it is the same machinery: a number written into the rain's grid in the
-clock's typeface and the clock's colour.
+which (`topRight`, `topLeft`, `bottomRight`, `bottomLeft`), `fpsSize` is how
+tall a digit is as a share of the screen, and `fpsInset` is how far in from the
+corner it sits, counted in the counter's own glyphs. It is set in the clock's
+face and the clock's colour, which is why it lives with the clock in the panel.
 
-Two things about it are deliberate. It is smoothed over about half a second
-and read out only twice a second, because the grid is rasterised only when what
-it says changes — a number twitching between 59 and 60 would put the rasteriser
-back on the frame-rate treadmill the throttle exists to keep it off. And
-nothing is drawn over the top of it: the clock and the phrases merge by
-whichever says more, but an instrument a message can sit on is no instrument.
+**It is not grid text, and it cannot be.** The first version wrote it into the
+rain's grid like the clock, and that works only while the rain is flat. In the
+corridor each *column* takes its depth from a hash of its own x, so a
+horizontal string spans columns at three different depths: the counter was not
+misplaced in 3D, it was torn into three digits scattered at three distances,
+each drifting towards the lens and wrapping. The clock's answer there — write
+it down one column — is no answer for an instrument that has to stay put.
+
+So it is its own render pass: four vertices, its own rectangle, sampling the
+clock's atlas through the same `sampleGlyphCoverage` the rain uses. It is
+encoded after the colouring pass and before the CRT, so scanlines, curvature
+and phosphor all reach it and it reads as part of the picture. Additive, like
+every other glyph in this app.
+
+The reading is smoothed over about half a second and held for another half
+before it changes — not for the renderer's sake, which now pays the same
+whatever the number is, but because a figure flickering between 59 and 60 sixty
+times a second cannot be read at all.
 
 ## Clicking
 

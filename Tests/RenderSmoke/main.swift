@@ -2369,5 +2369,115 @@ if let amber = renderFrame(darkTube + "0.5&crtAfterglowColor=1,0.6,0.1",
 }
 
 print("")
+print("— the frame-rate counter —")
+//
+// Pairs of frames at the same moment with the counter on and off. The rain is
+// deterministic, so everything but the counter cancels and what is left is the
+// counter alone. That is the only way to see a readout twenty pixels tall
+// against a screenful of glyphs.
+
+func counterFrame(_ link: String) -> CGImage? {
+    let config = ConfigParams.build(link: link).config
+    guard let renderer = RainRenderer(layer: nil, config: config) else { return nil }
+    return renderer.renderOffscreen(width: 480, height: 300, time: 6, warmupFrames: 120)
+}
+
+/// How much brighter a region is with the counter on than with it off.
+func counterGain(_ link: String, x: ClosedRange<Double>,
+                 y: ClosedRange<Double>) -> Double? {
+    guard let lit = counterFrame(link + "&fpsCounter=true"),
+          let dark = counterFrame(link + "&fpsCounter=false"),
+          let a = meanBrightness(lit, x: x, y: y),
+          let b = meanBrightness(dark, x: x, y: y) else { return nil }
+    return a - b
+}
+
+// Big digits, so a 480x300 test frame has something to measure. The corner
+// windows are the block itself and the corner opposite it.
+let counterLink = "numColumns=60&fpsSize=0.12&fpsInset=1"
+let upperRight = (x: 0.55...0.99, y: 0.01...0.45)
+let lowerLeft = (x: 0.01...0.45, y: 0.55...0.99)
+
+checks += 1
+if let here = counterGain(counterLink, x: upperRight.x, y: upperRight.y),
+   let there = counterGain(counterLink, x: lowerLeft.x, y: lowerLeft.y),
+   here > 0.002, abs(there) < 0.0005 {
+    print(String(format: "✓ %-34@ +%.4f here, %+.4f opposite",
+                 "the counter is drawn in flat rain" as NSString, here, there))
+} else {
+    failures += 1
+    print("✗ the counter is not drawn in flat rain")
+}
+
+// The one this whole pass exists for. In the corridor a column takes its depth
+// from a hash of its own x, so grid text spanning columns is torn across three
+// distances — which is what the counter used to be, and why it had to stop
+// being grid text.
+checks += 1
+if let here = counterGain(counterLink + "&volumetric=true",
+                          x: upperRight.x, y: upperRight.y), here > 0.002 {
+    print(String(format: "✓ %-34@ +%.4f", "and in volumetric 3D" as NSString, here))
+} else {
+    failures += 1
+    print("✗ the counter is not drawn in volumetric 3D")
+}
+
+// And through the tube, since it is encoded before the CRT pass rather than
+// over the top of it.
+checks += 1
+if let here = counterGain(counterLink + "&crt=true", x: upperRight.x, y: upperRight.y),
+   here > 0.002 {
+    print(String(format: "✓ %-34@ +%.4f", "and inside the tube" as NSString, here))
+} else {
+    failures += 1
+    print("✗ the counter does not survive the tube")
+}
+
+checks += 1
+if let moved = counterGain(counterLink + "&fpsCorner=bottomLeft",
+                           x: lowerLeft.x, y: lowerLeft.y),
+   let vacated = counterGain(counterLink + "&fpsCorner=bottomLeft",
+                             x: upperRight.x, y: upperRight.y),
+   moved > 0.002, abs(vacated) < 0.0005 {
+    print(String(format: "✓ %-34@ +%.4f there, %+.4f where it was",
+                 "it goes to the corner asked for" as NSString, moved, vacated))
+} else {
+    failures += 1
+    print("✗ fpsCorner does not move the counter")
+}
+
+// The inset is counted in the counter's own glyphs, so a large one has to
+// clear the outermost band of the corner entirely.
+checks += 1
+// A digit at this size is 0.075 of the width and 0.12 of the height, so one
+// glyph in puts the block at y 0.12…0.24 and four puts it at 0.48…0.60. This
+// window holds the first and none of the second.
+let nearCorner = (x: 0.65...0.95, y: 0.08...0.28)
+if let tight = counterGain(counterLink, x: nearCorner.x, y: nearCorner.y),
+   let loose = counterGain("numColumns=60&fpsSize=0.12&fpsInset=4",
+                           x: nearCorner.x, y: nearCorner.y),
+   tight > 0.002, abs(loose) < 0.0005 {
+    print(String(format: "✓ %-34@ +%.4f at 1 glyph, %+.4f at 4",
+                 "the inset is obeyed" as NSString, tight, loose))
+} else {
+    failures += 1
+    print("✗ fpsInset does not move the counter inward")
+}
+
+// Twice the height is twice the width as well, so about four times the light.
+checks += 1
+if let small = counterGain("numColumns=60&fpsSize=0.06&fpsInset=1",
+                           x: upperRight.x, y: upperRight.y),
+   let large = counterGain("numColumns=60&fpsSize=0.12&fpsInset=1",
+                           x: upperRight.x, y: upperRight.y),
+   small > 0.0005, large / small > 2.5 {
+    print(String(format: "✓ %-34@ x%.1f for twice the height",
+                 "size does what it says" as NSString, large / small))
+} else {
+    failures += 1
+    print("✗ fpsSize does not change how much is drawn")
+}
+
+print("")
 print("\(checks - failures)/\(checks) render checks passed")
 exit(failures == 0 ? 0 : 1)

@@ -290,8 +290,16 @@ struct MatrixConfig {
     var fpsCounter = false
     /// Which corner: topLeft | topRight | bottomLeft | bottomRight.
     var fpsCorner = "topRight"
-    /// How many cells in from that corner, on both sides. A counter hard
-    /// against the edge is the first thing a curved tube throws away.
+    /// How large a digit is, as a share of the screen's height.
+    ///
+    /// Its own size rather than the rain's cell size, because the counter is
+    /// drawn in screen space and the rain's cells have no size there once the
+    /// rain has depth. The default is about one rain glyph at eighty columns,
+    /// which is where it started.
+    var fpsSize: Double = 0.025
+    /// How many of the counter's own glyphs in from that corner, on both
+    /// sides. A counter hard against the edge is the first thing a curved tube
+    /// throws away.
     var fpsInset: Double = 2
     /// Seconds between appearances. 0 keeps it on screen, which is what a
     /// clock is usually for.

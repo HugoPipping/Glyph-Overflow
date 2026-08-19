@@ -36,6 +36,7 @@ final class ClockWindow: NSObject, NSWindowDelegate {
     private var colorPopup: NSPopUpButton!
     private var fpsCheck: NSButton!
     private var fpsCornerPopup: NSPopUpButton!
+    private var fpsSizeSlider: ValueSlider!
     private var fpsInsetSlider: ValueSlider!
     private var warningLabel: NSTextField!
 
@@ -168,14 +169,21 @@ final class ClockWindow: NSObject, NSWindowDelegate {
         fpsCheck.toolTip = "How many frames the rain is drawing each second, smoothed "
             + "over about half a second and read out twice a second. It sits in its "
             + "corner and stays there: no schedule, no fade, and nothing is drawn over "
-            + "the top of it."
+            + "the top of it. Drawn before the tube, so it takes the scanlines and the "
+            + "curvature along with everything else."
         fpsCornerPopup = form.popup("Corner", ClockWindow.corners, "fpsCornerPopup")
-        fpsCornerPopup.toolTip = "Which corner of what is actually on screen — not of "
-            + "the grid, most of which a wide display never shows."
-        fpsInsetSlider = form.slider("Inset (cells)", "fpsInset", min: 0, max: 12,
+        fpsCornerPopup.toolTip = "Which corner of the screen. The counter is drawn in "
+            + "screen space rather than into the rain's grid, so a corner is a corner "
+            + "in every mode — in 3D a grid cell has no fixed place to be."
+        fpsSizeSlider = form.slider("Size", "fpsSize", min: 0.01, max: 0.15, decimals: 3)
+        fpsSizeSlider.toolTip = "How tall a digit is, as a share of the screen. Its own "
+            + "size rather than the rain's, which has none once the rain has depth. "
+            + "The default is about one rain glyph at eighty columns."
+        fpsInsetSlider = form.slider("Inset (glyphs)", "fpsInset", min: 0, max: 12,
                                      decimals: 0)
-        fpsInsetSlider.toolTip = "How many glyphs in from the corner, on both sides. "
-            + "Hard against the edge is the first thing a curved tube throws away."
+        fpsInsetSlider.toolTip = "How far in from the corner, counted in the counter's "
+            + "own glyphs, on both sides. Hard against the edge is the first thing a "
+            + "curved tube throws away."
 
         warningLabel = NSTextField(labelWithString: "")
         warningLabel.font = .systemFont(ofSize: 11)
@@ -227,8 +235,10 @@ final class ClockWindow: NSObject, NSWindowDelegate {
         let cornerName = ClockWindow.cornerValues
             .first { $0.value == config.fpsCorner }?.key ?? "upper right"
         fpsCornerPopup.selectItem(withTitle: cornerName)
+        fpsSizeSlider.value = config.fpsSize
         fpsInsetSlider.value = config.fpsInset
         form.inUse(fpsCornerPopup, config.fpsCounter)
+        fpsSizeSlider.isInUse = config.fpsCounter
         fpsInsetSlider.isInUse = config.fpsCounter
 
         // Shape style needs the grid to be fine enough to make a letter out of,

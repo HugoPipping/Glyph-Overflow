@@ -1142,6 +1142,73 @@ fragment float4 blitFragment(ScreenVaryings in [[stage_in]],
     return float4(tex.sample(linearSampler, in.uv).rgb, 1.0);
 }
 
+// MARK: - The frame-rate counter
+//
+// The one piece of text in this app that is not written into the rain's grid,
+// and it cannot be. A grid cell has a fixed place on screen only while the rain
+// is flat: in the corridor each *column* takes its depth from a hash of its own
+// x, so a horizontal string spans columns at different depths and the counter
+// is not misplaced but torn into digits scattered at three distances, each
+// drifting towards the lens and wrapping. The clock's answer in 3D — write it
+// down one column — is no answer for an instrument that has to stay put.
+//
+// So it is an overlay: its own quad, its own place, the same in every mode.
+// Drawn before the tube, so scanlines, curvature and phosphor reach it and it
+// reads as part of the picture rather than bolted to the front of it.
+
+struct CounterUniforms {
+    float2 origin;      // top-left of the block, in screen uv
+    float2 cellSize;    // one digit, in screen uv
+    float2 atlasGrid;   // cells across and down the clock's atlas
+    float2 atlasSize;   // its size in pixels, for the sharpening term
+    float4 digits;      // atlas cell index per character, -1 for none
+    float3 color;
+    float count;        // how many of `digits` are real
+    float pxRange;
+};
+
+/// Four corners of the counter's own rectangle. No fullscreen triangle: the
+/// counter covers a hundredth of the screen and there is no reason to shade
+/// the rest of it.
+vertex ScreenVaryings counterVertex(uint vertexID [[vertex_id]],
+                                    constant CounterUniforms &u [[buffer(0)]]) {
+    // A triangle strip: (0,0) (1,0) (0,1) (1,1).
+    float2 corner = float2(float(vertexID & 1), float((vertexID >> 1) & 1));
+    float2 size = float2(u.cellSize.x * u.count, u.cellSize.y);
+    float2 uv = u.origin + corner * size;
+
+    ScreenVaryings out;
+    // uv has v = 0 at the top, so the clip-space y is flipped back.
+    out.position = float4(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 0.0, 1.0);
+    // Carried through in cells rather than in uv: the fragment wants to know
+    // which digit it is in and where inside it, and nothing else.
+    out.uv = corner * float2(u.count, 1.0);
+    return out;
+}
+
+fragment float4 counterFragment(ScreenVaryings in [[stage_in]],
+                                constant CounterUniforms &u [[buffer(0)]],
+                                texture2d<float> clockMSDF [[texture(0)]]) {
+    float2 cellPos = in.uv;
+    int digit = int(floor(cellPos.x));
+    if (digit < 0 || digit >= int(u.count)) { discard_fragment(); }
+
+    float index = u.digits[digit];
+    if (index < 0.0) { discard_fragment(); }
+
+    // Measured from the continuous coordinate, never from the fract: see
+    // `sampleGlyphCoverage`, whose comment explains what taking fwidth of a
+    // fract does to every cell seam.
+    float2 atlasStep = fwidth(cellPos) / u.atlasGrid;
+    float2 local = float2(fract(cellPos.x), cellPos.y);
+
+    float coverage = sampleGlyphCoverage(clockMSDF, local,
+                                         getSymbolUV(index, u.atlasGrid),
+                                         u.atlasGrid, u.atlasSize,
+                                         u.pxRange, atlasStep);
+    return float4(u.color * coverage, coverage);
+}
+
 // MARK: - Blurring a whole sheet
 //
 // A faux-3D sheet is out of focus *as a whole*, so there is nothing per-pixel

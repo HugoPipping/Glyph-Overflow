@@ -295,6 +295,7 @@ enum ConfigParams {
         // Twenty cells in from a corner is already most of a small grid; past
         // that the counter would be hiding behind the rain in the middle.
         t["fpsInset"] = number("fpsInset", lo: 0, hi: 20) { c, v in c.fpsInset = v }
+        t["fpsSize"] = number("fpsSize", lo: 0.005, hi: 0.3) { c, v in c.fpsSize = v }
         t["clockOrientation"] = text("clockOrientation") { c, v in c.clockOrientation = v }
         t["clockDateSize"] = number("clockDateSize", lo: 0.1, hi: 1.5) { c, v in
             c.clockDateSize = v
@@ -601,7 +602,7 @@ enum ConfigParams {
         "fontFamily", "fontFile", "glyphs", "glyphBold", "glyphLetterSize",
         "effectImage",
         "clickRipples", "clickRipplesAtPointer", "clickRippleSpeed",
-        "fpsCounter", "fpsCorner", "fpsInset",
+        "fpsCounter", "fpsCorner", "fpsInset", "fpsSize",
         "clock", "clockStyle", "clock24", "clockSeconds", "clockDate", "clockSize",
         "clockPosition", "clockOrientation", "clockDateSize", "clockDateGap",
         "clockEvery", "clockHold",
