@@ -74,10 +74,12 @@ let valueFields = fields.filter { $0.identifier?.rawValue.hasPrefix("value-") ==
 // effect and the glyph rotation moved into the Glyph set window.
 check("three popups", popups.count == 3,
       "found \(popups.count)")
-// Fifteen. Eleven once the five that only mean anything in volumetric mode
+// Fourteen. Eleven once the five that only mean anything in volumetric mode
 // moved to the 3D window, plus four the original had all along and nobody had
-// put a control on: film grain, glow size, head brightness and render scale.
-check("fifteen sliders", sliders.count == 15, "found \(sliders.count)")
+// put a control on — film grain, glow size, head brightness and render scale —
+// less the ripple speed, which went to the Ripples window with the rest of the
+// ripple settings when there came to be six of them.
+check("fourteen sliders", sliders.count == 14, "found \(sliders.count)")
 check("an editable value field for every slider", valueFields.count == sliders.count,
       "\(valueFields.count) fields for \(sliders.count) sliders")
 // Every slider in every other window carries one of these. This page had none
@@ -524,6 +526,7 @@ let ownWindows: [(String, NSWindow)] = [
     ("faux 3D", LayersWindow().window),
     ("screen", ScreenWindow().window),
     ("glyph set", GlyphSetWindow().window),
+    ("ripples", RipplesWindow().window),
 ]
 
 for (name, ownWindow) in ownWindows {

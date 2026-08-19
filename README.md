@@ -1067,20 +1067,46 @@ before it changes — not for the renderer's sake, which now pays the same
 whatever the number is, but because a figure flickering between 59 and 60 sixty
 times a second cannot be read at all.
 
-## Clicking
+## Ripples
 
-Off by default. `clickRipples=true` makes a click send a ripple through the
-rain. With `clickRipplesAtPointer=false` each click starts somewhere new at
-random instead — always the same spot stops being interesting on the second
-click. `clickRippleSpeed` multiplies how fast the ring travels; a slow ring is
-given proportionally longer to live, so it still reaches the edge of the screen
-before it fades. The ring takes its shape from the version's own ripples, or a
-circle if that version has none.
+**Ripples…** in the settings panel. Two different things are drawn here.
 
-The screensaver never sees a click — one dismisses it — so this is for the app
-and the full screen view. There, a **double click** goes full screen and back.
-Any key still leaves full screen, whatever the click settings are, so there is
-no way to get stuck in it.
+The **ring** is this app's own: one expanding hoop of lit cells in the rain's
+grid, one cell thick, fading as it goes. It takes its shape from the version's
+own ripples, or a circle if that version has none.
+
+The **wave** is Rezmason's, lifted out of the mirror effect — `sin(t·40)/t`,
+where `t` is the distance from the centre minus how far the front has
+travelled. That is a sinc, so it is not one ring but a *train* of them, loudest
+at the front and falling away as 1/t on both sides; and it is used twice over,
+to nudge where the picture is sampled and to lift its brightness. The two
+together are what make it read as water rather than as a lit hoop.
+`clickRippleStyle=ring|wave|both`, and `clickWaveStrength` scales both halves
+together, so turning it down gives a gentle swell rather than a weak pulse.
+
+One deviation follows from taking it out of the mirror. The original ripples
+the code alone, over a still webcam image; this is drawn over the finished
+frame, so it ripples whatever the effect drew, background photograph included.
+Water over the glass rather than water in the code — the better answer once
+there is no camera to be the real layer behind it. It is its own render pass,
+and it is not encoded at all while nothing is rippling, so it costs nothing to
+leave switched on.
+
+**What sets one off.** `clickRipples=true` answers a click, and
+`clickRipplesAtPointer=false` starts each one somewhere new at random instead —
+always the same spot stops being interesting on the second click.
+`autoRippleEvery` is seconds between ripples that set themselves off with
+nothing clicked, jittered a fifth either way so they do not arrive like a
+metronome. That last one matters more than it looks: **the installed
+screensaver never sees a click**, because one dismisses it, so an interval is
+the only way it can ever show a ripple. Clicks are for the app and the full
+screen view, where a **double click** goes full screen and back. Any key still
+leaves full screen, whatever the ripple settings are, so there is no way to get
+stuck in it.
+
+`clickRippleSpeed` sets the pace of both kinds. A slow ring is given
+proportionally longer to live, so it still reaches the edge of the screen
+before it fades; the wave needs no such help, since its own 1/t falloff ends it.
 
 ## Glyphs from any font
 

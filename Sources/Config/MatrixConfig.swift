@@ -203,6 +203,23 @@ struct MatrixConfig {
     /// speed still sets the baseline, so 1 means "the same as this version's
     /// automatic ripples".
     var clickRippleSpeed: Double = 1
+    /// What a click looks like: `ring` | `wave` | `both`.
+    ///
+    /// `ring` is the expanding hoop of lit cells this app has always drawn, and
+    /// stays the default so nothing saved changes. `wave` is the one the
+    /// original's mirror effect answers a click with — a train of concentric
+    /// rings that nudges the picture as well as brightening it, and reads as
+    /// water. `both` fires them together.
+    var clickRippleStyle = "ring"
+    /// How hard the wave pushes. 1 is the original's own figure.
+    var clickWaveStrength: Double = 1
+    /// Average seconds between ripples that set themselves off, with no click.
+    ///
+    /// 0 is never. The gap is jittered either side of this so they do not
+    /// arrive like a metronome, and each one lands somewhere new — the same
+    /// spot twice stops being interesting the second time. What they look like
+    /// is `clickRippleStyle`, the same as a click's.
+    var autoRippleEvery: Double = 0
 
     // MARK: Faux 3D
     //

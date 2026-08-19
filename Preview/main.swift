@@ -59,9 +59,26 @@ if let outputPath = argValue("--capture"), !CommandLine.arguments.contains("--se
     let wantAtlas = CommandLine.arguments.contains("--atlas")
     let wantGlint = CommandLine.arguments.contains("--glint")
 
-    let rendered = wantAtlas
-        ? renderer.renderAtlas(width: width, height: height, glint: wantGlint)
-        : renderer.renderOffscreen(width: width, height: height, time: time, warmupFrames: warmup)
+    // --click 0.5,0.5 --clickAgo 0.4 sets off a ripple part way through, which
+    // is the only way to capture one: a still frame cannot be clicked. The
+    // rain is stepped up to the moment of the click, the click is recorded,
+    // and the rest of the frames carry the ripple outward from it.
+    let clickAt = (argValue("--click") ?? "").split(separator: ",").compactMap { Float($0) }
+    let clickAgo = Float(argValue("--clickAgo") ?? "") ?? 0.4
+
+    var rendered: CGImage?
+    if wantAtlas {
+        rendered = renderer.renderAtlas(width: width, height: height, glint: wantGlint)
+    } else if clickAt.count == 2, time > clickAgo {
+        _ = renderer.renderOffscreen(width: width, height: height,
+                                     time: time - clickAgo, warmupFrames: warmup)
+        renderer.addClickRipple(at: SIMD2(clickAt[0], clickAt[1]))
+        rendered = renderer.renderOffscreen(width: width, height: height,
+                                            time: time, warmupFrames: max(2, warmup / 10))
+    } else {
+        rendered = renderer.renderOffscreen(width: width, height: height,
+                                            time: time, warmupFrames: warmup)
+    }
 
     guard let image = rendered else {
         FileHandle.standardError.write(Data("capture failed: offscreen render returned nil\n".utf8))

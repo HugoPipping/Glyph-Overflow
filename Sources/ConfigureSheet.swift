@@ -36,7 +36,7 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
     // carried the grey note that went, so shrinking by its 18 points walked the
     // right column into the buttons along the bottom. The taller of the two
     // sets the height.
-    private static let windowHeight: CGFloat = 760
+    private static let windowHeight: CGFloat = 790
     private static let leftMargin: CGFloat = 20
     private static let labelWidth: CGFloat = 150
     private static let controlX: CGFloat = 180
@@ -45,8 +45,6 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
     private static let previewWidth: CGFloat = 350
 
     private var versionPopup: NSPopUpButton!
-    private var clickRippleCheck: NSButton!
-    private var clickAtPointerCheck: NSButton!
     private var introCheck: NSButton!
     private var linkField: NSTextField!
     private var extraField: NSTextField!
@@ -159,17 +157,6 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
                       + "Below 1 is softer and cheaper — the lever to pull on an old "
                       + "machine. Above 1 costs more and buys very little."),
 
-        // The knob stops at 1, where the default sits, because everything worth
-        // watching is below it — a ripple faster than the film's is a flicker.
-        // 0.05 rather than 0 at the left because that is the parameter's own
-        // floor, and a knob that can reach a value the config then refuses is
-        // a knob that lies. Both ends of the range are still typeable.
-        SliderSpec(key: "clickRippleSpeed", title: "Ripple speed", min: 0.05, max: 1, decimals: 2,
-                   read: { $0.clickRippleSpeed }, group: "Clicking",
-                   tip: "How fast the ring travels outward from the click. A multiplier: "
-                      + "1 is the speed the ripple was drawn at, and the box will take "
-                      + "more than the knob reaches."),
-
         SliderSpec(key: "backgroundDim", title: "Dim", min: 0, max: 1, decimals: 2,
                    read: { $0.backgroundDim }, column: .right,
                    tip: "Darkens the picture behind the rain. At 1 it is black."),
@@ -221,6 +208,7 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
     private static var handledKeys: Set<String> {
         Set(["version", "volumetric", "skipIntro",
              "clickRipples", "clickRipplesAtPointer", "clickRippleSpeed",
+             "clickRippleStyle", "clickWaveStrength", "autoRippleEvery",
              "background", "paletteFromBackground", "url",
              "cursorRGB", "cursorColor", "cursorHSL",
              "glintRGB", "glintColor", "glintHSL",
@@ -337,10 +325,6 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
             if spec.group != currentGroup {
                 currentGroup = spec.group
                 y -= 6
-                // The two ripple checkboxes belong with the speed they govern,
-                // rather than up among the glyph-set switches where they used
-                // to sit.
-                if spec.group == "Clicking" { addClickChecks(at: &y, in: content) }
             }
             addSliderRow(spec, at: y, labelX: ConfigureSheet.leftMargin,
                          labelWidth: ConfigureSheet.labelWidth,
@@ -354,31 +338,6 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
 
     // The heading and note helpers that used to live here are gone with the
     // last of their callers. Nothing on this page is grey small print now.
-
-    private func addClickChecks(at y: inout CGFloat, in content: NSView) {
-        let cx = ConfigureSheet.controlX
-        // What the note under here used to say is in the checkbox's own tooltip
-        // now: a line of grey type on the page costs everyone the room, and the
-        // one person wondering can hover.
-        clickRippleCheck = NSButton(checkboxWithTitle: "Ripple on click",
-                                    target: self, action: #selector(controlChanged(_:)))
-        clickRippleCheck.identifier = .init("clickRippleCheck")
-        clickRippleCheck.toolTip = "Clicking sends a ripple through the rain. In the full "
-            + "screen view a double click goes full screen and back. A click never reaches "
-            + "the screensaver itself — one dismisses it — so this is for the app and the "
-            + "full screen view."
-        clickRippleCheck.frame = NSRect(x: cx, y: y, width: 140, height: 22)
-        content.addSubview(clickRippleCheck)
-
-        clickAtPointerCheck = NSButton(checkboxWithTitle: "at pointer",
-                                       target: self, action: #selector(controlChanged(_:)))
-        clickAtPointerCheck.identifier = .init("clickAtPointerCheck")
-        clickAtPointerCheck.toolTip = "Start the ripple where the pointer is. With this off, "
-            + "each click starts somewhere new at random."
-        clickAtPointerCheck.frame = NSRect(x: cx + 145, y: y, width: 100, height: 22)
-        content.addSubview(clickAtPointerCheck)
-        y -= 26
-    }
 
     /// One slider row: label, slider, editable value, reset button.
     private func addSliderRow(_ spec: SliderSpec, at y: CGFloat,
@@ -625,9 +584,12 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
         windowButton("Glyph set…", "glyphSetButton", #selector(showGlyphSet(_:)),
                      "What the rain is made of, and how a glyph is drawn",
                      column: 1, row: 2)
+        windowButton("Ripples…", "ripplesButton", #selector(showRipples(_:)),
+                     "Rings and waves through the rain, on a click or on their own",
+                     column: 0, row: 3)
 
-        // Three rows now, not two.
-        y -= 74
+        // Four rows now.
+        y -= 104
 
         let backgroundHeading = NSTextField(labelWithString: "Background picture")
         backgroundHeading.frame = NSRect(x: px, y: y, width: pw, height: 18)
@@ -732,6 +694,10 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
 
     @objc private func showScreen(_ sender: Any) {
         ScreenWindow.show()
+    }
+
+    @objc private func showRipples(_ sender: Any) {
+        RipplesWindow.show()
     }
 
     @objc private func chooseBackgroundImage(_ sender: Any) {
@@ -848,9 +814,6 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
             ConfigureSheet.versions.contains(version) ? version : "classic")
 
         introCheck.state = config.skipIntro ? .off : .on
-        clickRippleCheck.state = config.clickRipples ? .on : .off
-        clickAtPointerCheck.state = config.clickRipplesAtPointer ? .on : .off
-        setInUse(clickAtPointerCheck, config.clickRipples)
 
         let source = ConfigureSheet.backgroundSources.contains(config.background)
             ? config.background : "none"
@@ -966,11 +929,6 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
 
         } else if sender == introCheck {
             settings.set("skipIntro", introCheck.state == .on ? "false" : "true")
-        } else if sender == clickRippleCheck {
-            settings.set("clickRipples", clickRippleCheck.state == .on ? "true" : nil)
-        } else if sender == clickAtPointerCheck {
-            settings.set("clickRipplesAtPointer",
-                         clickAtPointerCheck.state == .on ? nil : "false")
         } else if sender == backgroundPopup {
             let source = backgroundPopup.titleOfSelectedItem ?? "none"
             settings.set("background", source == "none" ? nil : source)

@@ -1142,6 +1142,56 @@ fragment float4 blitFragment(ScreenVaryings in [[stage_in]],
     return float4(tex.sample(linearSampler, in.uv).rgb, 1.0);
 }
 
+// MARK: - The click wave
+//
+// Rezmason's mirror effect answers a click with something quite unlike our
+// expanding ring: `sin(t * 40) / t`, where t is the distance from the click
+// minus how far the wavefront has travelled. That is a sinc, so it is not one
+// ring but a *train* of them, loudest at the front and falling away as 1/t on
+// both sides — and it is used twice over, to nudge where the picture is
+// sampled and to lift its brightness. The two together are what make it read
+// as water rather than as a lit hoop.
+//
+// Lifted out of the mirror pass and applied to the finished frame instead, so
+// it works under every effect rather than only the one with a camera in it.
+// One deviation follows from that: the original ripples the code alone, over a
+// still webcam image, while this ripples everything the colouring pass drew,
+// background picture included. Water over the glass rather than water in the
+// code — which is the better answer once there is no camera to be the "real"
+// layer behind it.
+
+struct WaveUniforms {
+    float3 clicks[5];   // x, y in screen uv with v down, and the moment
+    float time;
+    float aspectRatio;
+    float strength;
+    float speed;
+};
+
+fragment float4 clickWaveFragment(ScreenVaryings in [[stage_in]],
+                                  constant WaveUniforms &u [[buffer(0)]],
+                                  texture2d<float> tex [[texture(0)]]) {
+    float intensity = 0.0;
+    for (int i = 0; i < 5; i++) {
+        float3 click = u.clicks[i];
+        float distanceToClick = length((click.xy - in.uv) * float2(u.aspectRatio, 1.0));
+        float elapsedTime = clamp(u.time - click.z, -100.0, 100.0);
+        float t = distanceToClick - elapsedTime * 0.5 * u.speed;
+        // The original divides straight through by t, which is a divide by
+        // zero exactly on the wavefront. Never seen on a screen, because the
+        // wavefront is a circle of measure zero between two pixels — but an
+        // inf here would be a black or white pixel, so the denominator is held
+        // off zero and the sign kept.
+        float safe = abs(t) < 1e-4 ? (t < 0.0 ? -1e-4 : 1e-4) : t;
+        intensity += sin(t * 40.0) / safe;
+    }
+    intensity *= 0.2 * u.strength;
+
+    float2 uv = in.uv + intensity * 0.001;
+    float3 color = tex.sample(linearSampler, uv).rgb * (1.0 + intensity * 0.3);
+    return float4(max(color, 0.0), 1.0);
+}
+
 // MARK: - The frame-rate counter
 //
 // The one piece of text in this app that is not written into the rain's grid,

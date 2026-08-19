@@ -2479,5 +2479,110 @@ if let small = counterGain("numColumns=60&fpsSize=0.06&fpsInset=1",
 }
 
 print("")
+print("— rings and waves —")
+//
+// A ripple is a difference between two frames of the same rain, so these are
+// pairs again. Root-mean-square across the whole frame rather than a mean:
+// the wave brightens as much as it dims — a sinc averages to nothing — so a
+// mean would say a ripple that plainly bends the picture had done nothing at
+// all.
+
+func rms(_ a: CGImage, _ b: CGImage) -> Double? {
+    guard let one = pixels(a), let two = pixels(b), one.count == two.count else { return nil }
+    var total = 0.0
+    for i in stride(from: 0, to: one.count, by: 4) {
+        for channel in 0..<3 {
+            let d = (Double(one[i + channel]) - Double(two[i + channel])) / 255
+            total += d * d
+        }
+    }
+    return (total / Double(one.count / 4 * 3)).squareRoot()
+}
+
+/// Steps the rain to just before the moment, sets a ripple off if asked, and
+/// renders the rest. A still frame cannot be clicked, so this is the only way
+/// to see one.
+/// Every frame here goes the same way, clicked or not — two calls, stepped to
+/// the same moments. The rain is stateful, so a baseline rendered in one call
+/// while the clicked frame took two is not the same rain: the first version of
+/// this measured a difference of 0.059 between two frames that should have
+/// been identical, and every ripple below was being credited with it.
+func rippleFrame(_ link: String, click: SIMD2<Float>? = nil) -> CGImage? {
+    let config = ConfigParams.build(link: link).config
+    guard let renderer = RainRenderer(layer: nil, config: config) else { return nil }
+    _ = renderer.renderOffscreen(width: 320, height: 200, time: 5.6, warmupFrames: 140)
+    if let click { renderer.addClickRipple(at: click) }
+    return renderer.renderOffscreen(width: 320, height: 200, time: 6, warmupFrames: 10)
+}
+
+let quietLink = "numColumns=60&clickRipples=false"
+let waveLink = "numColumns=60&clickRipples=true&clickRipplesAtPointer=true"
+    + "&clickRippleStyle=wave"
+let ringLink = "numColumns=60&clickRipples=true&clickRipplesAtPointer=true"
+    + "&clickRippleStyle=ring"
+let clickCentre = SIMD2<Float>(0.5, 0.5)
+
+checks += 1
+if let plain = rippleFrame(quietLink, click: clickCentre),
+   let waved = rippleFrame(waveLink, click: clickCentre),
+   let moved = rms(plain, waved), moved > 0.01 {
+    print(String(format: "✓ %-34@ rms %.3f", "a click sets off a wave" as NSString, moved))
+} else {
+    failures += 1
+    print("✗ the wave does not change the picture")
+}
+
+// The two are different things, not two names for one: the ring lights cells
+// in the rain's grid, the wave bends the finished frame.
+checks += 1
+if let ringed = rippleFrame(ringLink, click: clickCentre),
+   let waved = rippleFrame(waveLink, click: clickCentre),
+   let apart = rms(ringed, waved), apart > 0.01 {
+    print(String(format: "✓ %-34@ rms %.3f", "and a ring is not a wave" as NSString, apart))
+} else {
+    failures += 1
+    print("✗ ring and wave draw the same thing")
+}
+
+// Turned down, still there — and turned to nothing, gone. Both matter: an
+// intensity that only worked at 1 would be a switch wearing a slider's clothes.
+checks += 1
+if let plain = rippleFrame(quietLink, click: clickCentre),
+   let half = rippleFrame(waveLink + "&clickWaveStrength=0.4", click: clickCentre),
+   let full = rippleFrame(waveLink + "&clickWaveStrength=1", click: clickCentre),
+   let none = rippleFrame(waveLink + "&clickWaveStrength=0", click: clickCentre),
+   let softly = rms(plain, half), let hard = rms(plain, full), let off = rms(plain, none),
+   softly > 0.004, hard > softly * 1.5, off < 0.002 {
+    print(String(format: "✓ %-34@ %.3f at 0.4, %.3f at 1, %.3f at 0",
+                 "intensity does what it says" as NSString, softly, hard, off))
+} else {
+    failures += 1
+    print("✗ clickWaveStrength does not scale the wave")
+}
+
+// Nobody clicked. This is the only kind the installed screensaver can show.
+checks += 1
+if let plain = rippleFrame(quietLink),
+   let alone = rippleFrame("numColumns=60&clickRippleStyle=wave&autoRippleEvery=0.5"),
+   let moved = rms(plain, alone), moved > 0.004 {
+    print(String(format: "✓ %-34@ rms %.3f", "ripples set themselves off" as NSString, moved))
+} else {
+    failures += 1
+    print("✗ autoRippleEvery never fires")
+}
+
+// And with nothing to set one off, the pass is not encoded at all: the frame
+// has to match one built with ripples switched off outright.
+checks += 1
+if let plain = rippleFrame(quietLink),
+   let armed = rippleFrame("numColumns=60&clickRipples=true&clickRippleStyle=wave"),
+   let same = rms(plain, armed), same < 0.001 {
+    print(String(format: "✓ %-34@ rms %.4f", "and cost nothing until one does" as NSString, same))
+} else {
+    failures += 1
+    print("✗ the wave pass changes the picture with no ripple running")
+}
+
+print("")
 print("\(checks - failures)/\(checks) render checks passed")
 exit(failures == 0 ? 0 : 1)

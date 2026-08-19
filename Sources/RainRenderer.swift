@@ -205,6 +205,17 @@ enum EndEffect {
 }
 
 /// Must match `struct BackgroundUniforms` in Rain.metal.
+/// Mirrors `WaveUniforms` in Rain.metal.
+struct WaveUniformsSwift {
+    var clicks = (SIMD3<Float>(0, 0, -1e9), SIMD3<Float>(0, 0, -1e9),
+                  SIMD3<Float>(0, 0, -1e9), SIMD3<Float>(0, 0, -1e9),
+                  SIMD3<Float>(0, 0, -1e9))
+    var time: Float = 0
+    var aspectRatio: Float = 1
+    var strength: Float = 1
+    var speed: Float = 1
+}
+
 /// Mirrors `CounterUniforms` in Rain.metal. The `float4` and `float3` are
 /// sixteen-byte aligned on both sides, so the two layouts agree member for
 /// member without padding written by hand.
@@ -428,6 +439,13 @@ final class RainRenderer {
     private let mirrorPipeline: MTLRenderPipelineState
     private let blitPipeline: MTLRenderPipelineState
     private let counterPipeline: MTLRenderPipelineState
+    private let wavePipeline: MTLRenderPipelineState
+    /// Somewhere for the colouring pass to write while the wave resamples it.
+    /// A pass cannot read the texture it is writing, and the wave reads every
+    /// pixel at an offset.
+    private var waveSource: MTLTexture?
+    private var waveTargetWidth = 0
+    private var waveTargetHeight = 0
     private let sheetBlurPipeline: MTLRenderPipelineState
     private let sheetCompositePipeline: MTLRenderPipelineState
     private let backgroundPipeline: MTLRenderPipelineState
@@ -836,7 +854,9 @@ final class RainRenderer {
               // picture. It is drawn into whatever the colouring pass wrote,
               // which is the tube's source when there is a tube.
               let p19 = pipeline("counterVertex", "counterFragment",
-                                 format: Self.screenFormat, additiveBlend: true)
+                                 format: Self.screenFormat, additiveBlend: true),
+              let p20 = pipeline("screenVertex", "clickWaveFragment",
+                                 format: Self.screenFormat)
         else {
             RainRenderer.fail("pipeline creation failed"); return nil
         }
@@ -848,6 +868,7 @@ final class RainRenderer {
         pictureHalvePipeline = p15; pictureBlurPipeline = p16
         sheetBlurPipeline = p17; sheetCompositePipeline = p18
         counterPipeline = p19
+        wavePipeline = p20
 
         // The tube. Built only when it is switched on, so a saver that never
         // uses it never compiles the pipelines or allocates the buffers. The
@@ -1294,18 +1315,55 @@ final class RainRenderer {
         // Not at the pointer means somewhere new each time. Always the middle
         // would make every click identical, which stops being interesting on
         // the second one. Kept off the very edge so the ring is worth seeing.
-        let centre = config.clickRipplesAtPointer
-            ? position
-            : SIMD2<Float>(.random(in: 0.15...0.85), .random(in: 0.15...0.85))
+        fire(at: config.clickRipplesAtPointer ? position : RainRenderer.somewhere())
+    }
+
+    private func fire(at centre: SIMD2<Float>) {
         clicks.append((centre, currentSimTime))
         // Five slots, matching the shader. The oldest ring is the faintest, so
         // dropping it is the least noticeable thing to do.
         if clicks.count > 5 { clicks.removeFirst(clicks.count - 5) }
     }
 
+    /// Off the very edge, so a ring has room to be seen before it leaves.
+    private static func somewhere() -> SIMD2<Float> {
+        SIMD2(.random(in: 0.15...0.85), .random(in: 0.15...0.85))
+    }
+
+    /// When the next ripple sets itself off. Negative means "not scheduled".
+    private var nextAutoRippleAt: Float = -1
+
+    /// Ripples nobody asked for.
+    ///
+    /// A click never reaches the installed screensaver — one dismisses it — so
+    /// without this the whole feature is for the app and the full screen view
+    /// only. Set an interval and the rain answers itself.
+    ///
+    /// The gap is jittered by a fifth either way so they do not arrive like a
+    /// metronome; the average is what was asked for.
+    private func advanceAutoRipples(simTime: Float) {
+        let every = Float(config.autoRippleEvery)
+        guard every > 0 else { nextAutoRippleAt = -1; return }
+        // Not on the very first frame: a ripple in the opening moment lands on
+        // rain that has barely started falling. And a jump backwards in time —
+        // a fresh renderer, or a preview restarting — reschedules rather than
+        // firing everything it thinks it missed.
+        if nextAutoRippleAt < 0 || simTime < nextAutoRippleAt - every * 1.2 {
+            nextAutoRippleAt = simTime + every * .random(in: 0.8...1.2)
+            return
+        }
+        guard simTime >= nextAutoRippleAt else { return }
+        fire(at: RainRenderer.somewhere())
+        nextAutoRippleAt = simTime + every * .random(in: 0.8...1.2)
+    }
+
     private func clickRippleUniforms() -> ClickRipplesUniforms {
         var u = ClickRipplesUniforms()
-        guard config.clickRipples else { return u }
+        guard ripplesArePossible else { return u }
+        // In wave style the ring is not drawn at all: the wave *is* what a
+        // click does. `both` keeps them together, which is the only reason
+        // this is a choice of three rather than a switch.
+        guard config.clickRippleStyle != "wave" else { return u }
 
         // Whatever shape the version's own ripples are, so a click looks like
         // it belongs. With ripples switched off there is no shape to borrow,
@@ -1655,6 +1713,7 @@ final class RainRenderer {
         uniforms.tick = Float(tick)
         paletteUniforms.time = time
         currentSimTime = time * Float(config.animationSpeed)
+        advanceAutoRipples(simTime: currentSimTime)
 
         // Aspect handling, from the original's setSize.
         let aspect = Float(target.width) / Float(max(1, target.height))
@@ -1858,8 +1917,19 @@ final class RainRenderer {
         // being shown on.
         let showing = config.crtFade(at: Double(time))
         let tube = crtActive(width: target.width, height: target.height, showing: showing)
+
+        // Where the colouring pass lands. The wave, when one is running, reads
+        // every pixel at an offset, so it cannot read the texture it writes:
+        // the colouring goes into a buffer of its own and the wave resamples it
+        // into whatever would have received it. Everything downstream — the
+        // counter, the tube — is untouched by the detour.
+        let simTime = time * Float(config.animationSpeed)
+        let colourInto = tube ? (crtSource ?? target) : target
+        let waveBuffer = waveIsLive(simTime: simTime)
+            ? waveTarget(width: target.width, height: target.height) : nil
+
         let colorPass = MTLRenderPassDescriptor()
-        colorPass.colorAttachments[0].texture = tube ? (crtSource ?? target) : target
+        colorPass.colorAttachments[0].texture = waveBuffer ?? colourInto
         colorPass.colorAttachments[0].loadAction = .clear
         colorPass.colorAttachments[0].storeAction = .store
         colorPass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)
@@ -1941,12 +2011,17 @@ final class RainRenderer {
             encoder.endEncoding()
         }
 
+        // --- water ---
+        if let waveBuffer {
+            encodeWave(from: waveBuffer, into: colourInto, commandBuffer: commandBuffer,
+                       simTime: simTime, aspect: aspect)
+        }
+
         // --- the instrument ---
         //
         // Over the coloured frame and under the tube, so the counter lives in
         // the picture: scanlines, curvature and phosphor all reach it.
-        encodeCounter(into: tube ? (crtSource ?? target) : target,
-                      commandBuffer: commandBuffer)
+        encodeCounter(into: colourInto, commandBuffer: commandBuffer)
 
         // --- the screen it is being shown on ---
         if tube {
@@ -1958,6 +2033,74 @@ final class RainRenderer {
     }
 
     // MARK: - The screen itself
+
+    // MARK: - The click wave
+
+    /// Whether a click is still worth drawing a wave for.
+    ///
+    /// The wave has no lifetime of its own — its 1/t falloff sees to that, the
+    /// way the original relies on — so the only question here is when it has
+    /// faded far enough to stop paying for the pass. Half a minute after a
+    /// click the wavefront is long gone and what is left is under a thousandth.
+    private func waveIsLive(simTime: Float) -> Bool {
+        guard ripplesArePossible, wavePlays else { return false }
+        return clicks.contains { simTime - $0.time < 30 && simTime >= $0.time }
+    }
+
+    /// Whether anything can set a ripple off: a click, or the interval that
+    /// fires them on its own.
+    private var ripplesArePossible: Bool {
+        config.clickRipples || config.autoRippleEvery > 0
+    }
+
+    private var wavePlays: Bool {
+        config.clickRippleStyle == "wave" || config.clickRippleStyle == "both"
+    }
+
+    /// The buffer the colouring pass writes into while the wave is running.
+    private func waveTarget(width: Int, height: Int) -> MTLTexture? {
+        if let existing = waveSource, waveTargetWidth == width, waveTargetHeight == height {
+            return existing
+        }
+        guard let made = makeRenderTarget(width: width, height: height,
+                                          format: Self.screenFormat) else { return nil }
+        waveSource = made
+        waveTargetWidth = width
+        waveTargetHeight = height
+        return made
+    }
+
+    private func encodeWave(from source: MTLTexture, into target: MTLTexture,
+                            commandBuffer: MTLCommandBuffer,
+                            simTime: Float, aspect: Float) {
+        var u = WaveUniformsSwift()
+        u.time = simTime
+        u.aspectRatio = aspect
+        u.strength = Float(max(0, config.clickWaveStrength))
+        u.speed = Float(max(0.01, config.clickRippleSpeed))
+
+        // The clicks are stored with y measured from the bottom, matching the
+        // `screenPos` the simulation passes work in; a screen pass has v = 0 at
+        // the top, so they are turned over here rather than in the shader.
+        var slots = [SIMD3<Float>](repeating: SIMD3(0, 0, -1e9), count: 5)
+        for (i, click) in clicks.suffix(5).enumerated() {
+            slots[i] = SIMD3(click.position.x, 1 - click.position.y, click.time)
+        }
+        u.clicks = (slots[0], slots[1], slots[2], slots[3], slots[4])
+
+        let pass = MTLRenderPassDescriptor()
+        pass.colorAttachments[0].texture = target
+        pass.colorAttachments[0].loadAction = .dontCare
+        pass.colorAttachments[0].storeAction = .store
+        guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: pass) else {
+            return
+        }
+        encoder.setRenderPipelineState(wavePipeline)
+        encoder.setFragmentBytes(&u, length: MemoryLayout<WaveUniformsSwift>.stride, index: 0)
+        encoder.setFragmentTexture(source, index: 0)
+        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+        encoder.endEncoding()
+    }
 
     /// Whether the tube is on and has somewhere to draw, building its buffers
     /// the first time and after a resize.

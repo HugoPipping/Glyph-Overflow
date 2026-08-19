@@ -157,6 +157,33 @@ enum ParameterReference {
                   values: "true or false", defaultValue: "true",
                   note: "Not in the original."),
 
+            Entry(name: "clickRippleStyle",
+                  summary: "What a ripple looks like. ring is this app's own expanding "
+                         + "hoop of lit glyphs; wave is the one the original's mirror "
+                         + "effect answers a click with — a train of concentric rings "
+                         + "that bends the picture as well as brightening it, and reads "
+                         + "as water; both fires them together.",
+                  values: "ring · wave · both", defaultValue: "ring",
+                  note: "The wave's maths is the original's, lifted out of the mirror "
+                      + "pass so it works under every effect. It is drawn over the "
+                      + "finished picture, so unlike the original it ripples the "
+                      + "background photograph too."),
+
+            Entry(name: "clickWaveStrength",
+                  summary: "How hard the wave pushes — the bend and the brightening "
+                         + "together.",
+                  values: "0 to 4", defaultValue: "1",
+                  note: "Not in the original, which has no control for it. 1 is the "
+                      + "figure its own shader uses."),
+
+            Entry(name: "autoRippleEvery",
+                  summary: "Average seconds between ripples that set themselves off, "
+                         + "with nothing clicked. 0 is never.",
+                  values: "0 to 600", defaultValue: "0",
+                  note: "Not in the original. The only kind the installed screensaver "
+                      + "can show, since a click dismisses it. The gap is jittered a "
+                      + "fifth either way so they do not arrive like a metronome."),
+
             Entry(name: "clickRippleSpeed",
                   summary: "How fast a click's ring expands, as a multiple of the "
                          + "version's own ripple speed.",
