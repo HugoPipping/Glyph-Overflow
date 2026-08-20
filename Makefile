@@ -241,8 +241,12 @@ test-atlas: $(BUILD)/test-atlas
 	@GLYPH_RESOURCES="$(PWD)/Resources" $(BUILD)/test-atlas
 
 # ---- standalone app ----------------------------------------------------
-# Same renderer, same settings, different container. Universal so friends on
-# Intel Macs can run it too.
+# Same renderer, same settings, different container.
+#
+# arm64 only, like everything else here. This comment used to claim the app was
+# universal, which it never was — every -target in this file says arm64 — and a
+# comment that describes a build nobody performs is worse than no comment: it
+# was read back as fact more than once.
 
 # The user-facing name has spaces; make cannot have spaces in a target, or it
 # splits them into three targets and builds everything three times. So the

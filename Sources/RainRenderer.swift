@@ -1253,6 +1253,10 @@ final class RainRenderer {
 
         let now = Double(time)
         textDirector.introEndsAt = introEndsAt
+        // The column introFragment gives an offset of -1, where every other
+        // column gets -2 or worse: it starts first and falls alone for a
+        // moment, and that is the drop the first message is written by.
+        textDirector.introFirstColumn = config.skipIntro ? nil : numColumns / 2
         // Last frame's cursors, fed in every frame. A cursor occupies a cell
         // for about one frame, so this cannot be throttled with the rest.
         textDirector.observe(cursors: cursorFlags, columns: numColumns, time: now)

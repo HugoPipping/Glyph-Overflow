@@ -1778,6 +1778,43 @@ check("but the intro may write the first message, when asked",
 check("and the clock waits even then", early.clock == 0,
       "\(early.clock) clock cells")
 
+// Written by *the* drop, not by *a* drop. The intro sends one column down
+// ahead of everything else; a message that takes whichever column the weights
+// liked appears off to one side while that drop falls somewhere else, which is
+// not the shot. Orientation is overridden on purpose: a horizontal phrase needs
+// a drop in every column it covers, and during the intro those columns do not
+// exist yet.
+var lockedConfig = writesFirst
+// Written by the rain, which is the only style a drop can write.
+lockedConfig.messageStyle = "glyphs"
+lockedConfig.messageReveal = "cursor"
+lockedConfig.messageOrientation = "horizontal"
+lockedConfig.messagePlacement = "centre"
+let lockedColumn = 17
+let lockedDirector = GridTextDirector(config: lockedConfig, now: { moment(9, 5, 7) })
+lockedDirector.introEndsAt = introEnds
+lockedDirector.introFirstColumn = lockedColumn
+var lockedCells: [Int] = []
+var lockedTime = 0.0
+var lockedRow = 0
+while lockedTime < introEnds - 0.25 {
+    lockedTime += 0.25
+    lockedDirector.observe(cursors: rainAcross(row: lockedRow % gridSize),
+                           columns: gridSize, time: lockedTime)
+    let g = lockedDirector.grid(columns: gridSize, rows: gridSize, time: lockedTime,
+                                screenAspect: 1.6, indexOfCharacter: index)
+    lockedCells.append(contentsOf: g.cells.indices.filter {
+        g.cells[$0].letter >= 0 && !g.cells[$0].fromClock
+    })
+    lockedRow += 1
+}
+check("the intro's message is written down the intro's own first column",
+      !lockedCells.isEmpty && Set(lockedCells.map { $0 % gridSize }) == [lockedColumn],
+      "columns \(Set(lockedCells.map { $0 % gridSize }).sorted())")
+check("and downward, whatever the orientation was set to",
+      Set(lockedCells.map { $0 / gridSize }).count > 1,
+      "\(Set(lockedCells.map { $0 / gridSize }).count) rows")
+
 // Only the first. A screenful of messages during the sweep is not the effect
 // anyone asked for — so what lands during the intro is one phrase, and one
 // phrase is what the gap between them would have allowed in that time anyway.

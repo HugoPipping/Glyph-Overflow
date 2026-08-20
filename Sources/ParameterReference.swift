@@ -508,11 +508,15 @@ enum ParameterReference {
                   example: "messages=WAKE UP|WHY|FOLLOW THE RABBIT"),
             Entry(name: "introWritesMessage",
                   summary: "Let the first message be written during the opening sweep, "
-                         + "by one of the drops the intro sends down ahead of the rest.",
+                         + "down the very column the intro sends ahead of the rest.",
                   values: "true or false", defaultValue: "false",
                   note: "Not in the original. Everything written into the rain waits for "
                       + "the intro to finish passing; this is the only exception, and "
-                      + "only for the first message. The clock always waits.",
+                      + "only for the first message. The clock always waits. That one "
+                      + "message is written downward in the intro's first column "
+                      + "whatever messageOrientation and messagePlacement say — a "
+                      + "phrase across needs a drop in every column it covers, and "
+                      + "during the sweep those columns are not falling yet.",
                   example: "skipIntro=false&messages=WAKE UP&introWritesMessage=true"),
 
             Entry(name: "showMessages",

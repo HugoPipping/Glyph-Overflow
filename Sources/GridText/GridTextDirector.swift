@@ -843,6 +843,19 @@ final class GridTextDirector {
 
     private func introHolds(at time: Double) -> Bool { time < introEndsAt }
 
+    /// The column the intro sends its first drop down.
+    ///
+    /// Handed in like `introEndsAt`, and for the same reason: `introFragment`
+    /// gives one column an offset of -1 and every other column -2 or worse, so
+    /// that one starts first and falls alone for a moment. Which column that is
+    /// belongs to the shader.
+    ///
+    /// The first message is locked to it. Letting the message take whichever
+    /// column the weights liked meant it was written by *a* drop rather than
+    /// *the* drop — the message would appear off to one side while the first
+    /// drop fell somewhere else entirely, which is not the shot.
+    var introFirstColumn: Int?
+
     /// Whether any phrase has been started yet, for the one exception: the
     /// first message may be written *by* the intro, if asked.
     private var firstPhraseStarted = false
@@ -1934,8 +1947,28 @@ final class GridTextDirector {
                        heightScale: Double, due: Double) -> Bool {
         let count = text.count
         guard count > 0 else { return false }
-        let vertical = config.messageOrientation == "vertical"
-        let centred = config.messagePlacement == "centre" || config.messagePlacement == "center"
+        var vertical = config.messageOrientation == "vertical"
+        var centred = config.messagePlacement == "centre" || config.messagePlacement == "center"
+
+        // The one message the intro writes goes down the intro's own first
+        // column, whatever the settings say about orientation and placement.
+        //
+        // Both overrides are the same point. A horizontal phrase is written
+        // across by a drop in every column it covers, and during the intro
+        // those columns do not exist yet — it would sit unwritten until it gave
+        // up. And a placement is a choice about where a message goes; this one
+        // has no choice to make, because the whole idea is the drop.
+        // `isRainWritten` is part of it: a shape is drawn, not written, so it
+        // has no drop to be locked to and no column to be locked in. Shape
+        // style still gets the exemption — the first message appears during the
+        // sweep — it simply appears the way a shape does.
+        let locked = introHolds(at: due) && config.introWritesMessage
+            && !firstPhraseStarted && introFirstColumn != nil && isRainWritten
+        if locked {
+            vertical = true
+            centred = false
+        }
+
         let phraseCells = occupiedCells()
         // Two goes at it. The first keeps off the clock as well; the second,
         // only reached when the first found nowhere, keeps off the other
@@ -1989,6 +2022,14 @@ final class GridTextDirector {
             placement.centreRow = Double(top) + Double(count - 1) / 2
         }
 
+        if locked, let column = introFirstColumn {
+            // `lastColumnCount`, not `cursorColumns`: the grid's width is known
+            // from the frame being built, while the cursor count is only known
+            // once the renderer has read a frame back.
+            let widest = max(1, lastColumnCount)
+            placement.centreColumn = Double(max(0, min(widest - 1, column)))
+        }
+
         var topRow = Int((placement.centreRow
                           - (vertical ? Double(count - 1) / 2 : 0)).rounded())
         if isRainWritten, rowIsFixed {
@@ -2010,7 +2051,8 @@ final class GridTextDirector {
                                   topRow: topRow,
                                   // Centre is a pull in the corridor, not a
                                   // column — see `centreBonus`.
-                                  columnIsFixed: (centred && !config.volumetric) || !vertical,
+                                  columnIsFixed: locked
+                                      || (centred && !config.volumetric) || !vertical,
                                   rowIsFixed: rowIsFixed,
                                   wantsCentre: centred && vertical && config.volumetric,
                                   dueAt: due, anchoredAt: nil,

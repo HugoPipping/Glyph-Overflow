@@ -89,9 +89,13 @@ final class MessagesWindow: NSObject, NSWindowDelegate, NSTextViewDelegate {
             + "sweep to finish passing — a message fading up through a wall of falling "
             + "code is the one moment that should be about the rain arriving. This is "
             + "the exception. The intro sends a few drops down ahead of the rest, and "
-            + "with this on one of them writes the first message onto an otherwise "
-            + "empty screen. Only the first; the clock waits regardless. Nothing to do "
-            + "with anything when the intro is switched off on the main page."
+            + "with this on the first of them writes the first message onto an "
+            + "otherwise empty screen. It is written downward in that drop's own "
+            + "column, whatever the direction and placement below say: a phrase across "
+            + "needs a drop in every column it covers, and during the sweep those "
+            + "columns are not falling yet. Only the first message; the clock waits "
+            + "regardless. Nothing to do with anything when the intro is switched off "
+            + "on the main page."
 
         form.label("Messages")
         let scroll = NSScrollView(frame: NSRect(x: form.controlX, y: form.y - 66,

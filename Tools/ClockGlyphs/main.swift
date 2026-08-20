@@ -93,7 +93,24 @@ let recipe: [(character: Character, cell: Int, turn: Turn, cut: Cut?, drop: Int)
     // Half-pixel boundaries throughout: a cut laid exactly on a row leaves that
     // row sitting on the threshold, which counts as inside, so the first row of
     // the rule survived the first attempt. Between rows there is no argument.
-    ("4", 49, .asIs, Cut(at: 53.5, keeps: .above, spare: (fromX: 38.5, toY: 55.5)), 0),
+    //
+    // 51.5 rather than 53.5, which is two rows above the rule rather than flush
+    // with its top, and the two rows are the whole point. A distance field does
+    // not stop at the edge of the ink: rows 52 and 53 of the source are the
+    // *fringe* of the rule, holding 0.19 and 0.47 because the nearest ink is
+    // one or two pixels below them. Cutting flush left that fringe untouched —
+    // it is already under the half, so the intersection had no work to do — and
+    // a value of 0.47 is not black. The shader sharpens around the half by the
+    // screen size of a texel, so at 0.47 a big clock draws about a quarter of
+    // full brightness right across the width of the digit: a ghost of the rule
+    // we thought we had removed, which is exactly what it looked like.
+    //
+    // Cutting two rows higher puts the cut's own fringe over the top of the
+    // ghost. The intersection then drives row 53 to 0.125 and row 54 down to
+    // nothing, and no sharpening can lift either back into view. Nothing real
+    // is lost: rows 45 to 53 of this cell are empty apart from the stem, which
+    // the spared column keeps.
+    ("4", 49, .asIs, Cut(at: 51.5, keeps: .above, spare: (fromX: 38.5, toY: 55.5)), 0),
     ("5", 44, .mirror, nil, 0),
     ("6", 53, .flip, nil, 0),
     ("7", 38, .asIs, nil, 0),

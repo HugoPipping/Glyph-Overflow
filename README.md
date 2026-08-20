@@ -870,10 +870,21 @@ ever.
 `introWritesMessage=true` is the one exception, and it is the reason the wait
 is worth having rather than merely correct. The intro sends a few drops down
 ahead of the rest — one dead centre, one three-quarters across — and with this
-on, one of them writes the first message onto an otherwise empty screen. Only
-the first: the messages after it wait their turn, and the clock waits
+on, the first of them writes the first message onto an otherwise empty screen.
+Only the first: the messages after it wait their turn, and the clock waits
 regardless, because a time fading up through falling code is not a time anyone
 reads.
+
+It is locked to that column, and that lock is the whole feature. Left to pick
+its own place the message was written by *a* drop rather than *the* drop — it
+appeared off to one side while the first drop fell somewhere else, which is not
+the shot. So the one message the intro writes is written **downward in the
+intro's first column**, whatever `messageOrientation` and `messagePlacement`
+say. Both overrides are the same point: a phrase across needs a drop in every
+column it covers and during the sweep those columns are not falling yet, and a
+placement is a choice about where a message goes when this one has no choice to
+make. In shape style there is no drop doing any writing, so the message still
+arrives early but arrives the way a shape does.
 
 ### Two styles
 
