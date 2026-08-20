@@ -1783,10 +1783,19 @@ func fallingRain(at time: Double) -> [Bool] {
     return flags
 }
 
-/// From the moment the phrase first loses brightness to the moment it is gone.
-func departure(_ c: MatrixConfig) -> Double {
+/// How a phrase leaves: how long it takes, and the most it ever loses between
+/// one frame and the next.
+///
+/// The second number is the one worth trusting. Both corruption moments and
+/// placement are drawn at random, so the duration wanders — measured over eight
+/// runs it lands anywhere from 2.7 to 6.0 seconds, for either direction. The
+/// single-frame loss does not wander: a phrase that fades gives up two or three
+/// cells of seventeen at a time, and a phrase that is *taken* loses seven at
+/// once when a drop wipes an uncorrupted line, or all seventeen when a patience
+/// runs out and deletes it.
+func departure(_ c: MatrixConfig) -> (fade: Double, worstStep: Int) {
     let director = GridTextDirector(config: c, now: { moment(9, 5, 7) })
-    var time = 0.0, peak = 0
+    var time = 0.0, peak = 0, previous = 0, worst = 0
     var allUp: Double?, dims: Double?
     while time < 120 {
         time += 0.05
@@ -1797,11 +1806,13 @@ func departure(_ c: MatrixConfig) -> Double {
         let lit = cells.filter { $0.emphasis > 0.01 }.count
         let full = cells.filter { $0.emphasis > 0.99 }.count
         peak = max(peak, lit)
+        if allUp != nil { worst = max(worst, previous - lit) }
         if allUp == nil, peak >= 5, full >= peak { allUp = time }
         if let up = allUp, time > up + 0.1, lit > 0, full < peak, dims == nil { dims = time }
-        if dims != nil, lit == 0 { return time - (dims ?? time) }
+        if dims != nil, lit == 0 { return (time - (dims ?? time), worst) }
+        previous = lit
     }
-    return -1
+    return (-1, worst)
 }
 
 var leavingConfig = MatrixConfig()
@@ -1813,16 +1824,29 @@ leavingConfig.messageOrientation = "horizontal"
 // what is being measured is the pair of them.
 leavingConfig.messageEvery = 300
 
-let horizontalExit = departure(leavingConfig)
-check("a horizontal phrase takes its time going",
-      horizontalExit > 3, String(format: "%.1fs from first dim to gone", horizontalExit))
+// Three runs and the middle one, because a single run of a randomised thing
+// says very little. An earlier version of this compared one horizontal run
+// against one vertical run and failed the first time the dice came up 5.6
+// against 2.4 — two perfectly good fades that happened to differ.
+func middleDeparture(_ c: MatrixConfig) -> (fade: Double, worstStep: Int) {
+    let runs = (0..<3).map { _ in departure(c) }.sorted { $0.fade < $1.fade }
+    return (runs[1].fade, runs.map(\.worstStep).max() ?? 0)
+}
+
+let horizontalExit = middleDeparture(leavingConfig)
+check("a horizontal phrase fades rather than being taken away",
+      horizontalExit.worstStep <= 5,
+      "lost \(horizontalExit.worstStep) cells of 17 in a single frame")
+check("and takes its time over it",
+      horizontalExit.fade > 2.5,
+      String(format: "%.1fs from first dim to gone", horizontalExit.fade))
 
 var downConfig = leavingConfig
 downConfig.messageOrientation = "vertical"
-let verticalExit = departure(downConfig)
-check("about as long as a vertical one",
-      abs(horizontalExit - verticalExit) < 3,
-      String(format: "%.1fs across against %.1fs down", horizontalExit, verticalExit))
+let verticalExit = middleDeparture(downConfig)
+check("the same way a vertical one does",
+      verticalExit.worstStep <= 5 && verticalExit.fade > 2.5,
+      String(format: "%.1fs, worst step %d", verticalExit.fade, verticalExit.worstStep))
 
 // MARK: - Waiting for the intro
 //

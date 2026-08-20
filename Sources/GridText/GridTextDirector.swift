@@ -886,6 +886,86 @@ final class GridTextDirector {
         !config.clock && !config.fpsCounter && phrases.isEmpty
     }
 
+    // MARK: - The frame-rate counter, in glyph space
+    //
+    // Two counters, one setting. In flat rain and behind faux-3D sheets the
+    // counter is written into the grid like the clock: the rain's own glyphs,
+    // the clock's atlas, in the world rather than on the glass. In the
+    // corridor that cannot be done at all — a horizontal string spans columns
+    // at different depths and is torn into digits scattered at three distances
+    // — so there, and only there, the renderer draws it as an overlay.
+    //
+    // Which is the partial rollback it looks like: the overlay was made the
+    // only way of drawing it, and that lost the in-universe look everywhere
+    // the in-universe look was possible.
+
+    /// Frames a second, as the renderer last measured it.
+    ///
+    /// Handed in rather than measured here: this file is told the time, it does
+    /// not look at a clock, and every test in it depends on that.
+    var frameRate: Double = 0
+
+    /// What the counter says, updated twice a second.
+    ///
+    /// Not every frame. The grid is only rasterised when what it says changes —
+    /// see `signature` — so a number twitching between 59 and 60 would put the
+    /// rasteriser back on the frame-rate treadmill the throttle was written to
+    /// keep it off. Twice a second is as often as anyone can read it anyway.
+    private var shownRate = 0
+    private var rateShownAt = -1.0
+
+    /// True when the counter is this file's business rather than the
+    /// renderer's overlay.
+    private var countsInGlyphSpace: Bool { config.fpsCounter && !config.volumetric }
+
+    private func rateText(at time: Double) -> String {
+        if rateShownAt < 0 || time - rateShownAt >= 0.5 || time < rateShownAt {
+            shownRate = max(0, min(999, Int(frameRate.rounded())))
+            rateShownAt = time
+        }
+        return String(shownRate)
+    }
+
+    /// Where the counter sits: a corner of what is on screen, inset by whole
+    /// cells on both sides.
+    private func fpsPlacement(_ characters: Int,
+                              in seen: GridText.Visible) -> GridText.Placement {
+        let inset = max(0, min(Double(min(seen.columns, seen.rows) / 2 - 1),
+                               config.fpsInset))
+        let corner = config.fpsCorner
+        let right = !corner.lowercased().contains("left")
+        let bottom = corner.lowercased().contains("bottom")
+        let half = Double(characters - 1) / 2
+        let column = right
+            ? Double(seen.lastColumn) - inset - half
+            : Double(seen.firstColumn) + inset + half
+        let row = bottom
+            ? Double(seen.lastRow) - inset
+            : Double(seen.firstRow) + inset
+        return GridText.Placement(centreColumn: column, centreRow: row)
+    }
+
+    /// The counter, last of all and over the top of everything.
+    ///
+    /// Not merged by emphasis the way the clock and the phrases are. Those two
+    /// are the picture and it matters which wins; this is an instrument, and an
+    /// instrument a message can sit on top of is no instrument.
+    private func drawFrameRate(into grid: inout GridText.Grid,
+                               in seen: GridText.Visible,
+                               time: Double,
+                               indexOfCharacter: (Character) -> Int?) {
+        guard countsInGlyphSpace else { return }
+        let text = rateText(at: time)
+        var counter = GridText.Grid(columns: grid.columns, rows: grid.rows)
+        GridText.letters(text, in: &counter,
+                         placement: fpsPlacement(text.count, in: seen),
+                         vertical: false, fade: 1, indexOfCharacter: indexOfCharacter)
+        for index in counter.cells.indices where counter.cells[index].emphasis > 0 {
+            counter.cells[index].fromClock = true
+            grid.cells[index] = counter.cells[index]
+        }
+    }
+
     /// True when phrases are written into the rain by the rain's own drops,
     /// rather than simply fading up where they are placed.
     private var isRainWritten: Bool {
@@ -1037,7 +1117,10 @@ final class GridTextDirector {
         }
 
         let words = phrases
-        guard !words.isEmpty else { return grid }
+        guard !words.isEmpty else {
+            drawFrameRate(into: &grid, in: seen, time: time, indexOfCharacter: clockIndex)
+            return grid
+        }
         updatePhrases(words: words, in: seen, gridRows: rows,
                       heightScale: heightScale, time: time)
 
@@ -1064,6 +1147,7 @@ final class GridTextDirector {
             }
         }
 
+        drawFrameRate(into: &grid, in: seen, time: time, indexOfCharacter: clockIndex)
         return grid
     }
 
@@ -1076,6 +1160,10 @@ final class GridTextDirector {
     /// anyone can see and coarse enough to settle.
     func signature(time: Double) -> String {
         var parts: [String] = []
+        // The counter is in here or the grid would never be rebuilt to show a
+        // new number — and it is asked through `rateText`, which is what holds
+        // it to twice a second.
+        if countsInGlyphSpace { parts.append("f:\(rateText(at: time))") }
         if config.clock {
             if clockIsWritten {
                 // How much of it the rain has reached while it is arriving, and

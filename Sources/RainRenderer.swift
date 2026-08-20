@@ -1257,6 +1257,9 @@ final class RainRenderer {
 
         let now = Double(time)
         textDirector.introEndsAt = introEndsAt
+        // The glyph-space counter is drawn by the director, which does not
+        // look at clocks; the number is measured here for both.
+        textDirector.frameRate = frameRate
         // The column introFragment gives an offset of -1, where every other
         // column gets -2 or worse: it starts first and falls alone for a
         // moment, and that is the drop the first message is written by.
@@ -2396,7 +2399,11 @@ final class RainRenderer {
     /// `counterVertex`.
     private func encodeCounter(into target: MTLTexture,
                                commandBuffer: MTLCommandBuffer) {
-        guard config.fpsCounter else { return }
+        // The corridor only. Everywhere else the counter is written into the
+        // rain's own grid, in the rain's own glyphs — see `drawFrameRate`.
+        // A grid cell has a fixed place on screen until the rain has depth,
+        // and while it has one the in-universe version is the better picture.
+        guard config.fpsCounter, config.volumetric else { return }
         let text = rateText()
         let indices = text.compactMap { clockIndex[$0] }
         guard indices.count == text.count, !indices.isEmpty else { return }

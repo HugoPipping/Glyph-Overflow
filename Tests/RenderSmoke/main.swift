@@ -2373,8 +2373,13 @@ print("— the frame-rate counter —")
 //
 // Pairs of frames at the same moment with the counter on and off. The rain is
 // deterministic, so everything but the counter cancels and what is left is the
-// counter alone. That is the only way to see a readout twenty pixels tall
-// against a screenful of glyphs.
+// counter alone — the only way to see a readout against a screenful of glyphs.
+//
+// Two counters, and these checks have to know which is which. In flat rain it
+// is written into the grid in the rain's own glyphs, a cell per digit, so it is
+// small and `fpsSize` means nothing to it. In volumetric 3D a row of cells is
+// torn across three depths, so there it is an overlay on the glass at whatever
+// `fpsSize` says.
 
 func counterFrame(_ link: String) -> CGImage? {
     let config = ConfigParams.build(link: link).config
@@ -2392,90 +2397,91 @@ func counterGain(_ link: String, x: ClosedRange<Double>,
     return a - b
 }
 
-// Big digits, so a 480x300 test frame has something to measure. The corner
-// windows are the block itself and the corner opposite it.
-let counterLink = "numColumns=60&fpsSize=0.12&fpsInset=1"
-let upperRight = (x: 0.55...0.99, y: 0.01...0.45)
-let lowerLeft = (x: 0.01...0.45, y: 0.55...0.99)
+// --- flat rain: written into the grid, a cell per digit -------------------
+
+// Few columns, so a cell is a large enough share of the frame to measure.
+let gridCounter = "numColumns=40&fpsInset=1"
+let topRightCells = (x: 0.86...1.0, y: 0.0...0.22)
+let bottomLeftCells = (x: 0.0...0.14, y: 0.78...1.0)
 
 checks += 1
-if let here = counterGain(counterLink, x: upperRight.x, y: upperRight.y),
-   let there = counterGain(counterLink, x: lowerLeft.x, y: lowerLeft.y),
-   here > 0.002, abs(there) < 0.0005 {
-    print(String(format: "✓ %-34@ +%.4f here, %+.4f opposite",
-                 "the counter is drawn in flat rain" as NSString, here, there))
+if let here = counterGain(gridCounter, x: topRightCells.x, y: topRightCells.y),
+   let there = counterGain(gridCounter, x: bottomLeftCells.x, y: bottomLeftCells.y),
+   here > 0.001, abs(there) < 0.0005 {
+    print(String(format: "✓ %-40@ +%.4f here, %+.4f opposite",
+                 "flat rain writes it into the grid" as NSString, here, there))
 } else {
     failures += 1
-    print("✗ the counter is not drawn in flat rain")
+    print("✗ the counter is not written into flat rain")
 }
 
-// The one this whole pass exists for. In the corridor a column takes its depth
-// from a hash of its own x, so grid text spanning columns is torn across three
-// distances — which is what the counter used to be, and why it had to stop
-// being grid text.
 checks += 1
-if let here = counterGain(counterLink + "&volumetric=true",
-                          x: upperRight.x, y: upperRight.y), here > 0.002 {
-    print(String(format: "✓ %-34@ +%.4f", "and in volumetric 3D" as NSString, here))
+if let moved = counterGain(gridCounter + "&fpsCorner=bottomLeft",
+                           x: bottomLeftCells.x, y: bottomLeftCells.y),
+   let vacated = counterGain(gridCounter + "&fpsCorner=bottomLeft",
+                             x: topRightCells.x, y: topRightCells.y),
+   moved > 0.001, abs(vacated) < 0.0005 {
+    print(String(format: "✓ %-40@ +%.4f there, %+.4f where it was",
+                 "and in the corner asked for" as NSString, moved, vacated))
+} else {
+    failures += 1
+    print("✗ fpsCorner does not move the grid counter")
+}
+
+// The inset counts cells here: one cell in at forty columns is a fortieth of
+// the width, eight is a fifth, and this window holds the first and not the
+// second.
+checks += 1
+let hardCorner = (x: 0.92...1.0, y: 0.0...0.10)
+if let tight = counterGain(gridCounter, x: hardCorner.x, y: hardCorner.y),
+   let loose = counterGain("numColumns=40&fpsInset=8", x: hardCorner.x, y: hardCorner.y),
+   tight > 0.001, abs(loose) < 0.0005 {
+    print(String(format: "✓ %-40@ +%.4f at 1 cell, %+.4f at 8",
+                 "and the inset counts cells" as NSString, tight, loose))
+} else {
+    failures += 1
+    print("✗ fpsInset does not move the grid counter inward")
+}
+
+// --- volumetric: an overlay on the glass ----------------------------------
+
+let overlayCounter = "numColumns=60&volumetric=true&fpsSize=0.12&fpsInset=1"
+let overlayCorner = (x: 0.55...0.99, y: 0.01...0.45)
+
+checks += 1
+if let here = counterGain(overlayCounter, x: overlayCorner.x, y: overlayCorner.y),
+   here > 0.002 {
+    print(String(format: "✓ %-40@ +%.4f",
+                 "volumetric draws it on the glass" as NSString, here))
 } else {
     failures += 1
     print("✗ the counter is not drawn in volumetric 3D")
 }
 
-// And through the tube, since it is encoded before the CRT pass rather than
-// over the top of it.
+// Through the tube, since the overlay is encoded before the CRT pass rather
+// than over the top of it.
 checks += 1
-if let here = counterGain(counterLink + "&crt=true", x: upperRight.x, y: upperRight.y),
-   here > 0.002 {
-    print(String(format: "✓ %-34@ +%.4f", "and inside the tube" as NSString, here))
+if let here = counterGain(overlayCounter + "&crt=true",
+                          x: overlayCorner.x, y: overlayCorner.y), here > 0.002 {
+    print(String(format: "✓ %-40@ +%.4f", "and inside the tube" as NSString, here))
 } else {
     failures += 1
-    print("✗ the counter does not survive the tube")
-}
-
-checks += 1
-if let moved = counterGain(counterLink + "&fpsCorner=bottomLeft",
-                           x: lowerLeft.x, y: lowerLeft.y),
-   let vacated = counterGain(counterLink + "&fpsCorner=bottomLeft",
-                             x: upperRight.x, y: upperRight.y),
-   moved > 0.002, abs(vacated) < 0.0005 {
-    print(String(format: "✓ %-34@ +%.4f there, %+.4f where it was",
-                 "it goes to the corner asked for" as NSString, moved, vacated))
-} else {
-    failures += 1
-    print("✗ fpsCorner does not move the counter")
-}
-
-// The inset is counted in the counter's own glyphs, so a large one has to
-// clear the outermost band of the corner entirely.
-checks += 1
-// A digit at this size is 0.075 of the width and 0.12 of the height, so one
-// glyph in puts the block at y 0.12…0.24 and four puts it at 0.48…0.60. This
-// window holds the first and none of the second.
-let nearCorner = (x: 0.65...0.95, y: 0.08...0.28)
-if let tight = counterGain(counterLink, x: nearCorner.x, y: nearCorner.y),
-   let loose = counterGain("numColumns=60&fpsSize=0.12&fpsInset=4",
-                           x: nearCorner.x, y: nearCorner.y),
-   tight > 0.002, abs(loose) < 0.0005 {
-    print(String(format: "✓ %-34@ +%.4f at 1 glyph, %+.4f at 4",
-                 "the inset is obeyed" as NSString, tight, loose))
-} else {
-    failures += 1
-    print("✗ fpsInset does not move the counter inward")
+    print("✗ the overlay counter does not survive the tube")
 }
 
 // Twice the height is twice the width as well, so about four times the light.
+// Only the overlay has a size of its own; a grid one is the size of a cell.
 checks += 1
-if let small = counterGain("numColumns=60&fpsSize=0.06&fpsInset=1",
-                           x: upperRight.x, y: upperRight.y),
-   let large = counterGain("numColumns=60&fpsSize=0.12&fpsInset=1",
-                           x: upperRight.x, y: upperRight.y),
+if let small = counterGain("numColumns=60&volumetric=true&fpsSize=0.06&fpsInset=1",
+                           x: overlayCorner.x, y: overlayCorner.y),
+   let large = counterGain("numColumns=60&volumetric=true&fpsSize=0.12&fpsInset=1",
+                           x: overlayCorner.x, y: overlayCorner.y),
    small > 0.0005, large / small > 2.5 {
-    print(String(format: "✓ %-34@ x%.1f for twice the height",
-                 "size does what it says" as NSString, large / small))
+    print(String(format: "✓ %-40@ x%.1f for twice the height",
+                 "and fpsSize is the overlay's alone" as NSString, large / small))
 } else {
     failures += 1
-    print("✗ fpsSize does not change how much is drawn")
+    print("✗ fpsSize does not change how much the overlay draws")
 }
 
 print("")

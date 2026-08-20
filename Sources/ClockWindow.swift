@@ -176,16 +176,22 @@ final class ClockWindow: NSObject, NSWindowDelegate {
         fpsCheck.toolTip = "How many frames the rain is drawing each second, smoothed "
             + "over about half a second and read out twice a second. It sits in its "
             + "corner and stays there: no schedule, no fade, and nothing is drawn over "
-            + "the top of it. Drawn before the tube, so it takes the scanlines and the "
-            + "curvature along with everything else."
+            + "the top of it. In flat rain it is written into the grid in the rain's "
+            + "own glyphs, the way the clock is. In volumetric 3D it cannot be — a "
+            + "row of cells there is torn across three depths — so there it is drawn "
+            + "on the glass, before the tube, and takes the scanlines with everything "
+            + "else."
         fpsCornerPopup = form.popup("Corner", ClockWindow.corners, "fpsCornerPopup")
-        fpsCornerPopup.toolTip = "Which corner of the screen. The counter is drawn in "
-            + "screen space rather than into the rain's grid, so a corner is a corner "
-            + "in every mode — in 3D a grid cell has no fixed place to be."
-        fpsSizeSlider = form.slider("Size", "fpsSize", min: 0.01, max: 0.15, decimals: 3)
-        fpsSizeSlider.toolTip = "How tall a digit is, as a share of the screen. Its own "
-            + "size rather than the rain's, which has none once the rain has depth. "
-            + "The default is about one rain glyph at eighty columns."
+        fpsCornerPopup.toolTip = "Which corner. In flat rain that is a corner of the "
+            + "grid the rain is drawn on; in volumetric 3D, where the counter is drawn "
+            + "on the glass instead, a corner of the screen."
+        fpsSizeSlider = form.slider("Size (3D only)", "fpsSize", min: 0.01, max: 0.15,
+                                    decimals: 3)
+        fpsSizeSlider.toolTip = "How tall a digit is, as a share of the screen — and "
+            + "only in volumetric 3D, where the counter is drawn on the glass because "
+            + "the grid has no fixed place on screen to put it. In every flat mode it "
+            + "is written into the rain itself, one glyph per cell, and takes the size "
+            + "the rain's own glyphs have."
         fpsInsetSlider = form.slider("Inset (glyphs)", "fpsInset", min: 0, max: 12,
                                      decimals: 0)
         fpsInsetSlider.toolTip = "How far in from the corner, counted in the counter's "
@@ -245,7 +251,8 @@ final class ClockWindow: NSObject, NSWindowDelegate {
         fpsSizeSlider.value = config.fpsSize
         fpsInsetSlider.value = config.fpsInset
         form.inUse(fpsCornerPopup, config.fpsCounter)
-        fpsSizeSlider.isInUse = config.fpsCounter
+        // Size is the overlay's alone; in glyph space a digit is a cell.
+        fpsSizeSlider.isInUse = config.fpsCounter && config.volumetric
         fpsInsetSlider.isInUse = config.fpsCounter
 
         // Shape style needs the grid to be fine enough to make a letter out of,

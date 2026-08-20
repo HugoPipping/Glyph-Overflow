@@ -1089,7 +1089,12 @@ tall a digit is as a share of the screen, and `fpsInset` is how far in from the
 corner it sits, counted in the counter's own glyphs. It is set in the clock's
 face and the clock's colour, which is why it lives with the clock in the panel.
 
-**It is not grid text, and it cannot be.** The first version wrote it into the
+**Two counters, one setting.** In flat rain and behind faux-3D sheets it is
+written into the grid the way the clock is — the rain's own glyphs, the clock's
+atlas, a cell per digit, in the world rather than on the glass. `fpsInset`
+counts cells there and `fpsSize` means nothing.
+
+**In the corridor it cannot be grid text.** The first version wrote it into the
 rain's grid like the clock, and that works only while the rain is flat. In the
 corridor each *column* takes its depth from a hash of its own x, so a
 horizontal string spans columns at three different depths: the counter was not
@@ -1097,8 +1102,10 @@ misplaced in 3D, it was torn into three digits scattered at three distances,
 each drifting towards the lens and wrapping. The clock's answer there — write
 it down one column — is no answer for an instrument that has to stay put.
 
-So it is its own render pass: four vertices, its own rectangle, sampling the
-clock's atlas through the same `sampleGlyphCoverage` the rain uses. It is
+So *there* it is its own render pass: four vertices, its own rectangle,
+sampling the clock's atlas through the same `sampleGlyphCoverage` the rain
+uses, sized by `fpsSize` because a grid cell has no size on screen once the
+rain has depth. It is
 encoded after the colouring pass and before the CRT, so scanlines, curvature
 and phosphor all reach it and it reads as part of the picture. Additive, like
 every other glyph in this app.
