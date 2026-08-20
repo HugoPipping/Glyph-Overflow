@@ -387,6 +387,13 @@ let undocumented = accepted.subtracting(documented).subtracting(deliberatelyUndo
 check("every working parameter is documented in Link-Fu", undocumented.isEmpty,
       "missing: \(undocumented.sorted().joined(separator: ", "))")
 
+// Nought has to survive the parser, or the setting cannot be given the one
+// answer it most wants to give. The clock's own test sets the config directly
+// and so never saw the floor of 0.5 this used to be clamped to.
+check("a clock told to stay for nothing keeps the nought",
+      ConfigParams.build(link: "clock=true&clockHold=0").config.clockHold == 0,
+      "got \(ConfigParams.build(link: "clock=true&clockHold=0").config.clockHold)")
+
 let phantom = documented.subtracting(accepted)
 check("Link-Fu documents nothing the parser rejects", phantom.isEmpty,
       "not accepted: \(phantom.sorted().joined(separator: ", "))")

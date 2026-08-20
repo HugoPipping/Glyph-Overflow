@@ -1682,7 +1682,18 @@ final class GridTextDirector {
     private func advanceWiping(_ phrase: inout ActivePhrase, time: Double) {
         guard config.messageExit != "fade", phrase.finishedAt != nil,
               !phrase.corruptAt.isEmpty else { return }
-        if phrase.vertical, !phrase.corruptAt.allSatisfy({ time >= $0 }) { return }
+        // The whole phrase turns back into code before any of it can be taken
+        // away — both directions, the way `advanceClockWiping` has always done
+        // it for the clock.
+        //
+        // This used to be vertical-only, and it is the other half of the same
+        // bug the fade had. A horizontal phrase could lose a character to a
+        // drop the instant that character corrupted, so with real rain — a
+        // drop in every column, arriving constantly — the line was picked
+        // apart *during* the corrupt window instead of after it. Measured
+        // against a clock under the same rain: two seconds from the first dim
+        // to gone, against the clock's five.
+        if !phrase.corruptAt.allSatisfy({ time >= $0 }) { return }
         let positions = cells(for: phrase.text, placement: phrase.placement,
                               vertical: phrase.vertical)
         for (offset, cell) in positions.enumerated() where offset < phrase.wiped.count {

@@ -1758,6 +1758,72 @@ check("a message centred on a centred clock is still shown",
       crossingRun(bothCentred).words.count >= 3,
       "\(crossingRun(bothCentred).words.count) cells")
 
+// MARK: - How long a horizontal phrase takes to leave
+//
+// The fade was unified with the vertical one, and the *wipe* was not: a
+// horizontal phrase could lose a character to a drop the instant that
+// character corrupted, so with real rain — a drop in every column, arriving
+// constantly — the line was picked apart during the corrupt window rather than
+// after it. Measured at two seconds from the first dim to gone, against a
+// clock's five under the same rain.
+//
+// Real rain here, not a row of cursors sweeping down: every column needs its
+// own drop at its own phase, because "a drop in every column at once" is the
+// one arrangement in which the bug does not show.
+
+let columnPhase = (0..<gridSize).map { Double(($0 * 7919) % 1000) / 1000 }
+let columnSpeed = (0..<gridSize).map { 6.0 + Double(($0 * 104729) % 400) / 100 }
+func fallingRain(at time: Double) -> [Bool] {
+    var flags = [Bool](repeating: false, count: gridSize * gridSize)
+    for column in 0..<gridSize {
+        let row = Int(columnPhase[column] * Double(gridSize)
+                      + time * columnSpeed[column]) % gridSize
+        flags[row * gridSize + column] = true
+    }
+    return flags
+}
+
+/// From the moment the phrase first loses brightness to the moment it is gone.
+func departure(_ c: MatrixConfig) -> Double {
+    let director = GridTextDirector(config: c, now: { moment(9, 5, 7) })
+    var time = 0.0, peak = 0
+    var allUp: Double?, dims: Double?
+    while time < 120 {
+        time += 0.05
+        director.observe(cursors: fallingRain(at: time), columns: gridSize, time: time)
+        let g = director.grid(columns: gridSize, rows: gridSize, time: time,
+                              screenAspect: 1.6, indexOfCharacter: index)
+        let cells = g.cells.filter { $0.letter >= 0 || ($0.fromClock && $0.emphasis > 0.01) }
+        let lit = cells.filter { $0.emphasis > 0.01 }.count
+        let full = cells.filter { $0.emphasis > 0.99 }.count
+        peak = max(peak, lit)
+        if allUp == nil, peak >= 5, full >= peak { allUp = time }
+        if let up = allUp, time > up + 0.1, lit > 0, full < peak, dims == nil { dims = time }
+        if dims != nil, lit == 0 { return time - (dims ?? time) }
+    }
+    return -1
+}
+
+var leavingConfig = MatrixConfig()
+leavingConfig.messages = "FOLLOW THE RABBIT"
+leavingConfig.messageStyle = "glyphs"
+leavingConfig.messageReveal = "cursor"
+leavingConfig.messageOrientation = "horizontal"
+// One phrase in flight, or the next one arrives before this one has gone and
+// what is being measured is the pair of them.
+leavingConfig.messageEvery = 300
+
+let horizontalExit = departure(leavingConfig)
+check("a horizontal phrase takes its time going",
+      horizontalExit > 3, String(format: "%.1fs from first dim to gone", horizontalExit))
+
+var downConfig = leavingConfig
+downConfig.messageOrientation = "vertical"
+let verticalExit = departure(downConfig)
+check("about as long as a vertical one",
+      abs(horizontalExit - verticalExit) < 3,
+      String(format: "%.1fs across against %.1fs down", horizontalExit, verticalExit))
+
 // MARK: - Waiting for the intro
 //
 // The opening sweep is a wall of rain coming down an empty screen, and it is

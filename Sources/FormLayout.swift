@@ -343,6 +343,24 @@ final class FormLayout {
         return made
     }
 
+    /// A word of grey beside a control, on the control's own row.
+    ///
+    /// Positioned from the control's frame rather than from the cursor, which
+    /// has already moved on by the time this is called — the alternative was
+    /// making every builder return its row, to say one thing about one field.
+    @discardableResult
+    func trailingNote(_ text: String, after control: NSControl) -> NSTextField {
+        let note = NSTextField(labelWithString: text)
+        note.font = .systemFont(ofSize: 11)
+        note.textColor = .tertiaryLabelColor
+        note.sizeToFit()
+        note.frame = NSRect(x: control.frame.maxX + 8,
+                            y: control.frame.minY + 3,
+                            width: max(note.frame.width, 120), height: 16)
+        content.addSubview(note)
+        return note
+    }
+
     func numberField(_ title: String, _ identifier: String) -> NSTextField {
         let name = label(title)
         let field = NSTextField(frame: NSRect(x: controlX, y: y - 3, width: 80, height: 24))

@@ -512,7 +512,7 @@ enum ParameterReference {
                   example: "clock=true&clockEvery=30"),
             Entry(name: "clockHold", summary: "How long it stays, when it comes and goes. "
                          + "0 means it never leaves at all.",
-                  values: "seconds", defaultValue: "10",
+                  values: "0 (for ever) or seconds", defaultValue: "10",
                   note: "Not in the original. Nought reads as \"stay\" rather than as "
                       + "\"stay for no time\": in glyphs style the clock the rain wrote "
                       + "is never given a moment to corrupt at, so it stands there with "

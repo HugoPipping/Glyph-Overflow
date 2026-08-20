@@ -2522,8 +2522,19 @@ final class RainRenderer {
                               from: MTLRegionMake2D(0, 0, texture.width, texture.height),
                               mipmapLevel: 0)
         }
-        // G carries the cursor flag; see the raindrop pass.
-        let flags = (0..<count).map { Self.halfExceedsHalf(pixels[$0 * 4 + 1]) }
+        // G carries the cursor flag and B says whether the column has been
+        // switched on yet; see the raindrop pass. Both are needed.
+        //
+        // G alone was a ghost. The intro sweeps columns into life one at a
+        // time, but the raindrop pass computes a cursor for every cell whether
+        // or not its column is showing anything — so during the sweep there
+        // are cursors in columns that are still black, and text anchored to
+        // one of them was written by a drop nobody could see. The first
+        // message appeared letter by letter with nothing falling through it.
+        let flags = (0..<count).map {
+            Self.halfExceedsHalf(pixels[$0 * 4 + 1])
+                && Self.halfExceedsHalf(pixels[$0 * 4 + 2])
+        }
         return (texture.width, texture.height, flags)
     }
 

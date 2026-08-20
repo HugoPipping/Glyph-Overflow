@@ -312,7 +312,11 @@ enum ConfigParams {
         }
         t["clockDateGap"] = number("clockDateGap", lo: 0, hi: 2) { c, v in c.clockDateGap = v }
         t["clockEvery"] = number("clockEvery", lo: 0, hi: 3600) { c, v in c.clockEvery = v }
-        t["clockHold"] = number("clockHold", lo: 0.5, hi: 3600) { c, v in c.clockHold = v }
+        // Nought is a real value here — it means the clock never leaves — so
+        // the floor is nought and not the half-second the rest of the timers
+        // use. Typing 0 and getting 0.5 back was the parser refusing to hear
+        // the one answer the setting most wanted to give.
+        t["clockHold"] = number("clockHold", lo: 0, hi: 3600) { c, v in c.clockHold = v }
 
         t["messages"] = text("messages") { c, v in c.messages = v }
         t["showMessages"] = flag("showMessages") { c, v in c.showMessages = v }
