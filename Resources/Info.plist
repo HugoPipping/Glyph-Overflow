@@ -27,6 +27,6 @@
 	<key>LSMinimumSystemVersion</key>
 	<string>14.0</string>
 	<key>NSHumanReadableCopyright</key>
-	<string>Based on Rezmason's Matrix (MIT). Ported to Metal.</string>
+	<string>© 2026 Hugo Pipping. A port of Rezmason's Matrix, © 2018 Rezmason. Both MIT licensed; see Resources/LICENSE.</string>
 </dict>
 </plist>

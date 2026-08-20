@@ -62,6 +62,11 @@ $(BUNDLE): $(SWIFT_SRC) Resources/Info.plist $(BUILD)/default.metallib
 	cp $(BUILD)/default.metallib $(BUNDLE)/Contents/Resources/
 	rm -rf $(BUNDLE)/Contents/Resources/fonts $(BUNDLE)/Contents/Resources/textures
 	cp -R Resources/fonts Resources/textures $(BUNDLE)/Contents/Resources/
+	@# MIT asks that the notice travel with the software, not merely with the
+	@# download — so it goes inside the bundle. Copy the .saver out of the zip
+	@# and hand it to someone and the licence is still in it. Before codesign,
+	@# because the signature covers Resources.
+	cp LICENSE $(BUNDLE)/Contents/Resources/
 	codesign --force --sign - $(BUNDLE)
 	@echo "built $(BUNDLE)"
 
@@ -265,6 +270,7 @@ $(APP): $(SWIFT_SRC) App/main.swift Resources/app/Info.plist $(BUILD)/default.me
 	cp Resources/app/AppIcon.icns "$(APP)/Contents/Resources/"
 	cp $(BUILD)/default.metallib "$(APP)/Contents/Resources/"
 	cp -R Resources/fonts Resources/textures "$(APP)/Contents/Resources/"
+	cp LICENSE "$(APP)/Contents/Resources/"
 	codesign --force --sign - "$(APP)"
 	@echo "built $(APP)"
 

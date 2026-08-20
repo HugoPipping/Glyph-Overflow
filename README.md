@@ -123,6 +123,14 @@ three seconds. Hence the native port.
 
 Based on [Rezmason/matrix](https://github.com/Rezmason/matrix) (MIT, © 2018 Rezmason).
 
+MIT asks one thing: that the copyright and permission notice travel with every
+copy. So `LICENSE` carries both notices — Rezmason's and this project's — and
+it is copied **inside both bundles** at `Contents/Resources/LICENSE` rather than
+only sitting beside them in the release zip. Copy the `.saver` out of the
+archive and hand it to somebody and the licence is still in it. The same notice
+is in each bundle's `NSHumanReadableCopyright`, in the app's About box, and at
+the foot of Link Fu.
+
 Glyph sets derive from third-party fonts — Symbola (George Douros), Silubur
 (Robert Pfeffer) and Huberfish (Teague Chrystie). See the Colophon in the
 original project's README.

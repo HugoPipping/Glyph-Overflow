@@ -1,5 +1,8 @@
 // Port of Rezmason's rainPass, from shaders/glsl/rainPass.*.glsl
 //
+// Derived from Rezmason's Matrix — © 2018 Rezmason, MIT license.
+// https://github.com/Rezmason/matrix — see LICENSE at the root of this repo.
+//
 // COORDINATE CONVENTIONS — read this before changing anything.
 //
 // WebGL and Metal disagree about which way is up, in two separate places:

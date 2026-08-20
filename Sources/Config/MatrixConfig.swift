@@ -1,5 +1,8 @@
 import Foundation
 
+// Most of what follows is Rezmason's, ported from config.js — © 2018 Rezmason,
+// MIT license. Anything marked "not in the original" is ours.
+
 /// Every knob the effect exposes.
 ///
 /// Port of the `defaults` object in `js/config.js`. Field names and default

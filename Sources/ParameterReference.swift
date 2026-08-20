@@ -70,8 +70,10 @@ enum ParameterReference {
         Or you change one, and find out where that choice takes you.
 
         Which choice will you make?
+        """
 
-
+    /// The mechanics, after the debt is paid and before the list itself.
+    static let howItWorks = """
         HOW IT ACTUALLY WORKS
 
         Every setting is a name, an equals sign and a value, and settings are \
@@ -92,27 +94,51 @@ enum ParameterReference {
         """
 
     /// The part that is not a bit.
+    ///
+    /// Shown between the opening and the mechanics rather than at the end: the
+    /// debt is paid before the teaching, not after it.
+    ///
+    /// Every superlative in here was cut. What is left is specifics, which
+    /// praise better than adjectives do — and one line that used to say every
+    /// frame worth looking at was theirs, which was gracious and untrue.
     static let credit = """
-        The rain is Rezmason's.
+        This Matrix digital rain is Rezmason's.
 
-        Not "inspired by" — this is a port. The same shaders, the same \
-        parameter names, the same thirteen versions, several of them rebuilt \
-        from the code the films were actually shot with, down to the glyphs \
-        themselves. What gets you when you read it is the discipline of the \
-        thing. One vocabulary describes every version. The glyphs are carried \
-        as multi-channel distance fields, so a letter holds its edge whether \
-        it is six pixels tall or six hundred. The whole configuration lives in \
-        a query string — which is the only reason this page can exist at all.
+        Not "inspired by" — this is a port: the same shaders, the same \
+        parameter names, the same thirteen variants, down to the glyphs \
+        themselves. One vocabulary describes all thirteen. The glyphs are \
+        carried as multi-channel distance fields, so a letter holds its edge \
+        whether it is six pixels tall or six hundred. The whole configuration \
+        lives in a query string, which is the only reason these instructions \
+        can exist at all.
 
-        And then they gave it away. MIT, no strings.
+        And then they gave it away. MIT license — which has exactly one \
+        condition, and it is the one at the foot of this document: the notice \
+        travels with every copy, including the one you are running.
 
-        What we have bolted on top — a clock, messages written into the rain, \
-        sheets of it at other distances, a cathode ray tube to show it all on, \
-        a counter in the corner, water when you click — is vibe-coding in \
-        somebody else's cathedral. Every frame worth looking at is still \
-        theirs.
+        What we have added — a clock, messages written into the rain, sheets \
+        of it at other distances, a cathode ray tube to show it all on, a \
+        counter in the corner — is vibe-coded on top of that, and depends on \
+        every bit of it. The falling code you recognise is theirs.
 
-        Go and read the source. It is a work of art:
+        "Link Fu" is their name as well. The original is a section of their \
+        README, and this document is named after it.
+
+        Go and read the source. The story is there — the years of failed \
+        attempts, the fans who rebuilt the code from memory between films, the \
+        hundred and thirty-five glyphs of Resurrections worked out from \
+        trailers before it reached cinemas — and so is the Link Fu this one \
+        was named for:
+        """
+
+    /// The condition itself, carried where anyone reading can see it.
+    static let licenceNotice = """
+        Matrix — © 2018 Rezmason — MIT license.
+        Glyph Overflow — © 2026 Hugo Pipping — MIT license.
+
+        Both notices travel with the software rather than only with the \
+        download: the full text is inside the bundle, at \
+        Contents/Resources/LICENSE.
         """
 
     /// Where that last line points. The original's own repository.

@@ -1,5 +1,10 @@
 import Foundation
 
+// The parameter names, their defaults and their behaviour are Rezmason's,
+// ported from config.js — © 2018 Rezmason, MIT license. See LICENSE at the
+// root of this repo, and Tests/ConfigParity, which runs their file against
+// this one.
+
 /// Builds a `MatrixConfig` from named parameters.
 ///
 /// Port of the `paramMapping` table and default export of `js/config.js`.

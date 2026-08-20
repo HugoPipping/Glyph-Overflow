@@ -176,9 +176,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         alert.informativeText = """
             A native Metal port of Rezmason's Matrix.
 
-            Original: github.com/Rezmason/matrix (MIT, © 2018 Rezmason)
+            Matrix — © 2018 Rezmason — MIT license
+            github.com/Rezmason/matrix
+
+            Glyph Overflow — © 2026 Hugo Pipping — MIT license
+
             Glyph sets derive from fonts by George Douros, Robert Pfeffer \
-            and Teague Chrystie.
+            and Teague Chrystie. The full licence text is inside this app, \
+            at Contents/Resources/LICENSE.
             """
         alert.addButton(withTitle: "OK")
         alert.runModal()

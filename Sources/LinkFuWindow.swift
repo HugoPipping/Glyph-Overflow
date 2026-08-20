@@ -76,6 +76,21 @@ final class LinkFuWindow: NSObject, NSWindowDelegate {
         let body = NSFont.systemFont(ofSize: 12)
         let heading = NSFont.systemFont(ofSize: 15, weight: .semibold)
 
+        /// A real link, which the text view will open: it is selectable, and
+        /// that is all a link attribute needs to become clickable.
+        func appendSourceLink() {
+            let paragraph = NSMutableParagraphStyle()
+            paragraph.paragraphSpacing = 12
+            out.append(NSAttributedString(string: ParameterReference.sourceURL + "\n",
+                                          attributes: [
+                .font: mono,
+                .foregroundColor: LinkFuWindow.phosphor,
+                .link: URL(string: ParameterReference.sourceURL) as Any,
+                .underlineStyle: NSUnderlineStyle.single.rawValue,
+                .paragraphStyle: paragraph,
+            ]))
+        }
+
         func append(_ text: String, _ font: NSFont, _ colour: NSColor,
                     spacingAfter: CGFloat = 0, indent: CGFloat = 0) {
             let paragraph = NSMutableParagraphStyle()
@@ -88,9 +103,25 @@ final class LinkFuWindow: NSObject, NSWindowDelegate {
             ]))
         }
 
+        func rule() {
+            append("\n" + String(repeating: "─", count: 46) + "\n\n", monoSmall,
+                   LinkFuWindow.dim.withAlphaComponent(0.5), spacingAfter: 8)
+        }
+
         append("Link Fu\n", NSFont.systemFont(ofSize: 22, weight: .bold),
                LinkFuWindow.phosphor, spacingAfter: 4)
         append(ParameterReference.intro + "\n\n", body, LinkFuWindow.dim, spacingAfter: 10)
+
+        // A rule, and then whose work this is — before the teaching rather
+        // than after it. It used to sit at the very bottom, where a reader who
+        // came for one parameter would never reach it.
+        rule()
+        append(ParameterReference.credit + "\n", body, .white, spacingAfter: 10)
+        appendSourceLink()
+        rule()
+
+        append(ParameterReference.howItWorks + "\n\n", body, LinkFuWindow.dim,
+               spacingAfter: 10)
 
         for section in ParameterReference.sections {
             append("\n" + section.title.uppercased() + "\n", heading,
@@ -129,26 +160,11 @@ final class LinkFuWindow: NSObject, NSWindowDelegate {
             }
         }
 
-        // A rule across the page, and then our own voice. The bit ends here.
-        append("\n" + String(repeating: "─", count: 46) + "\n\n", monoSmall,
-               LinkFuWindow.dim.withAlphaComponent(0.5), spacingAfter: 8)
-        append(ParameterReference.credit + "\n", body, .white, spacingAfter: 10)
-
-        // A real link, which the text view will open: it is selectable, and
-        // that is all a link attribute needs to become clickable.
-        let paragraph = NSMutableParagraphStyle()
-        paragraph.paragraphSpacing = 12
-        out.append(NSAttributedString(string: ParameterReference.sourceURL + "\n",
-                                      attributes: [
-            .font: mono,
-            .foregroundColor: LinkFuWindow.phosphor,
-            .link: URL(string: ParameterReference.sourceURL) as Any,
-            .underlineStyle: NSUnderlineStyle.single.rawValue,
-            .paragraphStyle: paragraph,
-        ]))
-        append("Rezmason's Matrix is MIT licensed, and the original's own "
-               + "parameter list lives there too.\n", monoSmall,
-               LinkFuWindow.dim.withAlphaComponent(0.6))
+        // The foot of the document, which is where the credit says the
+        // condition will be, so it had better be there.
+        rule()
+        append(ParameterReference.licenceNotice + "\n", monoSmall,
+               LinkFuWindow.dim.withAlphaComponent(0.75), spacingAfter: 8)
 
         return out
     }

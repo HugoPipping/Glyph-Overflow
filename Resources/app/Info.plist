@@ -27,7 +27,7 @@
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSHumanReadableCopyright</key>
-	<string>Based on Rezmason's Matrix (MIT). Ported to Metal.</string>
+	<string>© 2026 Hugo Pipping. A port of Rezmason's Matrix, © 2018 Rezmason. Both MIT licensed; see Resources/LICENSE.</string>
 	<!-- No network, no camera, no file access beyond what the user picks. -->
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.entertainment</string>
