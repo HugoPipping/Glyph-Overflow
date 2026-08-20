@@ -742,10 +742,26 @@ final class GridTextDirector {
         }
         if landed {
             clock.finishedAt = time
+            // Nought is forever.
+            //
+            // "Stay for no time at all" is not a thing anyone wants from a
+            // clock — it is the one thing on screen you look *at* rather than
+            // notice, and a time that leaves the moment it finishes arriving
+            // cannot be read. So nought means stay, and the clock is never
+            // given a moment to corrupt at: with no corrupt times there is
+            // nothing for `rainWritten` to fade and nothing for a drop to wipe,
+            // so it simply stands there. The digits go on changing where they
+            // stand, because a written clock is rewritten in place rather than
+            // written again.
+            //
+            // Shape style is untouched: there, "always on" is already what
+            // `clockEvery=0` means, and its fade is a curve over the cycle
+            // rather than a stay of its own.
+            guard config.clockHold > 0 else { return }
             // The same three stages a message has, and the same settings drive
             // them: it stands for `clockHold`, then each cell reaches its own
             // moment and goes back to code, then the block leaves.
-            clock.displayEndsAt = time + max(0, config.clockHold)
+            clock.displayEndsAt = time + config.clockHold
             let start = max(clock.displayEndsAt ?? time, time)
             let spread = max(0, config.messageCorrupt)
             clock.corruptAt = clock.writtenAt.map { _ in
@@ -1617,15 +1633,20 @@ final class GridTextDirector {
         let fadeTime = config.rainTrailSeconds
         let mode = config.messageExit
 
-        guard phrase.vertical else {
-            let fades = (0..<count).map { index -> Double in
-                if mode != "fade", index < phrase.wiped.count, phrase.wiped[index] { return 0 }
-                // Still a character, or set to wait for a drop: fully lit.
-                guard corrupted[index], mode != "wiped" else { return 1 }
-                return max(0, min(1, 1 - (time - phrase.corruptAt[index]) / fadeTime))
-            }
-            return (fades, corrupted)
-        }
+        // One rule for both directions now.
+        //
+        // A horizontal phrase used to start each character fading at the very
+        // moment that character corrupted, so no character ever stood as code:
+        // corruption and departure were the same event, spread over the corrupt
+        // window, and the whole line read as a quick fade rather than as the
+        // rain reclaiming it. A vertical one has always waited for all of
+        // itself to turn back into code and then emptied, which is the shape
+        // that reads — and there was never a reason for the two to differ.
+        //
+        // What survives of the old difference is the thing that was actually
+        // directional: a horizontal phrase is written by a drop per column and
+        // wiped a character at a time, and the stagger below runs along the
+        // line rather than down it.
 
         // Still holding, or still corrupting: full brightness throughout.
         guard corrupted.allSatisfy({ $0 }) else {
@@ -1640,10 +1661,12 @@ final class GridTextDirector {
             if mode != "fade", index < phrase.wiped.count, phrase.wiped[index] { return 0 }
             guard mode != "wiped" else { return 1 }
 
-            // Top-first: each character starts fading a little after the one
-            // before it, so the phrase empties from its head rather than all
-            // at once. The stagger shares the fade time rather than adding to
-            // it, or a long phrase would take far longer than the slider says.
+            // From the head: each character starts fading a little after the
+            // one before it, so the phrase empties from its beginning rather
+            // than all at once — downward for a vertical phrase and along the
+            // line for a horizontal one. The stagger shares the fade time
+            // rather than adding to it, or a long phrase would take far longer
+            // than the slider says.
             let stagger = fadeTime * 0.5 * Double(index) / Double(max(1, count - 1))
             return max(0, min(1, 1 - (since - stagger) / fadeTime))
         }

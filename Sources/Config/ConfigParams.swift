@@ -209,6 +209,7 @@ enum ConfigParams {
         t["clickWaveStrength"] = number("clickWaveStrength", lo: 0, hi: 4) { c, v in
             c.clickWaveStrength = v
         }
+        t["clickWaveTravels"] = flag("clickWaveTravels") { c, v in c.clickWaveTravels = v }
         t["clickRippleSpeed"] = number("clickRippleSpeed", lo: 0.05, hi: 10) { c, v in
             c.clickRippleSpeed = v
         }
@@ -614,7 +615,8 @@ enum ConfigParams {
         "fontFamily", "fontFile", "glyphs", "glyphBold", "glyphLetterSize",
         "effectImage",
         "clickRipples", "clickRipplesAtPointer", "clickRippleSpeed",
-        "clickRippleStyle", "clickWaveStrength", "autoRippleEvery",
+        "clickRippleStyle", "clickWaveStrength", "clickWaveTravels",
+        "autoRippleEvery",
         "introWritesMessage",
         "fpsCounter", "fpsCorner", "fpsInset", "fpsSize",
         "clock", "clockStyle", "clock24", "clockSeconds", "clockDate", "clockSize",

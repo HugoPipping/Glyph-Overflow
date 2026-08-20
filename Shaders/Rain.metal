@@ -1166,6 +1166,10 @@ struct WaveUniforms {
     float aspectRatio;
     float strength;
     float speed;
+    float travels;      // 0 the film's own, 1 the travelling packet
+    float lifetime;     // seconds until a travelling wave is entirely gone
+    float _pad0;
+    float _pad1;
 };
 
 fragment float4 clickWaveFragment(ScreenVaryings in [[stage_in]],
@@ -1176,14 +1180,59 @@ fragment float4 clickWaveFragment(ScreenVaryings in [[stage_in]],
         float3 click = u.clicks[i];
         float distanceToClick = length((click.xy - in.uv) * float2(u.aspectRatio, 1.0));
         float elapsedTime = clamp(u.time - click.z, -100.0, 100.0);
-        float t = distanceToClick - elapsedTime * 0.5 * u.speed;
-        // The original divides straight through by t, which is a divide by
-        // zero exactly on the wavefront. Never seen on a screen, because the
-        // wavefront is a circle of measure zero between two pixels — but an
-        // inf here would be a black or white pixel, so the denominator is held
-        // off zero and the sign kept.
-        float safe = abs(t) < 1e-4 ? (t < 0.0 ? -1e-4 : 1e-4) : t;
-        intensity += sin(t * 40.0) / safe;
+        float front = elapsedTime * 0.5 * u.speed;
+        float t = distanceToClick - front;
+
+        if (u.travels < 0.5) {
+            // The film's own. `sin(t * 40) / t` is a sinc, and a sinc is not
+            // zero anywhere: the instant a click lands, every pixel on screen
+            // is already ringing, loudest at the front and falling away as
+            // 1/t in both directions. Faithful, and it looks like the whole
+            // screen was struck at once rather than one place on it.
+            //
+            // The original divides straight through by t, which is a divide by
+            // zero exactly on the wavefront. Never seen on a screen, because
+            // the wavefront is a circle of measure zero between two pixels —
+            // but an inf here would be a black or white pixel, so the
+            // denominator is held off zero and the sign kept.
+            float safe = abs(t) < 1e-4 ? (t < 0.0 ? -1e-4 : 1e-4) : t;
+            intensity += sin(t * 40.0) / safe;
+            continue;
+        }
+
+        // The travelling one. Same ringing, but carried in a packet that sits
+        // on the wavefront instead of filling the plane — so at the moment of
+        // the click the only disturbed place is the click itself, and the
+        // rings move outward from there.
+        //
+        // Nothing before the click, however the times are clamped.
+        if (elapsedTime < 0.0) { continue; }
+
+        // A Gaussian window about a tenth of a unit wide, which is a shade
+        // over one period of the ringing either side of the front: three or
+        // four rings travelling together rather than a screenful standing
+        // still.
+        const float width = 0.11;
+        float envelope = exp(-(t * t) / (width * width));
+
+        // Weaker the further it has run, the way a real ring is: the same
+        // energy is spread around a circumference that grows with the radius.
+        float spread = 1.0 / (1.0 + front * 3.0);
+
+        // And gone. The 1/t falloff of the original never quite ends, which is
+        // fine for something that was only ever going to be clicked once in a
+        // demo and wrong for a screensaver setting them off by itself all
+        // night. This one is faded out over its lifetime and then costs
+        // nothing, because the pass stops being encoded at all.
+        float remaining = u.lifetime > 0.0
+            ? clamp(1.0 - elapsedTime / u.lifetime, 0.0, 1.0) : 1.0;
+        // Eased, so it does not stop mid-ring.
+        remaining *= remaining;
+
+        // 40 to meet the film's own amplitude at the front, where its 1/t is
+        // about that: the two styles then answer a click equally hard and the
+        // intensity slider means one thing rather than two.
+        intensity += sin(t * 40.0) * envelope * spread * remaining * 40.0;
     }
     intensity *= 0.2 * u.strength;
 

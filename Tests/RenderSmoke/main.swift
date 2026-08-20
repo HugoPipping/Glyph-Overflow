@@ -2507,12 +2507,33 @@ func rms(_ a: CGImage, _ b: CGImage) -> Double? {
 /// while the clicked frame took two is not the same rain: the first version of
 /// this measured a difference of 0.059 between two frames that should have
 /// been identical, and every ripple below was being credited with it.
-func rippleFrame(_ link: String, click: SIMD2<Float>? = nil) -> CGImage? {
+func rippleFrame(_ link: String, click: SIMD2<Float>? = nil,
+                 at moment: Float = 6) -> CGImage? {
     let config = ConfigParams.build(link: link).config
     guard let renderer = RainRenderer(layer: nil, config: config) else { return nil }
     _ = renderer.renderOffscreen(width: 320, height: 200, time: 5.6, warmupFrames: 140)
     if let click { renderer.addClickRipple(at: click) }
-    return renderer.renderOffscreen(width: 320, height: 200, time: 6, warmupFrames: 10)
+    return renderer.renderOffscreen(width: 320, height: 200, time: moment, warmupFrames: 10)
+}
+
+/// The same root-mean-square, over one box rather than the whole frame.
+func rms(_ a: CGImage, _ b: CGImage,
+         x: ClosedRange<Double>, y: ClosedRange<Double>) -> Double? {
+    guard let one = pixels(a), let two = pixels(b), one.count == two.count else { return nil }
+    let w = a.width, h = a.height
+    var total = 0.0
+    var counted = 0
+    for row in Int(y.lowerBound * Double(h))..<Int(y.upperBound * Double(h)) {
+        for column in Int(x.lowerBound * Double(w))..<Int(x.upperBound * Double(w)) {
+            let i = (row * w + column) * 4
+            for channel in 0..<3 {
+                let d = (Double(one[i + channel]) - Double(two[i + channel])) / 255
+                total += d * d
+            }
+            counted += 3
+        }
+    }
+    return counted == 0 ? nil : (total / Double(counted)).squareRoot()
 }
 
 let quietLink = "numColumns=60&clickRipples=false"
@@ -2581,6 +2602,51 @@ if let plain = rippleFrame(quietLink),
 } else {
     failures += 1
     print("✗ the wave pass changes the picture with no ripple running")
+}
+
+// The travelling wave: it starts where it was struck.
+//
+// The film's own is a sinc, and a sinc is not zero anywhere — the instant a
+// click lands, the far corner is ringing as surely as the middle. That is the
+// thing being fixed, so the check is the corner.
+let nearClick = (x: 0.35...0.65, y: 0.35...0.65)
+let farCorner = (x: 0.0...0.16, y: 0.0...0.16)
+
+checks += 1
+if let plain = rippleFrame(quietLink, click: clickCentre),
+   let travelling = rippleFrame(waveLink + "&clickWaveTravels=true", click: clickCentre),
+   let near = rms(plain, travelling, x: nearClick.x, y: nearClick.y),
+   let far = rms(plain, travelling, x: farCorner.x, y: farCorner.y),
+   near > 0.01, far < 0.002 {
+    print(String(format: "✓ %-34@ %.3f at the click, %.4f in the corner",
+                 "the travelling wave starts local" as NSString, near, far))
+} else {
+    failures += 1
+    print("✗ the travelling wave is not local to the click")
+}
+
+// And the same moment with the film's maths, which is ringing everywhere.
+checks += 1
+if let plain = rippleFrame(quietLink, click: clickCentre),
+   let faithful = rippleFrame(waveLink + "&clickWaveTravels=false", click: clickCentre),
+   let far = rms(plain, faithful, x: farCorner.x, y: farCorner.y), far > 0.01 {
+    print(String(format: "✓ %-34@ %.3f in the corner", "where the film's rings the lot" as NSString, far))
+} else {
+    failures += 1
+    print("✗ the film's wave was expected to reach the corner at once")
+}
+
+// And it ends. The front crosses the screen in about four seconds at speed 1
+// and the lifetime leaves a little after that to fade out in, so six and a
+// half seconds on there should be nothing left at all.
+checks += 1
+if let plain = rippleFrame(quietLink, click: clickCentre, at: 12),
+   let done = rippleFrame(waveLink + "&clickWaveTravels=true", click: clickCentre, at: 12),
+   let left = rms(plain, done), left < 0.001 {
+    print(String(format: "✓ %-34@ rms %.4f", "and afterwards it is gone" as NSString, left))
+} else {
+    failures += 1
+    print("✗ the travelling wave outstays its lifetime")
 }
 
 print("")

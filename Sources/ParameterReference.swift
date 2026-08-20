@@ -257,6 +257,17 @@ enum ParameterReference {
                       + "figure its own shader uses.",
                   example: "clickRipples=true&clickRippleStyle=wave&clickWaveStrength=2.5"),
 
+            Entry(name: "clickWaveTravels",
+                  summary: "Carry the wave in a packet that starts at the click and "
+                         + "moves outward, instead of the film's own maths.",
+                  values: "true or false", defaultValue: "true",
+                  note: "Not in the original, and the reason it exists is that the "
+                      + "original's sin(t*40)/t is a sinc — not zero anywhere — so the "
+                      + "instant a click lands the whole screen is already ringing. "
+                      + "Faithful, and it reads as the screen being struck rather than "
+                      + "a place on it. Off gives you that behaviour back.",
+                  example: "clickRipples=true&clickRippleStyle=wave&clickWaveTravels=false"),
+
             Entry(name: "autoRippleEvery",
                   summary: "Average seconds between ripples that set themselves off, "
                          + "with nothing clicked. 0 is never.",
@@ -499,9 +510,15 @@ enum ParameterReference {
                          + "which is usually what a clock is for.",
                   values: "0 to 3600", defaultValue: "0",
                   example: "clock=true&clockEvery=30"),
-            Entry(name: "clockHold", summary: "How long it stays, when it comes and goes.",
+            Entry(name: "clockHold", summary: "How long it stays, when it comes and goes. "
+                         + "0 means it never leaves at all.",
                   values: "seconds", defaultValue: "10",
-                  example: "clock=true&clockEvery=30&clockHold=4"),
+                  note: "Not in the original. Nought reads as \"stay\" rather than as "
+                      + "\"stay for no time\": in glyphs style the clock the rain wrote "
+                      + "is never given a moment to corrupt at, so it stands there with "
+                      + "its digits changing where they are. Shape style is unaffected — "
+                      + "always-on there is clockEvery=0.",
+                  example: "clock=true&clockStyle=glyphs&clockHold=0"),
 
             Entry(name: "messages",
                   summary: "Messages woven into the rain, taking turns. Separate them with "

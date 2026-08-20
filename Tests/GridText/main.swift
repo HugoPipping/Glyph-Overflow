@@ -711,10 +711,25 @@ let staggered: [Double] = [1, 2, 3, 4]
 let acrossView = GridTextDirector.ActiveWordView(
     vertical: false, writtenAt: [0, 0, 0, 0], finishedAt: 0,
     corruptAt: staggered, wiped: [Bool](repeating: false, count: 4))
-let across = exitDirector.rainWritten(acrossView, time: 2.5).fades
-check("a horizontal phrase leaves one character at a time",
-      across[0] == 0 && across[1] > 0 && across[1] < 1 && across[2] == 1 && across[3] == 1,
-      "\(across)")
+// Corrupt first, and only then leave. A horizontal phrase used to start each
+// character fading at the very moment that character turned back into code, so
+// corruption and departure were one event and the line read as a quick fade
+// rather than as the rain reclaiming it. Half way through the corrupt window
+// the whole line should be standing there in full, as code.
+let midway = exitDirector.rainWritten(acrossView, time: 2.5)
+check("a horizontal phrase stands as code while it is still corrupting",
+      midway.fades.allSatisfy { $0 == 1 }
+        && midway.corrupted == [true, true, false, false],
+      "\(midway.fades) corrupted \(midway.corrupted)")
+
+// And then empties from its beginning, along the line.
+let leaving = exitDirector.rainWritten(acrossView, time: 4.8).fades
+check("and then empties from its beginning, one character behind the next",
+      leaving[0] < leaving[3] && leaving[0] < 1 && leaving.allSatisfy { $0 >= 0 },
+      "\(leaving)")
+check("and is gone once the fade has run",
+      exitDirector.rainWritten(acrossView, time: 60).fades.allSatisfy { $0 == 0 },
+      "\(exitDirector.rainWritten(acrossView, time: 60).fades)")
 
 let downView = GridTextDirector.ActiveWordView(
     vertical: true, writtenAt: [0, 0, 0, 0], finishedAt: 0,
@@ -778,6 +793,36 @@ check("then goes back to code a cell at a time",
 check("and leaves, the way a message does",
       clockLife.contains { $0.lit == 0 },
       "least lit was \(clockLife.map { $0.lit }.min() ?? -1)")
+
+// Nought is forever. "Stay for no time at all" is not a thing anyone wants
+// from a clock, so a written one asked to hold for nothing simply never leaves
+// — it is given no moment to corrupt at, which is what a fade and a wipe both
+// need. Run it far past where a ten-second stay would have taken it away.
+var foreverClock = MatrixConfig()
+foreverClock.clock = true
+foreverClock.clockStyle = "glyphs"
+foreverClock.clockPosition = "centre"
+foreverClock.clockHold = 0
+let foreverDirector = GridTextDirector(config: foreverClock, now: { moment(9, 5, 7) })
+var foreverTime = 0.0
+var foreverRow = 0
+var everWentDark = false
+var litOnce = false
+while foreverTime < 120 {
+    foreverTime += 0.25
+    foreverDirector.observe(cursors: rainAcross(row: foreverRow % gridSize),
+                            columns: gridSize, time: foreverTime)
+    let g = foreverDirector.grid(columns: gridSize, rows: gridSize, time: foreverTime,
+                                 screenAspect: 1.6, indexOfCharacter: index)
+    let lit = g.cells.contains { $0.fromClock && $0.emphasis > 0.01 }
+    if lit { litOnce = true } else if litOnce { everWentDark = true }
+    foreverRow += 1
+}
+check("a written clock told to hold for nothing never leaves",
+      litOnce && !everWentDark)
+check("and there is still only the one of it",
+      foreverDirector.writtenClockCountForTesting == 1,
+      "\(foreverDirector.writtenClockCountForTesting) clocks")
 
 // MARK: - More than one clock at a time
 //

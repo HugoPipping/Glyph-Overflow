@@ -213,6 +213,15 @@ struct MatrixConfig {
     var clickRippleStyle = "ring"
     /// How hard the wave pushes. 1 is the original's own figure.
     var clickWaveStrength: Double = 1
+    /// Carry the wave in a packet that travels, rather than the film's sinc.
+    ///
+    /// The original's `sin(t * 40) / t` is not zero anywhere, so the instant a
+    /// click lands the whole screen is already ringing — faithful, and it reads
+    /// as the screen being struck rather than a place on it. With this on the
+    /// ringing is carried in a window that sits on the wavefront: it starts at
+    /// the click, moves outward, weakens as it spreads and then goes entirely.
+    /// Switch it off for the film's own behaviour.
+    var clickWaveTravels = true
     /// Average seconds between ripples that set themselves off, with no click.
     ///
     /// 0 is never. The gap is jittered either side of this so they do not

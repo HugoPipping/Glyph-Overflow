@@ -214,6 +214,10 @@ struct WaveUniformsSwift {
     var aspectRatio: Float = 1
     var strength: Float = 1
     var speed: Float = 1
+    var travels: Float = 1
+    var lifetime: Float = 5
+    var pad0: Float = 0
+    var pad1: Float = 0
 }
 
 /// Mirrors `CounterUniforms` in Rain.metal. The `float4` and `float3` are
@@ -2066,9 +2070,22 @@ final class RainRenderer {
     /// way the original relies on — so the only question here is when it has
     /// faded far enough to stop paying for the pass. Half a minute after a
     /// click the wavefront is long gone and what is left is under a thousandth.
+    /// How long a travelling wave takes to cross the screen and go.
+    ///
+    /// The front moves at half the speed setting per second, and the furthest
+    /// any pixel can be from a click is under two units once the aspect is in
+    /// it — so about four seconds at speed 1 to reach everywhere, and this
+    /// leaves a little after that to fade out in.
+    private var waveLifetime: Double {
+        min(60, max(2, 5 / max(0.05, config.clickRippleSpeed)))
+    }
+
     private func waveIsLive(simTime: Float) -> Bool {
         guard ripplesArePossible, wavePlays else { return false }
-        return clicks.contains { simTime - $0.time < 30 && simTime >= $0.time }
+        // The film's own never quite ends, so it is given a flat horizon; the
+        // travelling one ends on its own and is asked when.
+        let horizon = config.clickWaveTravels ? Float(waveLifetime) : 30
+        return clicks.contains { simTime - $0.time < horizon && simTime >= $0.time }
     }
 
     /// Whether anything can set a ripple off: a click, or the interval that
@@ -2102,6 +2119,8 @@ final class RainRenderer {
         u.aspectRatio = aspect
         u.strength = Float(max(0, config.clickWaveStrength))
         u.speed = Float(max(0.01, config.clickRippleSpeed))
+        u.travels = config.clickWaveTravels ? 1 : 0
+        u.lifetime = Float(waveLifetime)
 
         // The clicks are stored with y measured from the bottom, matching the
         // `screenPos` the simulation passes work in; a screen pass has v = 0 at

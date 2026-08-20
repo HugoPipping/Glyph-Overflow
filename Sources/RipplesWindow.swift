@@ -28,6 +28,7 @@ final class RipplesWindow: NSObject, NSWindowDelegate {
     private var stylePopup: NSPopUpButton!
     private var speedSlider: ValueSlider!
     private var strengthSlider: ValueSlider!
+    private var travelsCheck: NSButton!
     private var everySlider: ValueSlider!
 
     @discardableResult
@@ -45,7 +46,7 @@ final class RipplesWindow: NSObject, NSWindowDelegate {
 
     override init() {
         window = EditableSheetWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 560, height: 470),
+            contentRect: NSRect(x: 0, y: 0, width: 560, height: 510),
             styleMask: [.titled, .closable], backing: .buffered, defer: false)
         window.title = "Ripples"
         super.init()
@@ -60,7 +61,7 @@ final class RipplesWindow: NSObject, NSWindowDelegate {
     }
 
     private func build() {
-        form = FormLayout(width: 560, height: 470, target: self,
+        form = FormLayout(width: 560, height: 510, target: self,
                           action: #selector(changed(_:))) { [weak self] key, text in
             self?.sliderChanged(key, text)
         }
@@ -98,6 +99,15 @@ final class RipplesWindow: NSObject, NSWindowDelegate {
             + "brightening, which scale together, so turning it down gives a gentle "
             + "swell rather than a weak pulse. 1 is the original's own figure."
 
+        travelsCheck = form.check("Travels outward from the click",
+                                  "clickWaveTravelsCheck", width: 280)
+        travelsCheck.toolTip = "On, the ringing is carried in a packet that sits on the "
+            + "wavefront: it starts at the click, moves outward, weakens as it spreads "
+            + "and then goes entirely. Off is the film's own maths, which is a sinc — "
+            + "not zero anywhere — so the instant a click lands the whole screen is "
+            + "already ringing, and it reads as the screen being struck rather than a "
+            + "place on it. Faithful, and the reason this switch exists."
+
         _ = form.note("The wave is drawn over the finished picture, so it ripples "
                       + "whatever the effect drew — the background photograph "
                       + "included. The original had a camera behind the code and "
@@ -121,7 +131,10 @@ final class RipplesWindow: NSObject, NSWindowDelegate {
         form.inUse(atPointerCheck, config.clickRipples)
         form.inUse(stylePopup, anything)
         speedSlider.isInUse = anything
-        strengthSlider.isInUse = anything && config.clickRippleStyle != "ring"
+        let waving = anything && config.clickRippleStyle != "ring"
+        strengthSlider.isInUse = waving
+        travelsCheck.state = config.clickWaveTravels ? .on : .off
+        form.inUse(travelsCheck, waving)
     }
 
     private func sliderChanged(_ key: String, _ text: String) {
@@ -136,6 +149,10 @@ final class RipplesWindow: NSObject, NSWindowDelegate {
         case atPointerCheck:
             settings.set("clickRipplesAtPointer",
                          atPointerCheck.state == .on ? nil : "false")
+        case travelsCheck:
+            // On is the default, so it is off that has to be written.
+            settings.set("clickWaveTravels",
+                         travelsCheck.state == .on ? nil : "false")
         case stylePopup:
             let title = stylePopup.titleOfSelectedItem ?? "ring"
             settings.set("clickRippleStyle", title == "ring" ? nil : title)

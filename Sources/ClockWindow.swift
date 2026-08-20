@@ -133,6 +133,12 @@ final class ClockWindow: NSObject, NSWindowDelegate {
             + "time where it stands \u{2014} except a vertical one placed at random, which "
             + "gives up its column after this many seconds and is written somewhere else."
         holdField = form.numberField("Stay for (s)", "clockHoldField")
+        holdField.toolTip = "How long the clock stands before it starts coming apart. "
+            + "0 means it never does: in glyphs style the clock the rain has written "
+            + "simply stays, with the digits changing where they stand. A clock is the "
+            + "one thing on screen you look at rather than notice, so \"stay for no "
+            + "time at all\" is not a thing anyone wants from one. In shape style, "
+            + "always-on is what \"Show every\" at 0 already means."
 
         form.gap()
         form.heading("How it looks")

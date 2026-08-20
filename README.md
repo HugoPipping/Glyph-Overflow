@@ -1125,6 +1125,16 @@ together are what make it read as water rather than as a lit hoop.
 `clickRippleStyle=ring|wave|both`, and `clickWaveStrength` scales both halves
 together, so turning it down gives a gentle swell rather than a weak pulse.
 
+**It travels, by default.** `sin(t·40)/t` is a sinc, and a sinc is not zero
+anywhere: the instant a click lands, every pixel on screen is already ringing.
+Faithful to the original, and it reads as the whole screen being struck rather
+than one place on it. `clickWaveTravels=true` — the default — carries the same
+ringing in a Gaussian window about a tenth of a unit wide that sits on the
+wavefront, so the disturbance starts at the click, moves outward, weakens as it
+spreads (the same energy around a growing circumference) and then fades out
+over a lifetime and stops being drawn at all. Set it to `false` for the film's
+own behaviour.
+
 One deviation follows from taking it out of the mirror. The original ripples
 the code alone, over a still webcam image; this is drawn over the finished
 frame, so it ripples whatever the effect drew, background photograph included.
