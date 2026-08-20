@@ -1572,6 +1572,21 @@ final class GridTextDirector {
         }
         if landed, phrase.finishedAt == nil {
             finish(&phrase, time: time)
+        } else if phrase.finishedAt == nil,
+                  time > phrase.dueAt + GridTextDirector.exitPatience {
+            // Out of patience, and leaving properly rather than blinking out.
+            //
+            // A horizontal phrase needs a drop one row under every cell it
+            // covers, and a column whose drops keep missing that row can hold
+            // the whole phrase open indefinitely. So what has arrived is taken
+            // to be the phrase: it holds, corrupts and fades like any other,
+            // and the characters that never came never appear — see
+            // `rainWritten`, which keeps them dark.
+            //
+            // The same patience a part-written clock gets, since this is the
+            // same situation and the clock's handling of it is the one that
+            // was never wrong.
+            finish(&phrase, time: time)
         }
     }
 
@@ -1647,6 +1662,18 @@ final class GridTextDirector {
             guard phrase.writtenAt[offset] == nil else { continue }
             if isCursor(column: cell.column, row: cell.row + 1) {
                 phrase.writtenAt[offset] = time
+                // Anchored the moment any of it lands.
+                //
+                // This was never set here, and `hasLeft` opens with "not
+                // anchored and out of patience: it never arrived, let it go" —
+                // so every horizontal phrase was deleted outright twenty
+                // seconds after becoming due, whatever state it was in. Which
+                // it usually was in the middle of: seventeen characters need a
+                // drop one row under each of their cells, and that took better
+                // than sixteen seconds under measured rain. The guard is for a
+                // phrase that never found anywhere to land, and a phrase with a
+                // letter on screen has plainly landed.
+                if phrase.anchoredAt == nil { phrase.anchoredAt = time }
             }
         }
     }
@@ -1736,15 +1763,26 @@ final class GridTextDirector {
         // wiped a character at a time, and the stagger below runs along the
         // line rather than down it.
 
-        // Still holding, or still corrupting: full brightness throughout.
+        // Still holding, or still corrupting: full brightness throughout —
+        // except whatever never arrived, which stays where it is.
         guard corrupted.allSatisfy({ $0 }) else {
-            return ([Double](repeating: 1, count: count), corrupted)
+            let held = (0..<count).map { index -> Double in
+                if phrase.writtenAt[index] == nil,
+                   !(index < phrase.spaces.count && phrase.spaces[index]) { return 0 }
+                return 1
+            }
+            return (held, corrupted)
         }
 
         // Everything is code again, so the block may leave.
         let since = time - (phrase.corruptAt.max() ?? time)
 
         let fades = (0..<count).map { index -> Double in
+            // Never written and never a space: a phrase that gave up waiting
+            // for the rest of itself does not get to conjure the missing
+            // letters at the moment it decides to leave.
+            if phrase.writtenAt[index] == nil,
+               !(index < phrase.spaces.count && phrase.spaces[index]) { return 0 }
             // Wiped by a drop, if that is allowed to end it.
             if mode != "fade", index < phrase.wiped.count, phrase.wiped[index] { return 0 }
             guard mode != "wiped" else { return 1 }
@@ -1793,7 +1831,8 @@ final class GridTextDirector {
     private func view(of phrase: ActivePhrase) -> ActiveWordView {
         ActiveWordView(vertical: phrase.vertical, writtenAt: phrase.writtenAt,
                        finishedAt: phrase.finishedAt, corruptAt: phrase.corruptAt,
-                       wiped: phrase.wiped)
+                       wiped: phrase.wiped,
+                       spaces: (0..<phrase.writtenAt.count).map { phrase.isSpace($0) })
     }
 
     /// The parts of an active phrase the fade calculation needs. Named so the
@@ -1804,6 +1843,10 @@ final class GridTextDirector {
         var finishedAt: Double?
         var corruptAt: [Double] = []
         var wiped: [Bool] = []
+        /// Which offsets are spaces. They have no `writtenAt` and never will —
+        /// there is nothing in a space for a drop to reveal — so they have to
+        /// be told apart from characters that simply never arrived.
+        var spaces: [Bool] = []
     }
 
     /// How long a phrase stays once it has been written: the display timer,

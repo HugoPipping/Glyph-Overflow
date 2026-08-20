@@ -845,6 +845,34 @@ small texture, which the symbol pass reads alongside everything else. It is
 tiny, and it is only rebuilt when what it says changes: once a second for a
 clock, not once a frame.
 
+### Two patiences, and what each is for
+
+A phrase written by the rain waits on drops it does not control, so it needs a
+deadline. There are two, and they answer different questions.
+
+**Twenty seconds, and nothing has landed at all.** The phrase never found
+anywhere to be written, so it is dropped. Nothing was ever on screen, so
+nothing visibly disappears. This is housekeeping: an active phrase holds the
+cells it means to occupy, so one that can never be written would reserve a
+strip of the screen for ever and the list of them would grow without bound.
+
+**Two minutes, and some of it has landed but not all.** What arrived is taken
+to be the phrase: it holds, corrupts and fades like any other, and the
+characters that never came stay dark. This is the case a horizontal phrase
+falls into, because it needs a drop one row under *every* cell it covers and a
+column whose drops keep missing that row can hold the whole thing open.
+
+Neither has anything to do with a phrase being too long for the screen — that
+is settled when it is placed, and a phrase is never given somewhere it cannot
+fit.
+
+The first of these used to apply to horizontal phrases whatever state they were
+in, because `advanceHorizontal` never marked one as anchored: every horizontal
+phrase was deleted twenty seconds after becoming due, usually in the middle of
+arriving. Measured under per-column rain, seventeen characters took better than
+sixteen seconds to be written, and the phrase was taken off screen — all seven
+lit cells in a single frame — four seconds later.
+
 ### Waiting for the intro
 
 Text waits for the opening sweep to finish passing. It did not, and that was a
