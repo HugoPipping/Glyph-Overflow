@@ -1163,6 +1163,29 @@ picker and a box for the characters. `fontFamily` also accepts the path to a
 font file. Up to 256 different characters; repeats and anything the typeface
 cannot draw are dropped.
 
+The default set is **A–Z, 0–9 and about thirty ASCII marks**. No lowercase:
+the rain is one glyph per cell at one size, so lowercase letters sit at half
+the height of the capitals beside them and read as gaps rather than as
+characters. The marks are deliberately ASCII, because a rarer character is a
+coin toss on whether a given family has a glyph for it, and one the font cannot
+draw is quietly left out — a default that silently shrinks depending on the
+typeface is not a default.
+
+`glyphBold` is **on** by default. A regular weight at the size a column of rain
+gives a glyph is thin enough to vanish into the background, and the film's own
+code is heavy; bold is what makes a generated set sit in the rain rather than
+beside it. It names the family's real bold face rather than thickening
+outlines, so a family without one is left as it is.
+
+**Saved sets.** A set worth assembling is worth keeping, and retyping thirty
+marks is nobody's idea of a good time — so the Glyph set window has a **Saved
+sets** popup with Save and Delete beside it. These ride on the same
+prefixed-preset machinery the Screen window's looks use, and the prefix matches
+exactly one setting, `glyphs`, because every other glyph setting is spelled
+`glyph…` and not `glyphs…`. Loading one therefore replaces the characters and
+nothing else: the typeface, the weight and the size it happened to be saved
+beside stay as they are.
+
 ### How it works
 
 The bundled atlases are multi-channel signed distance fields, which is what

@@ -31,6 +31,16 @@ final class GlyphSetWindow: NSObject, NSWindowDelegate, NSTextViewDelegate {
     private var browseButton: NSButton!
     private var paletteButton: NSButton!
     private var resetButton: NSButton!
+    private var setsPopup: NSPopUpButton!
+    private var saveSetButton: NSButton!
+    private var deleteSetButton: NSButton!
+
+    /// Saved character sets ride on the same prefixed-preset machinery the
+    /// Screen window's looks do. The prefix matches exactly one setting —
+    /// `glyphs` — because "glyphBold" and the rest start with "glyph" and not
+    /// "glyphs", which is a happier accident than it deserves to be.
+    private static let setsPrefix = "glyphs"
+    private static let noSetItem = "(none)"
 
     private var browser: GlyphBrowserWindow?
 
@@ -83,7 +93,7 @@ final class GlyphSetWindow: NSObject, NSWindowDelegate, NSTextViewDelegate {
 
     override init() {
         window = EditableSheetWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 620, height: 620),
+            contentRect: NSRect(x: 0, y: 0, width: 620, height: 700),
             styleMask: [.titled, .closable], backing: .buffered, defer: false)
         window.title = "Glyph set"
         super.init()
@@ -98,7 +108,7 @@ final class GlyphSetWindow: NSObject, NSWindowDelegate, NSTextViewDelegate {
     }
 
     private func build() {
-        form = FormLayout(width: 620, height: 620, target: self,
+        form = FormLayout(width: 620, height: 700, target: self,
                           action: #selector(changed(_:))) { [weak self] key, text in
             self?.settings.set(key, text)
             self?.reload()
@@ -141,7 +151,9 @@ final class GlyphSetWindow: NSObject, NSWindowDelegate, NSTextViewDelegate {
         familyPopup.toolTip = "Any installed family. Anything the font cannot draw is "
             + "left out of the set."
         boldCheck = form.check("Bold", "glyphBoldCheck")
-        boldCheck.toolTip = "Builds from the family's real bold face where it has one, "
+        boldCheck.toolTip = "On by default: a regular weight at the size a column of "
+            + "rain gives a glyph is thin enough to vanish. Builds from the family's "
+            + "real bold face where it has one, "
             + "rather than thickening the outlines. A family with no bold stays as it is."
         letterSizeSlider = form.slider("Glyph size", "glyphLetterSize", min: 0.4, max: 1.6)
         letterSizeSlider.toolTip = "How much of its cell a glyph fills. Baked into the "
@@ -177,6 +189,60 @@ final class GlyphSetWindow: NSObject, NSWindowDelegate, NSTextViewDelegate {
         resetButton = buttons[2]
         resetButton.toolTip = "Back to the built-in alphabet."
         coverageNote = form.note("")
+
+        form.gap()
+        setsPopup = form.popup("Saved sets", [GlyphSetWindow.noSetItem], "glyphSetsPopup")
+        setsPopup.toolTip = "Character sets you have saved, so a set worth having is "
+            + "worth having twice. Choosing one replaces the characters above and "
+            + "nothing else — the typeface, the weight and the size stay as they are."
+        let setButtons = form.buttons([("Save these characters…", "saveGlyphSetButton"),
+                                       ("Delete", "deleteGlyphSetButton")])
+        saveSetButton = setButtons[0]
+        saveSetButton.toolTip = "Saves what is in the box above under a name you choose."
+        deleteSetButton = setButtons[1]
+        deleteSetButton.toolTip = "Removes the set chosen above. The characters in the "
+            + "box are left alone."
+    }
+
+    private func reloadSetsPopup() {
+        let names = settings.presetNames(prefix: GlyphSetWindow.setsPrefix)
+        setsPopup.removeAllItems()
+        setsPopup.addItem(withTitle: GlyphSetWindow.noSetItem)
+        setsPopup.addItems(withTitles: names)
+        // Show which one is up, when one is: the saved value is a query string
+        // holding the single `glyphs` setting, so this compares like with like.
+        let current = settings.value("glyphs")
+        let stored = settings.presets(prefix: GlyphSetWindow.setsPrefix)
+        let match = names.first {
+            ConfigParams.parameters(from: stored[$0] ?? "")["glyphs"] == current
+        }
+        setsPopup.selectItem(withTitle: match ?? GlyphSetWindow.noSetItem)
+        // Dimmed rather than disabled, like everything else here. Clicking it
+        // with nothing chosen does nothing, which is what it looks like.
+        form.inUse(deleteSetButton, match != nil)
+    }
+
+    /// A sheet, never `runModal`.
+    ///
+    /// The panel test fires every button in every window with nothing on
+    /// screen, and a modal alert there waits for a click that can never come —
+    /// it hung the suite for ten minutes once already. A sheet on a window
+    /// nobody is showing simply never appears and the code carries on.
+    private func askForSetName() {
+        let alert = NSAlert()
+        alert.messageText = "Save these characters as a set"
+        alert.informativeText = "Give it a name you'll recognise."
+        alert.addButton(withTitle: "Save")
+        alert.addButton(withTitle: "Cancel")
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
+        field.stringValue = settings.effectiveConfig.resolvedGlyphFont ?? "My glyphs"
+        alert.accessoryView = field
+        alert.beginSheetModal(for: window) { [weak self] response in
+            guard let self, response == .alertFirstButtonReturn else { return }
+            self.settings.savePreset(named: field.stringValue,
+                                     prefix: GlyphSetWindow.setsPrefix)
+            self.reload()
+        }
     }
 
     // MARK: - Sync
@@ -219,6 +285,7 @@ final class GlyphSetWindow: NSObject, NSWindowDelegate, NSTextViewDelegate {
         glyphsView.enclosingScrollView?.alphaValue = isCustom ? 1 : FormLayout.dimmed
 
         coverageNote.stringValue = coverageDescription(config)
+        reloadSetsPopup()
 
         // The two effects that show a picture through the rain, and nothing
         // else on this window, care about it.
@@ -308,7 +375,8 @@ final class GlyphSetWindow: NSObject, NSWindowDelegate, NSTextViewDelegate {
         case familyPopup:
             settings.set("fontFamily", familyPopup.titleOfSelectedItem)
         case boldCheck:
-            settings.set("glyphBold", boldCheck.state == .on ? "true" : nil)
+            // Bold is the default now, so it is *off* that has to be written.
+            settings.set("glyphBold", boldCheck.state == .on ? nil : "false")
         case browseButton:
             openBrowser()
         case paletteButton:
@@ -316,6 +384,20 @@ final class GlyphSetWindow: NSObject, NSWindowDelegate, NSTextViewDelegate {
             NSApp.orderFrontCharacterPalette(nil)
         case resetButton:
             settings.set("glyphs", nil)
+        case setsPopup:
+            let chosen = setsPopup.titleOfSelectedItem ?? GlyphSetWindow.noSetItem
+            if chosen == GlyphSetWindow.noSetItem {
+                settings.set("glyphs", nil)
+            } else {
+                settings.applyPreset(named: chosen, prefix: GlyphSetWindow.setsPrefix)
+            }
+        case saveSetButton:
+            askForSetName()
+        case deleteSetButton:
+            let chosen = setsPopup.titleOfSelectedItem ?? GlyphSetWindow.noSetItem
+            if chosen != GlyphSetWindow.noSetItem {
+                settings.deletePreset(named: chosen, prefix: GlyphSetWindow.setsPrefix)
+            }
         default:
             break
         }

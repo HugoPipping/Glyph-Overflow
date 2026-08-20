@@ -15,10 +15,21 @@ enum CustomGlyphSet {
     /// made on the spot.
     static let fontKey = "custom"
 
-    /// Sensible starting set: an alphabet, so words and a clock are possible,
-    /// with digits and a little punctuation for texture.
+    /// Sensible starting set: capitals, digits, and a spread of marks.
+    ///
+    /// No lowercase. The rain is one glyph per cell at one size, and lowercase
+    /// letters sit at half the height of the capitals beside them — in a column
+    /// of falling code they read as gaps rather than as characters. Dropping
+    /// them also buys room for the marks, which are what make a generated set
+    /// look like code rather than like the alphabet falling over.
+    ///
+    /// The marks are deliberately ASCII. Anything rarer is a coin toss on
+    /// whether a given family has a glyph for it, and a character the font
+    /// cannot draw is quietly left out — a default that silently shrinks
+    /// depending on the typeface is not a default.
     static let defaultCharacters =
-        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+        + ":;<>=+-*/\\|_?!#%&@$^~()[]{}.,\"'"
 
     /// Bumped whenever the generator's output changes, so that old cached
     /// atlases are regenerated instead of quietly outliving the code that made

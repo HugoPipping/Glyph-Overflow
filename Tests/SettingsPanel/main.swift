@@ -767,6 +767,42 @@ if let layersContent = layersWindow.window.contentView {
           "lowest control at \(Int(layerControls.map { layerRect($0).minY }.min() ?? 0))")
 }
 
+// Saved character sets. The name is asked for in a sheet, which cannot be
+// answered with no window on screen, so what is driven here is everything
+// either side of it: saving under the same machinery the button uses, and the
+// popup that loads one back.
+let glyphSetsBefore = Settings.shared.queryString
+Settings.shared.restoreDefaults()
+Settings.shared.set("glyphs", "ABC")
+_ = Settings.shared.savePreset(named: "Threes", prefix: "glyphs")
+Settings.shared.set("glyphs", "ZZZZ")
+let glyphSetsWindow = GlyphSetWindow()
+if let content = glyphSetsWindow.window.contentView,
+   let popup = allControls(content).compactMap({ $0 as? NSPopUpButton })
+       .first(where: { $0.identifier?.rawValue == "glyphSetsPopup" }) {
+    check("a saved character set is listed", popup.itemTitles.contains("Threes"),
+          "\(popup.itemTitles)")
+    popup.selectItem(withTitle: "Threes")
+    fire(popup)
+    check("and choosing it brings those characters back",
+          Settings.shared.value("glyphs") == "ABC",
+          "got \(Settings.shared.value("glyphs") ?? "nil")")
+    // Only the characters. A set is not a look: the typeface, the weight and
+    // the size it happened to be saved beside are none of its business.
+    Settings.shared.set("fontFamily", "Menlo")
+    Settings.shared.set("glyphBold", "false")
+    popup.selectItem(withTitle: "Threes")
+    fire(popup)
+    check("and leaves the typeface and the weight alone",
+          Settings.shared.value("fontFamily") == "Menlo"
+            && Settings.shared.value("glyphBold") == "false")
+    Settings.shared.deletePreset(named: "Threes", prefix: "glyphs")
+    check("a set can be removed",
+          !Settings.shared.presetNames(prefix: "glyphs").contains("Threes"))
+}
+glyphSetsWindow.window.close()
+Settings.shared.queryString = glyphSetsBefore
+
 // Each sheet is its own switch now, where a popup used to count the two
 // behind. The far one on its own is the case the count could not express.
 let layersBeforeChecks = Settings.shared.queryString

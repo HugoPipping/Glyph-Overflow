@@ -165,7 +165,7 @@ enum ParameterReference {
                          + "Repeats are ignored, and anything the typeface cannot "
                          + "draw is left out.",
                   values: "any text, up to 256 different characters",
-                  defaultValue: "A–Z, a–z and 0–9",
+                  defaultValue: "A–Z, 0–9 and thirty marks",
                   note: "Not in the original.",
                   example: "fontFamily=Menlo&glyphs=01"),
 
@@ -182,11 +182,13 @@ enum ParameterReference {
 
             Entry(name: "glyphBold",
                   summary: "Build the atlas from the family's bold face, when font=custom.",
-                  values: "true or false", defaultValue: "false",
+                  values: "true or false", defaultValue: "true",
                   note: "Not in the original. Names the real bold face rather than "
                       + "thickening the outlines — there is nothing to embolden a path "
-                      + "with here — so a family with no bold quietly stays as it is.",
-                  example: "fontFamily=Menlo&glyphBold=true"),
+                      + "with here — so a family with no bold quietly stays as it is. "
+                      + "On by default: a regular weight at the size a column of rain "
+                      + "gives a glyph is thin enough to vanish into the background.",
+                  example: "fontFamily=Menlo&glyphBold=false"),
 
             Entry(name: "glyphLetterSize",
                   summary: "How much of its cell a generated glyph fills, when "

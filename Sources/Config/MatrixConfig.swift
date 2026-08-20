@@ -515,7 +515,12 @@ struct MatrixConfig {
     ///
     /// Names a real face rather than emboldening a path — see
     /// `FontOutlines.boldFace`. A family with no bold quietly stays as it is.
-    var glyphBold = false
+    ///
+    /// On by default. A regular weight at the size a column of rain gives a
+    /// glyph is thin enough to disappear into the background at any distance,
+    /// and the film's own code is heavy; bold is what makes a generated set sit
+    /// in the rain rather than beside it.
+    var glyphBold = true
     /// How much of its cell a generated glyph fills, as a multiple of the
     /// builder's own. Baked into the atlas, so two sizes are two atlases.
     var glyphLetterSize: Double = 1
