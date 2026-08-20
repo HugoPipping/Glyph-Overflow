@@ -332,6 +332,15 @@ struct MatrixConfig {
     /// way to turn phrases off, which meant switching them off threw the
     /// phrases away. This keeps them.
     var showMessages = true
+    /// Let the first message be written during the opening sweep.
+    ///
+    /// Everything written into the rain otherwise waits for the intro to
+    /// finish passing. This is the exception, and it exists because the intro
+    /// sends a few drops down ahead of the rest: with this on, one of those
+    /// leading drops writes the first message onto an otherwise empty screen.
+    /// Only the first — the ones after it wait like everything else, and the
+    /// clock waits regardless.
+    var introWritesMessage = false
     var messageStyle = "glyphs"
     /// Cap height as a share of the grid's height, in shape style.
     var messageSize: Double = 0.25

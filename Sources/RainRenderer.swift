@@ -1200,6 +1200,25 @@ final class RainRenderer {
     /// Volumetric mode projects through a camera instead, and polar mode
     /// remaps the plane into a spiral where no band of cells is "the visible
     /// part", so both keep the whole grid.
+    /// When the opening sweep has finished switching every column on, in the
+    /// same clock the text director is given.
+    ///
+    /// From `introFragment`, which sets a column's intro time to
+    /// `(simTime + offset) * fallSpeed / numRows * 100` and switches a cell on
+    /// once that passes `1 - y / numRows`. The last cell to go is the one at
+    /// the far end of the worst-offset column, and the offsets are bounded: up
+    /// to -4 from the random term, and -2.5 to -4.5 from the shaped one. So
+    /// -8.5 is the latest any column can start, and the sweep is over at
+    /// `numRows / (100 * fallSpeed) + 8.5` in simulation time.
+    private var introEndsAt: Double {
+        guard !config.skipIntro else { return 0 }
+        // A rain that never falls has an intro that never finishes, and text
+        // held back for ever is a worse answer than text over the sweep.
+        guard config.fallSpeed > 0 else { return 0 }
+        let sim = Double(numRows) / (100 * config.fallSpeed) + 8.5
+        return sim / max(0.0001, config.animationSpeed)
+    }
+
     private func visibleRegion(aspect: Float) -> GridText.Visible {
         let whole = GridText.Visible.all(columns: numColumns, rows: numRows)
         guard !config.volumetric, !config.isPolar else { return whole }
@@ -1233,6 +1252,7 @@ final class RainRenderer {
         guard !textDirector.isIdle else { return }
 
         let now = Double(time)
+        textDirector.introEndsAt = introEndsAt
         // Last frame's cursors, fed in every frame. A cursor occupies a cell
         // for about one frame, so this cannot be throttled with the rest.
         textDirector.observe(cursors: cursorFlags, columns: numColumns, time: now)

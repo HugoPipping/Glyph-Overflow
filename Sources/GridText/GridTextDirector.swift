@@ -826,6 +826,27 @@ final class GridTextDirector {
         self.now = now
     }
 
+    // MARK: - Waiting for the intro
+
+    /// When the intro sweep has finished switching every column on, in this
+    /// file's own clock. 0 means there is nothing to wait for.
+    ///
+    /// Handed in by the renderer rather than worked out here: the arithmetic
+    /// belongs to `introFragment`, and this file has no business knowing the
+    /// shader's constants.
+    ///
+    /// Text used to ignore the intro entirely, so a clock and a message were
+    /// already sitting there while the opening wall of rain was still on its
+    /// way down the screen — which is the one moment the effect is supposed to
+    /// be about the rain arriving.
+    var introEndsAt: Double = 0
+
+    private func introHolds(at time: Double) -> Bool { time < introEndsAt }
+
+    /// Whether any phrase has been started yet, for the one exception: the
+    /// first message may be written *by* the intro, if asked.
+    private var firstPhraseStarted = false
+
     /// True when nothing is configured to say anything, so the renderer can
     /// skip the whole path.
     ///
@@ -942,7 +963,11 @@ final class GridTextDirector {
             indexOfClockCharacter.map { $0(character) } ?? indexOfCharacter(character)
         }
 
-        if config.clock {
+        // The clock waits for the intro without exception. A time that fades
+        // up through a wall of falling code is not a clock anyone reads, and
+        // unlike a message it has no first-one-is-special case to make: it is
+        // the same clock a minute later.
+        if config.clock, !introHolds(at: time) {
             // A written clock keeps its own counsel about when it is up; the
             // fade schedule belongs to shape style, which is drawn rather than
             // written.
@@ -1751,6 +1776,13 @@ final class GridTextDirector {
         // collides with a phrase already there, or with a written clock unless
         // both have been centred on the same spot.
         guard time >= nextDueAt else { return }
+        // Nothing until the opening sweep has gone by — with one exception,
+        // and it is a good one: the very first message may be written by one
+        // of the intro's own leading drops, which is the drop that arrives
+        // ahead of everything else and has the screen to itself.
+        if introHolds(at: time) {
+            guard config.introWritesMessage, !firstPhraseStarted else { return }
+        }
         // A phrase becomes due on the schedule's own clock, not on the clock of
         // whichever frame happened to notice. Otherwise its fade-in would start
         // at the frame after the due moment, and the same question asked twice
@@ -1937,6 +1969,7 @@ final class GridTextDirector {
             if clear { break }
         }
         guard clear else { return false }
+        firstPhraseStarted = true
         phrasesStartedForTesting += 1
         // The next one is due a fixed interval after this one was, whatever
         // becomes of this one — which is what makes the interval a rate.

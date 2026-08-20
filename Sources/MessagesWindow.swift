@@ -14,6 +14,7 @@ final class MessagesWindow: NSObject, NSWindowDelegate, NSTextViewDelegate {
     private var form: FormLayout!
     private var messagesView: NSTextView!
     private var showCheck: NSButton!
+    private var introCheck: NSButton!
     private var stylePopup: NSPopUpButton!
     private var corridorNote: NSTextField!
     private var orientationPopup: NSPopUpButton!
@@ -82,6 +83,15 @@ final class MessagesWindow: NSObject, NSWindowDelegate, NSTextViewDelegate {
         showCheck = form.check("Show messages", "showMessagesCheck")
         showCheck.toolTip = "Leaves the list alone. Clearing the list used to be the only "
             + "way to switch messages off, which threw the messages away."
+        introCheck = form.check("The intro writes the first one",
+                                "introWritesMessageCheck", width: 260)
+        introCheck.toolTip = "Everything written into the rain waits for the opening "
+            + "sweep to finish passing — a message fading up through a wall of falling "
+            + "code is the one moment that should be about the rain arriving. This is "
+            + "the exception. The intro sends a few drops down ahead of the rest, and "
+            + "with this on one of them writes the first message onto an otherwise "
+            + "empty screen. Only the first; the clock waits regardless. Nothing to do "
+            + "with anything when the intro is switched off on the main page."
 
         form.label("Messages")
         let scroll = NSScrollView(frame: NSRect(x: form.controlX, y: form.y - 66,
@@ -205,6 +215,9 @@ final class MessagesWindow: NSObject, NSWindowDelegate, NSTextViewDelegate {
                 ? config.messageColorSource : "palette")
 
         let on = config.showMessages
+        introCheck.state = config.introWritesMessage ? .on : .off
+        // Nothing to write over when there is no intro to write over.
+        form.inUse(introCheck, on && !config.skipIntro)
         let rainWritten = config.messageStyle == "glyphs" && config.messageReveal == "cursor"
         form.inUse([stylePopup, orderPopup, placementPopup,
                     everyField, holdField, fontPopup, colorPopup], on)
@@ -255,6 +268,9 @@ final class MessagesWindow: NSObject, NSWindowDelegate, NSTextViewDelegate {
         switch sender {
         case showCheck:
             settings.set("showMessages", showCheck.state == .on ? nil : "false")
+        case introCheck:
+            settings.set("introWritesMessage",
+                         introCheck.state == .on ? "true" : nil)
         case stylePopup:
             settings.set("messageStyle", pick(stylePopup, default: "glyphs"))
         case orientationPopup:

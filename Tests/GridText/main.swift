@@ -1713,6 +1713,101 @@ check("a message centred on a centred clock is still shown",
       crossingRun(bothCentred).words.count >= 3,
       "\(crossingRun(bothCentred).words.count) cells")
 
+// MARK: - Waiting for the intro
+//
+// The opening sweep is a wall of rain coming down an empty screen, and it is
+// the one moment the effect is supposed to be about the rain arriving. Text
+// used to ignore it completely: the clock and the first message were already
+// sitting there while the wall was still on its way past them.
+//
+// The renderer works out when the sweep is over and hands the moment in; here
+// that moment is simply set, which is the whole point of it being a property.
+
+print("")
+print("— waiting for the intro —")
+
+var introConfig = MatrixConfig()
+introConfig.clock = true
+introConfig.clockStyle = "shape"
+introConfig.messages = "WAKE UP"
+introConfig.messageStyle = "shape"
+introConfig.messageEvery = 1
+introConfig.messageHold = 30
+
+let introEnds = 10.0
+
+/// The most cells each of the two ever lit while the sweep was still going,
+/// and how many were lit once it had gone.
+func introRun(_ c: MatrixConfig) -> (words: Int, clock: Int, afterwards: Int) {
+    let director = GridTextDirector(config: c, now: { moment(9, 5, 7) })
+    director.introEndsAt = introEnds
+    var words = 0, clock = 0
+    var time = 0.0
+    while time < introEnds - 0.25 {
+        time += 0.25
+        let g = director.grid(columns: gridSize, rows: gridSize, time: time,
+                              screenAspect: 1.6, indexOfCharacter: index)
+        words = max(words, g.cells.filter { $0.emphasis > 0.01 && !$0.fromClock }.count)
+        clock = max(clock, g.cells.filter { $0.emphasis > 0.01 && $0.fromClock }.count)
+    }
+    var afterwards = 0
+    while time < introEnds + 4 {
+        time += 0.25
+        let g = director.grid(columns: gridSize, rows: gridSize, time: time,
+                              screenAspect: 1.6, indexOfCharacter: index)
+        afterwards = max(afterwards, g.cells.filter { $0.emphasis > 0.01 }.count)
+    }
+    return (words, clock, afterwards)
+}
+
+let held = introRun(introConfig)
+check("nothing is written while the sweep is still coming down",
+      held.words == 0 && held.clock == 0,
+      "\(held.words) message cells, \(held.clock) clock cells")
+check("and it all arrives once the sweep has gone", held.afterwards > 20,
+      "\(held.afterwards) cells")
+
+// The exception, and the reason it is worth having: the intro sends a few
+// drops down ahead of the rest, and one of them writing the first message
+// onto an otherwise empty screen is the best thing this effect does.
+var writesFirst = introConfig
+writesFirst.introWritesMessage = true
+let early = introRun(writesFirst)
+check("but the intro may write the first message, when asked",
+      early.words > 0, "\(early.words) message cells")
+check("and the clock waits even then", early.clock == 0,
+      "\(early.clock) clock cells")
+
+// Only the first. A screenful of messages during the sweep is not the effect
+// anyone asked for — so what lands during the intro is one phrase, and one
+// phrase is what the gap between them would have allowed in that time anyway.
+var manyConfig = writesFirst
+manyConfig.messageEvery = 0.5
+manyConfig.messages = "WAKE UP|FOLLOW|WHY|KNOCK"
+let counted = GridTextDirector(config: manyConfig, now: { moment(9, 5, 7) })
+counted.introEndsAt = introEnds
+var sweepTime = 0.0
+while sweepTime < introEnds - 0.25 {
+    sweepTime += 0.25
+    _ = counted.grid(columns: gridSize, rows: gridSize, time: sweepTime,
+                     screenAspect: 1.6, indexOfCharacter: index)
+}
+check("and only the first — the ones after it wait their turn",
+      counted.phrasesStartedForTesting == 1,
+      "\(counted.phrasesStartedForTesting) started during the sweep")
+
+// With nothing to wait for, nothing waits. This is every configuration that
+// has the intro switched off, which is the default.
+var noIntro = introConfig
+let straightIn = GridTextDirector(config: noIntro, now: { moment(9, 5, 7) })
+straightIn.introEndsAt = 0
+_ = straightIn.grid(columns: gridSize, rows: gridSize, time: 0.25,
+                    screenAspect: 1.6, indexOfCharacter: index)
+let promptly = straightIn.grid(columns: gridSize, rows: gridSize, time: 0.5,
+                               screenAspect: 1.6, indexOfCharacter: index)
+check("with no intro to wait for, the clock is up at once",
+      promptly.cells.contains { $0.emphasis > 0.01 && $0.fromClock })
+
 print("")
 print("\(checks - failures)/\(checks) checks passed")
 exit(failures == 0 ? 0 : 1)

@@ -845,6 +845,36 @@ small texture, which the symbol pass reads alongside everything else. It is
 tiny, and it is only rebuilt when what it says changes: once a second for a
 clock, not once a frame.
 
+### Waiting for the intro
+
+Text waits for the opening sweep to finish passing. It did not, and that was a
+bug worth naming: with the intro on, the clock and the first messages were
+already sitting there while the wall of rain was still on its way down the
+screen — which is the one moment the effect is meant to be about the rain
+arriving. Measured with the gate taken out again: 774 message cells and 227
+clock cells lit mid-sweep, and twenty phrases started before the sweep was
+over.
+
+The moment the sweep ends is worked out from `introFragment`'s own arithmetic
+rather than guessed. It gives a column an intro time of
+`(simTime + offset) * fallSpeed / numRows * 100` and switches a cell on once
+that passes `1 - y / numRows`; the offsets are bounded — up to -4 from the
+random term and -2.5 to -4.5 from the shaped one — so -8.5 is the latest any
+column can start, and everything is on by
+`numRows / (100 · fallSpeed) + 8.5` in simulation time. The renderer hands that
+moment to the text director, which is why the director itself knows nothing
+about shaders. A rain that never falls has an intro that never finishes, so a
+`fallSpeed` of zero or less means no wait at all rather than text held back for
+ever.
+
+`introWritesMessage=true` is the one exception, and it is the reason the wait
+is worth having rather than merely correct. The intro sends a few drops down
+ahead of the rest — one dead centre, one three-quarters across — and with this
+on, one of them writes the first message onto an otherwise empty screen. Only
+the first: the messages after it wait their turn, and the clock waits
+regardless, because a time fading up through falling code is not a time anyone
+reads.
+
 ### Two styles
 
 **Shape** draws the text large and picks its letterforms out of the falling

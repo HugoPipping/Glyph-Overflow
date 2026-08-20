@@ -502,6 +502,15 @@ enum ParameterReference {
                          + "vertical bars in a link, or with newlines in the panel.",
                   values: "any text", defaultValue: "none",
                   example: "messages=WAKE UP|WHY|FOLLOW THE RABBIT"),
+            Entry(name: "introWritesMessage",
+                  summary: "Let the first message be written during the opening sweep, "
+                         + "by one of the drops the intro sends down ahead of the rest.",
+                  values: "true or false", defaultValue: "false",
+                  note: "Not in the original. Everything written into the rain waits for "
+                      + "the intro to finish passing; this is the only exception, and "
+                      + "only for the first message. The clock always waits.",
+                  example: "skipIntro=false&messages=WAKE UP&introWritesMessage=true"),
+
             Entry(name: "showMessages",
                   summary: "Whether the messages are shown. Separate from the list itself, "
                          + "so switching them off keeps what you wrote.",

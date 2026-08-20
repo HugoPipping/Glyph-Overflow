@@ -315,6 +315,9 @@ enum ConfigParams {
 
         t["messages"] = text("messages") { c, v in c.messages = v }
         t["showMessages"] = flag("showMessages") { c, v in c.showMessages = v }
+        t["introWritesMessage"] = flag("introWritesMessage") { c, v in
+            c.introWritesMessage = v
+        }
         t["messageStyle"] = text("messageStyle") { c, v in c.messageStyle = writtenStyle(v) }
         t["messageSize"] = number("messageSize", lo: 0.05, hi: 1) { c, v in c.messageSize = v }
         t["messagePlacement"] = text("messagePlacement") { c, v in c.messagePlacement = v }
@@ -612,6 +615,7 @@ enum ConfigParams {
         "effectImage",
         "clickRipples", "clickRipplesAtPointer", "clickRippleSpeed",
         "clickRippleStyle", "clickWaveStrength", "autoRippleEvery",
+        "introWritesMessage",
         "fpsCounter", "fpsCorner", "fpsInset", "fpsSize",
         "clock", "clockStyle", "clock24", "clockSeconds", "clockDate", "clockSize",
         "clockPosition", "clockOrientation", "clockDateSize", "clockDateGap",
