@@ -40,20 +40,32 @@ enum ParameterReference {
     static let intro = """
         So you want to learn Link Fu.
 
-        Good. Fair warning: all of this is going to sound like a great deal \
-        until suddenly it sounds like nothing at all.
+        Sit closer. Look at the screen, not at me.
 
-        Here is the situation. What you have been watching is not weather. It \
-        has no gravity and no wind and — this is the part people take badly — \
-        no glyphs. Underneath it is about a hundred and thirty numbers, and \
-        every last one of them is being chosen for you right now by something \
-        that has never met you.
+        Everybody arrives at this page the same way. Something in the picture \
+        stopped adding up, and you started wondering who decided it.
 
-        That is what this page is for. Read it and the rain stops being \
-        something that happens to your screen. It starts being something you \
-        are doing to it.
+        Here is what you are actually looking at. Not a screensaver — a \
+        readout. Underneath the pretty part, something is deciding sixty times \
+        a second what a world looks like: where it rains, how fast, in which \
+        alphabet, and how much of it you are allowed to see. Operators sit in \
+        front of screens like this one until they stop noticing glyphs \
+        altogether and see straight through to the shape underneath. Give it a \
+        week.
 
-        Take your time. Nothing in here can hurt you.
+        And the rain itself? No weather. No gravity, no wind, and — people \
+        take this part badly — no glyphs. About a hundred and thirty numbers, \
+        every one of them picked for you by something that has never met you \
+        and never intends to.
+
+        Below is the list of those numbers.
+
+        You can close this window. The code keeps falling, exactly as \
+        beautiful as it was ten minutes ago, and nobody would blame you.
+
+        Or you change one, and find out what the world does.
+
+        Every line below is a door. Some of them are unmarked.
 
 
         HOW IT ACTUALLY WORKS
