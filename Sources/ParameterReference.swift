@@ -32,40 +32,44 @@ enum ParameterReference {
 
     /// Three voices, in this order, and the order is the point.
     ///
-    /// First an operator briefing someone who has just been let in on it —
-    /// allusion only, never a line of anyone's script. Then the same page
-    /// explaining itself plainly, because somebody is going to arrive here in
-    /// a hurry needing to know what an ampersand does. Then a rule across the
-    /// page and our own voice, for the part that is not a bit.
+    /// The opening is Hugo's own, and it is the reason the page works: it does
+    /// not brief you, it implicates you, and it ends on a choice rather than a
+    /// reassurance. Then the same page explaining itself plainly, because
+    /// somebody is going to arrive here in a hurry needing to know what an
+    /// ampersand does. Then a rule across the page and our own voice, for the
+    /// part that is not a bit.
+    ///
+    /// Edit the first part with care. Every line of it is doing something, and
+    /// the temptation when adding a fact is to add it there, where it will
+    /// break the spell. Facts go in the middle.
     static let intro = """
         So you want to learn Link Fu.
 
-        Sit closer. Look at the screen, not at me.
+        Sit closer. Look at the screen.
 
-        Everybody arrives at this page the same way. Something in the picture \
-        stopped adding up, and you started wondering who decided it.
+        Everybody arrives here the same way. Something in the picture stopped \
+        adding up, and you started wondering who decided it.
 
-        Here is what you are actually looking at. Not a screensaver — a \
-        readout. Underneath the pretty part, something is deciding sixty times \
-        a second what a world looks like: where it rains, how fast, in which \
-        alphabet, and how much of it you are allowed to see. Operators sit in \
-        front of screens like this one until they stop noticing glyphs \
-        altogether and see straight through to the shape underneath. Give it a \
-        week.
+        Here is what you are actually looking at: a readout. Underneath the \
+        code, the machines are deciding at speeds you can't comprehend what \
+        the world looks like and how much of it you are allowed to see. You \
+        sit in front of a screen like this one for long enough, and one day \
+        you'll stop reading glyphs and instead see straight through to the \
+        truth underneath.
 
-        And the rain itself? No weather. No gravity, no wind, and — people \
-        take this part badly — no glyphs. About a hundred and thirty numbers, \
-        every one of them picked for you by something that has never met you \
-        and never intends to.
+        The code itself? No weather, no wind, no gravity. Just cold hard \
+        computation. About a hundred and thirty numbers, every one of them \
+        picked for you by something that has never met you and never intends \
+        to.
 
         Below is the list of those numbers.
 
-        You can close this window. The code keeps falling, exactly as \
-        beautiful as it was ten minutes ago, and nobody would blame you.
+        You can close this window. The code keeps falling, exactly as it did \
+        ten minutes ago, and nobody will blame you.
 
-        Or you change one, and find out what the world does.
+        Or you change one, and find out where that choice takes you.
 
-        Every line below is a door. Some of them are unmarked.
+        Which choice will you make?
 
 
         HOW IT ACTUALLY WORKS
