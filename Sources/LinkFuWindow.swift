@@ -118,12 +118,36 @@ final class LinkFuWindow: NSObject, NSWindowDelegate {
                     append("differs here: " + entry.note + "\n", monoSmall,
                            NSColor(srgbRed: 1.0, green: 0.82, blue: 0.35, alpha: 1), indent: 18)
                 }
+                if !entry.example.isEmpty {
+                    // In the phosphor colour and in the same face the names are
+                    // set in, because it is a thing to copy rather than a thing
+                    // to read. The text view is selectable for exactly this.
+                    append("try: ", monoSmall, LinkFuWindow.dim, indent: 18)
+                    append(entry.example + "\n", mono, LinkFuWindow.phosphor)
+                }
                 append("\n", body, .white, spacingAfter: 6)
             }
         }
 
-        append("\nBased on Rezmason's Matrix (MIT). The original's own list lives at "
-               + "github.com/Rezmason/matrix.\n", monoSmall,
+        // A rule across the page, and then our own voice. The bit ends here.
+        append("\n" + String(repeating: "─", count: 46) + "\n\n", monoSmall,
+               LinkFuWindow.dim.withAlphaComponent(0.5), spacingAfter: 8)
+        append(ParameterReference.credit + "\n", body, .white, spacingAfter: 10)
+
+        // A real link, which the text view will open: it is selectable, and
+        // that is all a link attribute needs to become clickable.
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.paragraphSpacing = 12
+        out.append(NSAttributedString(string: ParameterReference.sourceURL + "\n",
+                                      attributes: [
+            .font: mono,
+            .foregroundColor: LinkFuWindow.phosphor,
+            .link: URL(string: ParameterReference.sourceURL) as Any,
+            .underlineStyle: NSUnderlineStyle.single.rawValue,
+            .paragraphStyle: paragraph,
+        ]))
+        append("Rezmason's Matrix is MIT licensed, and the original's own "
+               + "parameter list lives there too.\n", monoSmall,
                LinkFuWindow.dim.withAlphaComponent(0.6))
 
         return out

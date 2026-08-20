@@ -17,6 +17,11 @@ enum ParameterReference {
         var defaultValue: String = ""
         /// Set when this build departs from the original.
         var note: String = ""
+        /// A working setting, not a description of one — copy it into the
+        /// extra-parameters box and something changes. Never the default,
+        /// which would teach nothing, and carrying whatever companion the
+        /// setting needs when it does nothing on its own.
+        var example: String = ""
     }
 
     struct Section {
@@ -25,35 +30,77 @@ enum ParameterReference {
         let entries: [Entry]
     }
 
+    /// Three voices, in this order, and the order is the point.
+    ///
+    /// First an operator briefing someone who has just been let in on it —
+    /// allusion only, never a line of anyone's script. Then the same page
+    /// explaining itself plainly, because somebody is going to arrive here in
+    /// a hurry needing to know what an ampersand does. Then a rule across the
+    /// page and our own voice, for the part that is not a bit.
     static let intro = """
-        So you want to talk to the rain directly.
+        So you want to learn Link Fu.
 
-        Every setting is a name and a value joined by "=", and settings are \
-        chained together with "&". That is not a shape we invented: it is the \
-        vocabulary of Rezmason's Matrix, which keeps its entire configuration \
-        in its own web address. Paste a link from rezmason.github.io/matrix \
-        into the settings panel and it is read exactly as written below, or \
-        type only the parts you want into the "Extra parameters" box and leave \
+        Good. Fair warning: all of this is going to sound like a great deal \
+        until suddenly it sounds like nothing at all.
+
+        Here is the situation. What you have been watching is not weather. It \
+        has no gravity and no wind and — this is the part people take badly — \
+        no glyphs. Underneath it is about a hundred and thirty numbers, and \
+        every last one of them is being chosen for you right now by something \
+        that has never met you.
+
+        That is what this page is for. Read it and the rain stops being \
+        something that happens to your screen. It starts being something you \
+        are doing to it.
+
+        Take your time. Nothing in here can hurt you.
+
+
+        HOW IT ACTUALLY WORKS
+
+        Every setting is a name, an equals sign and a value, and settings are \
+        strung together with "&" — one long line describing an entire world of \
+        falling code. Paste a link from rezmason.github.io/matrix into the \
+        settings panel and it is read exactly as written below, or type only \
+        the parts you want into the "Extra parameters" box and leave \
         everything else alone.
 
         For example:   version=nightmare&fallSpeed=0.2&numColumns=60
 
-        And while you are here: this is Rezmason's work. They built the digital \
-        rain — thirteen versions of it, each one faithful to a different film, \
-        several cut from the real code the productions used — and then gave the \
-        whole thing away. Glyph Overflow is a port of that: their shaders, their \
-        parameter names, their versions, their glyphs. What sits on top — a \
-        clock, messages, sheets of rain, a cathode ray tube, a counter in the \
-        corner — is us vibe-coding a little extra onto something genuinely \
-        brilliant, because it was too good not to play with. Every frame worth \
-        looking at is still theirs. Thank you, Rezmason.
+        Every entry below carries a "try:" line. That is a working setting, \
+        not a description of one: copy it into the box and something changes.
 
-        A name Rezmason chose behaves the way it does in the original. Where we \
-        had to differ, the entry says "differs here" and why; anything marked \
-        "not in the original" is ours, and is ours to be blamed for.
-
-        Go on, then. Break something.
+        A name this build does not know is ignored and says so. A value it \
+        cannot read falls back to whatever the version wanted. There is \
+        nothing to be careful about.
         """
+
+    /// The part that is not a bit.
+    static let credit = """
+        The rain is Rezmason's.
+
+        Not "inspired by" — this is a port. The same shaders, the same \
+        parameter names, the same thirteen versions, several of them rebuilt \
+        from the code the films were actually shot with, down to the glyphs \
+        themselves. What gets you when you read it is the discipline of the \
+        thing. One vocabulary describes every version. The glyphs are carried \
+        as multi-channel distance fields, so a letter holds its edge whether \
+        it is six pixels tall or six hundred. The whole configuration lives in \
+        a query string — which is the only reason this page can exist at all.
+
+        And then they gave it away. MIT, no strings.
+
+        What we have bolted on top — a clock, messages written into the rain, \
+        sheets of it at other distances, a cathode ray tube to show it all on, \
+        a counter in the corner, water when you click — is vibe-coding in \
+        somebody else's cathedral. Every frame worth looking at is still \
+        theirs.
+
+        Go and read the source. It is a work of art:
+        """
+
+    /// Where that last line points. The original's own repository.
+    static let sourceURL = "https://github.com/Rezmason/matrix"
 
     static let sections: [Section] = [
 
@@ -67,13 +114,15 @@ enum ParameterReference {
                         + "classic, updated and 2021 mean resurrections.",
                   defaultValue: "classic",
                   note: "holoplay exists in the original but needs a Looking Glass display, "
-                      + "so it is not offered here."),
+                      + "so it is not offered here.",
+                  example: "version=nightmare"),
 
             Entry(name: "effect",
                   summary: "The final colouring pass — how brightness becomes colour.",
                   values: "palette (the version's own colours) · plain · stripes · pride · "
                         + "trans · image · mirror · none (a debug view of the raw rain state)",
-                  defaultValue: "palette"),
+                  defaultValue: "palette",
+                  example: "effect=stripes"),
         ]),
 
         Section(title: "Glyphs", blurb: "What is falling, and how it is drawn.", entries: [
@@ -84,14 +133,16 @@ enum ParameterReference {
                         + "neomatrixology · custom",
                   defaultValue: "the version's own",
                   note: "custom is not in the original: it builds an atlas from an "
-                      + "installed typeface instead of using a shipped one."),
+                      + "installed typeface instead of using a shipped one.",
+                  example: "font=coptic"),
 
             Entry(name: "fontFamily", aliases: ["fontFile"],
                   summary: "Which typeface to build the glyphs from, when font=custom. "
                          + "A family name, or the path to a font file.",
                   values: "any installed family, e.g. Menlo",
                   defaultValue: "none",
-                  note: "Not in the original. The atlas is generated once and kept."),
+                  note: "Not in the original. The atlas is generated once and kept.",
+                  example: "fontFamily=Menlo"),
 
             Entry(name: "glyphs",
                   summary: "The characters the rain is made of, when font=custom. "
@@ -99,7 +150,8 @@ enum ParameterReference {
                          + "draw is left out.",
                   values: "any text, up to 256 different characters",
                   defaultValue: "A–Z, a–z and 0–9",
-                  note: "Not in the original."),
+                  note: "Not in the original.",
+                  example: "fontFamily=Menlo&glyphs=01"),
 
             Entry(name: "effectImage",
                   summary: "The picture the image and mirror effects show through the "
@@ -109,14 +161,16 @@ enum ParameterReference {
                       + "background picture both. Two settings here, because one meant "
                       + "that choosing a picture for the effect silently changed the "
                       + "backdrop. A link saying url= and nothing else still works: it "
-                      + "is what the effect falls back to."),
+                      + "is what the effect falls back to.",
+                  example: "effect=image&effectImage=/Users/you/Pictures/wall.jpg"),
 
             Entry(name: "glyphBold",
                   summary: "Build the atlas from the family's bold face, when font=custom.",
                   values: "true or false", defaultValue: "false",
                   note: "Not in the original. Names the real bold face rather than "
                       + "thickening the outlines — there is nothing to embolden a path "
-                      + "with here — so a family with no bold quietly stays as it is."),
+                      + "with here — so a family with no bold quietly stays as it is.",
+                  example: "fontFamily=Menlo&glyphBold=true"),
 
             Entry(name: "glyphLetterSize",
                   summary: "How much of its cell a generated glyph fills, when "
@@ -125,23 +179,28 @@ enum ParameterReference {
                   note: "Not in the original. Baked into the atlas rather than applied "
                       + "when drawing, so each size is an atlas of its own — which the "
                       + "cache knows, and which is why changing it takes a moment the "
-                      + "first time."),
+                      + "first time.",
+                  example: "fontFamily=Menlo&glyphLetterSize=1.3"),
 
             Entry(name: "numColumns", aliases: ["width"],
                   summary: "How many glyphs across the grid. Higher means smaller, denser text.",
-                  values: "any whole number", defaultValue: "80"),
+                  values: "any whole number", defaultValue: "80",
+                  example: "numColumns=200"),
 
             Entry(name: "cycleSpeed",
                   summary: "How often a glyph changes into a different symbol.",
-                  values: "any number; 0 freezes the symbols", defaultValue: "0.03"),
+                  values: "any number; 0 freezes the symbols", defaultValue: "0.03",
+                  example: "cycleSpeed=0"),
 
             Entry(name: "glyphRotation",
                   summary: "Turns each glyph in place.",
-                  values: "degrees — multiples of 90 look best", defaultValue: "0"),
+                  values: "degrees — multiples of 90 look best", defaultValue: "0",
+                  example: "glyphRotation=90"),
 
             Entry(name: "glyphFlip",
                   summary: "Mirrors each glyph horizontally.",
-                  values: "true or false", defaultValue: "false"),
+                  values: "true or false", defaultValue: "false",
+                  example: "glyphFlip=true"),
 
             Entry(name: "clickRipples",
                   summary: "A click sends a ripple through the rain.",
@@ -149,13 +208,15 @@ enum ParameterReference {
                   note: "Not in the original. The screensaver never sees a click — one "
                       + "dismisses it — so this is for the app and the full screen view. "
                       + "There, a double click goes full screen and back, and any key "
-                      + "still leaves."),
+                      + "still leaves.",
+                  example: "clickRipples=true"),
 
             Entry(name: "clickRipplesAtPointer",
                   summary: "Start a click's ripple where the pointer is. With this off, "
                          + "each click starts somewhere new at random.",
                   values: "true or false", defaultValue: "true",
-                  note: "Not in the original."),
+                  note: "Not in the original.",
+                  example: "clickRipples=true&clickRipplesAtPointer=false"),
 
             Entry(name: "clickRippleStyle",
                   summary: "What a ripple looks like. ring is this app's own expanding "
@@ -167,14 +228,16 @@ enum ParameterReference {
                   note: "The wave's maths is the original's, lifted out of the mirror "
                       + "pass so it works under every effect. It is drawn over the "
                       + "finished picture, so unlike the original it ripples the "
-                      + "background photograph too."),
+                      + "background photograph too.",
+                  example: "clickRipples=true&clickRippleStyle=wave"),
 
             Entry(name: "clickWaveStrength",
                   summary: "How hard the wave pushes — the bend and the brightening "
                          + "together.",
                   values: "0 to 4", defaultValue: "1",
                   note: "Not in the original, which has no control for it. 1 is the "
-                      + "figure its own shader uses."),
+                      + "figure its own shader uses.",
+                  example: "clickRipples=true&clickRippleStyle=wave&clickWaveStrength=2.5"),
 
             Entry(name: "autoRippleEvery",
                   summary: "Average seconds between ripples that set themselves off, "
@@ -182,45 +245,56 @@ enum ParameterReference {
                   values: "0 to 600", defaultValue: "0",
                   note: "Not in the original. The only kind the installed screensaver "
                       + "can show, since a click dismisses it. The gap is jittered a "
-                      + "fifth either way so they do not arrive like a metronome."),
+                      + "fifth either way so they do not arrive like a metronome.",
+                  example: "clickRippleStyle=wave&autoRippleEvery=6"),
 
             Entry(name: "clickRippleSpeed",
                   summary: "How fast a click's ring expands, as a multiple of the "
                          + "version's own ripple speed.",
                   values: "0.05 to 10", defaultValue: "1",
                   note: "Not in the original. A slow ring is given longer to live, so it "
-                      + "still reaches the edge of the screen before it fades."),
+                      + "still reaches the edge of the screen before it fades.",
+                  example: "clickRipples=true&clickRippleSpeed=0.3"),
 
             Entry(name: "skipBlankGlyphs",
                   summary: "Two of the fonts contain a blank cell, which the rain would "
                          + "otherwise draw as an occasional hole.",
                   values: "true or false", defaultValue: "true",
-                  note: "Not in the original, which always draws the blank."),
+                  note: "Not in the original, which always draws the blank.",
+                  example: "skipBlankGlyphs=false"),
         ]),
 
         Section(title: "Motion", blurb: "How the rain moves.", entries: [
             Entry(name: "fallSpeed", summary: "How quickly the rain descends.",
-                  values: "any number; negative makes it rise", defaultValue: "0.3"),
+                  values: "any number; negative makes it rise", defaultValue: "0.3",
+                  example: "fallSpeed=-0.2"),
             Entry(name: "animationSpeed", summary: "Multiplies every animation at once.",
-                  values: "any number", defaultValue: "1"),
+                  values: "any number", defaultValue: "1",
+                  example: "animationSpeed=0.4"),
             Entry(name: "raindropLength", aliases: ["dropLength"],
                   summary: "How long each streak of lit glyphs is, and so how often one starts.",
-                  values: "any number", defaultValue: "0.75"),
+                  values: "any number", defaultValue: "0.75",
+                  example: "raindropLength=2"),
             Entry(name: "slant", aliases: ["angle"],
                   summary: "Tilts the whole grid, so the rain falls at an angle.",
-                  values: "degrees", defaultValue: "0"),
+                  values: "degrees", defaultValue: "0",
+                  example: "slant=20"),
             Entry(name: "fps", summary: "Frames per second to aim for. Lower is easier on the battery.",
-                  values: "0 to 60", defaultValue: "60"),
+                  values: "0 to 60", defaultValue: "60",
+                  example: "fps=30"),
         ]),
 
         Section(title: "Depth", blurb: "The volumetric mode, where rain comes toward you.", entries: [
             Entry(name: "volumetric", summary: "Turns on 3D: glyphs sit at different depths and approach.",
-                  values: "true or false", defaultValue: "false"),
+                  values: "true or false", defaultValue: "false",
+                  example: "volumetric=true"),
             Entry(name: "density",
                   summary: "How many columns of rain there are, relative to the grid. Only in 3D.",
-                  values: "any number above 0", defaultValue: "1"),
+                  values: "any number above 0", defaultValue: "1",
+                  example: "volumetric=true&density=2.5"),
             Entry(name: "forwardSpeed", summary: "How fast the rain travels toward you. Only in 3D.",
-                  values: "any number", defaultValue: "0.25"),
+                  values: "any number", defaultValue: "0.25",
+                  example: "volumetric=true&forwardSpeed=0.05"),
             Entry(name: "volumetricTextDepth",
                   summary: "Where a written phrase is placed in the corridor: 0 is the far "
                          + "end, 1 is right at the lens. In 3D a phrase is written down one "
@@ -232,7 +306,8 @@ enum ParameterReference {
                   note: "Not in the original, which writes nothing into the rain. Brought "
                       + "back to whatever this particular phrase can occupy: a long one "
                       + "cannot come as near as a short one without being taller than the "
-                      + "screen."),
+                      + "screen.",
+                  example: "volumetric=true&messages=WAKE UP&volumetricTextDepth=0.1"),
             Entry(name: "volumetricTextDepthSpread",
                   summary: "How far off that distance a column may be and still be used, "
                          + "and how sharply the preference falls away inside that. A column "
@@ -241,21 +316,24 @@ enum ParameterReference {
                   values: "0.01 to 1", defaultValue: "0.25",
                   note: "The corridor wraps, so half of it either way already reaches "
                       + "everywhere; past that the preference flattens instead of widening. "
-                      + "Not in the original."),
+                      + "Not in the original.",
+                  example: "volumetric=true&messages=WAKE UP&volumetricTextDepthSpread=1"),
             Entry(name: "volumetricTextOnScreen",
                   summary: "Keeps every cell of a written phrase inside the frame. The two "
                          + "ends of the corridor fail differently: near the lens a phrase "
                          + "grows taller than the screen, which is geometry, while far away "
                          + "it is only small and faint, which is rather the point.",
                   values: "true or false", defaultValue: "true",
-                  note: "Not in the original."),
+                  note: "Not in the original.",
+                  example: "volumetric=true&messages=WAKE UP&volumetricTextOnScreen=false"),
             Entry(name: "volumetricTextCentreBias",
                   summary: "How strongly a phrase is drawn toward the middle of the screen. "
                          + "Sharpens as a column nears the lens, where an off-centre phrase "
                          + "is both enormous and halfway out of frame. 0 spreads them evenly "
                          + "across whatever is in view.",
                   values: "0 to 4", defaultValue: "1.5",
-                  note: "Not in the original."),
+                  note: "Not in the original.",
+                  example: "volumetric=true&messages=WAKE UP&volumetricTextCentreBias=4"),
             Entry(name: "volumetricTextMinGlyph",
                   summary: "The smallest a glyph may be and still be written on, as a share "
                          + "of the screen's height. Depends on the column count and nothing "
@@ -263,12 +341,14 @@ enum ParameterReference {
                          + "far end, at 400 a two-hundredth.",
                   values: "0 to 0.04", defaultValue: "0.015",
                   note: "Gives way when it and the bound above would together leave a "
-                      + "phrase nowhere at all — small beats absent."),
+                      + "phrase nowhere at all — small beats absent.",
+                  example: "volumetric=true&messages=WAKE UP&volumetricTextMinGlyph=0.03"),
             Entry(name: "isometric", summary: "Views the 3D scene from a tilted, flattened angle.",
                   values: "true or false", defaultValue: "false",
                   note: "No longer offered in the settings panel — it reads as a slab "
                       + "rather than a corridor and looks poor. Still honoured here, so "
-                      + "an older link keeps working."),
+                      + "an older link keeps working.",
+                  example: "isometric=true"),
 
             Entry(name: "nearBlur",
                   summary: "How far the nearest columns blur as they come at the camera. "
@@ -277,7 +357,8 @@ enum ParameterReference {
                   note: "Not in the original. 3D only — in 2D every glyph is the same "
                       + "distance away, so there is nothing to come closer. A near column "
                       + "is enormous on screen, so 1 is soft rather than gone; type a "
-                      + "larger number in the box beside the slider to smear it away."),
+                      + "larger number in the box beside the slider to smear it away.",
+                  example: "volumetric=true&nearBlur=3"),
 
             Entry(name: "nearBlurFrom",
                   summary: "The depth blurring starts at. 0 is the far distance, 1 is "
@@ -285,7 +366,8 @@ enum ParameterReference {
                   values: "0 to 0.99", defaultValue: "0.6",
                   note: "Not in the original. Replaced dofStrength, focalDepth and "
                       + "focalRange, which described a focal plane with sharpness either "
-                      + "side of it. Those names are no longer recognised."),
+                      + "side of it. Those names are no longer recognised.",
+                  example: "volumetric=true&nearBlur=3&nearBlurFrom=0.2"),
 
             Entry(name: "nearBlurCurve",
                   summary: "The shape of the ramp from sharp to soft. 0 is a straight "
@@ -293,7 +375,8 @@ enum ParameterReference {
                          + "it holds back and gathers right at the lens.",
                   values: "-1 to 1", defaultValue: "0",
                   note: "Not in the original. An exponent of 3 under the hood, so -1 is "
-                      + "a cube root of the distance travelled and 1 is a cube."),
+                      + "a cube root of the distance travelled and 1 is a cube.",
+                  example: "volumetric=true&nearBlur=3&nearBlurCurve=0.8"),
 
         ]),
 
@@ -310,30 +393,35 @@ enum ParameterReference {
                   note: "The picture is cropped to fill the screen, never stretched to "
                       + "its shape. A live screenshot is not offered: it would need "
                       + "Screen Recording permission, which a screensaver has no business "
-                      + "asking for. Reading the wallpaper needs no permission at all."),
+                      + "asking for. Reading the wallpaper needs no permission at all.",
+                  example: "background=desktop"),
 
             Entry(name: "backgroundDim",
                   summary: "How far the picture is darkened, so the rain still reads over it.",
                   values: "0 (untouched) to 1 (black)", defaultValue: "0.45",
-                  note: "Not in the original."),
+                  note: "Not in the original.",
+                  example: "background=desktop&backgroundDim=0.8"),
 
             Entry(name: "backgroundBlur",
                   summary: "How far the picture is blurred.",
                   values: "0 to 1", defaultValue: "0.25",
-                  note: "Not in the original."),
+                  note: "Not in the original.",
+                  example: "background=desktop&backgroundBlur=1"),
 
             Entry(name: "paletteFromBackground",
                   summary: "Takes the rain's colour from the picture. The picture's dominant "
                          + "hue is found and a fresh ramp built in it — the image's own "
                          + "colours are not used as ramp stops directly, which gives mud.",
                   values: "true or false", defaultValue: "false",
-                  note: "Not in the original."),
+                  note: "Not in the original.",
+                  example: "background=desktop&paletteFromBackground=true"),
 
             Entry(name: "paletteSaturation",
                   summary: "Multiplies the colour taken from the picture, for when a photo "
                          + "is too muted to read.",
                   values: "0 to 3", defaultValue: "1",
-                  note: "Not in the original."),
+                  note: "Not in the original.",
+                  example: "background=desktop&paletteFromBackground=true&paletteSaturation=2.5"),
         ]),
 
         Section(title: "Messages and a clock", blurb:
@@ -349,59 +437,76 @@ enum ParameterReference {
             entries: [
 
             Entry(name: "clock", summary: "Show the time.",
-                  values: "true or false", defaultValue: "false"),
+                  values: "true or false", defaultValue: "false",
+                  example: "clock=true"),
             Entry(name: "clockStyle", summary: "How the time is drawn.",
-                  values: "shape · glyphs", defaultValue: "shape"),
+                  values: "shape · glyphs", defaultValue: "shape",
+                  example: "clock=true&clockStyle=glyphs"),
             Entry(name: "clock24", summary: "24-hour rather than am/pm.",
-                  values: "true or false", defaultValue: "true"),
+                  values: "true or false", defaultValue: "true",
+                  example: "clock=true&clock24=false"),
             Entry(name: "clockSeconds", summary: "Include seconds.",
-                  values: "true or false", defaultValue: "false"),
+                  values: "true or false", defaultValue: "false",
+                  example: "clock=true&clockSeconds=true"),
             Entry(name: "clockDate", summary: "A second, smaller line with the date.",
-                  values: "true or false", defaultValue: "false"),
+                  values: "true or false", defaultValue: "false",
+                  example: "clock=true&clockDate=true"),
             Entry(name: "clockSize",
                   summary: "How tall the time is, as a share of the screen.",
-                  values: "0.05 to 1", defaultValue: "0.3"),
+                  values: "0.05 to 1", defaultValue: "0.3",
+                  example: "clock=true&clockSize=0.6"),
             Entry(name: "clockOrientation",
                   summary: "Across, or downward as the code falls. Vertical runs the time "
                          + "down a column and carries the date on down the same column "
                          + "below it.",
                   values: "horizontal · vertical", defaultValue: "horizontal",
-                  note: "Glyphs style only; a shape is drawn as a shape either way."),
+                  note: "Glyphs style only; a shape is drawn as a shape either way.",
+                  example: "clock=true&clockStyle=glyphs&clockOrientation=vertical"),
             Entry(name: "clockDateSize",
                   summary: "The date's size, as a share of the time's.",
                   values: "0.1 to 1.5", defaultValue: "0.42",
                   note: "Shape style only. In glyphs style everything is one character "
-                      + "per cell and there is no size to set."),
+                      + "per cell and there is no size to set.",
+                  example: "clock=true&clockDate=true&clockDateSize=0.8"),
             Entry(name: "clockDateGap",
                   summary: "How far the date sits below the time, as a share of the "
                          + "time's size.",
-                  values: "0 to 2", defaultValue: "0.18"),
+                  values: "0 to 2", defaultValue: "0.18",
+                  example: "clock=true&clockDate=true&clockDateGap=0.6"),
             Entry(name: "clockPosition", summary: "Where it sits.",
-                  values: "centre · top · bottom · random", defaultValue: "centre"),
+                  values: "centre · top · bottom · random", defaultValue: "centre",
+                  example: "clock=true&clockPosition=top"),
             Entry(name: "clockEvery",
                   summary: "Seconds between appearances. 0 leaves the clock on screen, "
                          + "which is usually what a clock is for.",
-                  values: "0 to 3600", defaultValue: "0"),
+                  values: "0 to 3600", defaultValue: "0",
+                  example: "clock=true&clockEvery=30"),
             Entry(name: "clockHold", summary: "How long it stays, when it comes and goes.",
-                  values: "seconds", defaultValue: "10"),
+                  values: "seconds", defaultValue: "10",
+                  example: "clock=true&clockEvery=30&clockHold=4"),
 
             Entry(name: "messages",
                   summary: "Messages woven into the rain, taking turns. Separate them with "
                          + "vertical bars in a link, or with newlines in the panel.",
-                  values: "any text", defaultValue: "none"),
+                  values: "any text", defaultValue: "none",
+                  example: "messages=WAKE UP|WHY|FOLLOW THE RABBIT"),
             Entry(name: "showMessages",
                   summary: "Whether the messages are shown. Separate from the list itself, "
                          + "so switching them off keeps what you wrote.",
-                  values: "true · false", defaultValue: "true"),
+                  values: "true · false", defaultValue: "true",
+                  example: "messages=WAKE UP&showMessages=false"),
             Entry(name: "messageStyle", summary: "How each message is drawn.",
                   values: "glyphs · shape", defaultValue: "glyphs",
                   note: "This style was called \"letters\" until it was called glyphs, and "
-                      + "links saying so are still read as meaning the same thing."),
+                      + "links saying so are still read as meaning the same thing.",
+                  example: "messages=WAKE UP&messageStyle=shape"),
             Entry(name: "messageSize",
                   summary: "How tall a word is in shape style, as a share of the screen.",
-                  values: "0.05 to 1", defaultValue: "0.25"),
+                  values: "0.05 to 1", defaultValue: "0.25",
+                  example: "messages=WAKE UP&messageStyle=shape&messageSize=0.6"),
             Entry(name: "messagePlacement", summary: "Where a word appears.",
-                  values: "random · centre", defaultValue: "random"),
+                  values: "random · centre", defaultValue: "random",
+                  example: "messages=WAKE UP&messagePlacement=centre"),
             Entry(name: "messageOrientation",
                   summary: "Across, or downward as the film's code falls.",
                   values: "horizontal · vertical", defaultValue: "horizontal",
@@ -410,11 +515,13 @@ enum ParameterReference {
                       + "cell and is then written in order as that drop falls through it, "
                       + "so it can never appear with its beginning missing. A horizontal "
                       + "one is as many drops as it has characters, each waiting for its "
-                      + "own column, so it fills in raggedly."),
+                      + "own column, so it fills in raggedly.",
+                  example: "messages=WAKE UP&messageOrientation=vertical"),
             Entry(name: "messageOrder",
                   summary: "Which phrase comes next: the next line of the list, or one "
                          + "picked at random.",
-                  values: "sequential · random", defaultValue: "sequential"),
+                  values: "sequential · random", defaultValue: "sequential",
+                  example: "messages=WAKE UP|WHY&messageOrder=random"),
             Entry(name: "messageReveal",
                   summary: "How a word arrives and leaves, in glyphs style. cursor hands "
                          + "the phrase to the rain: it waits for one of the simulation's "
@@ -426,12 +533,14 @@ enum ParameterReference {
                   values: "cursor · fade", defaultValue: "cursor",
                   note: "With cursor the timings are approximate by design: a phrase "
                       + "becomes due on schedule but appears when the rain reaches it, "
-                      + "however long that takes."),
+                      + "however long that takes.",
+                  example: "messages=WAKE UP&messageReveal=fade"),
             Entry(name: "messageExit",
                   summary: "How a phrase leaves, once the rain has taken its letters back. "
                          + "fade empties it from the top; wiped waits for a drop to fall "
                          + "through it and carry it off; either is whichever happens first.",
-                  values: "either · fade · wiped", defaultValue: "either"),
+                  values: "either · fade · wiped", defaultValue: "either",
+                  example: "messages=WAKE UP&messageExit=wiped"),
             Entry(name: "messageCorrupt",
                   summary: "Seconds for the corruption to spread. After the hold, each "
                          + "character stops being a character and goes back to cycling "
@@ -444,27 +553,31 @@ enum ParameterReference {
                       + "the same time a cell takes to go dark once a drop has passed it. "
                       + "A vertical phrase leaves as a block from the top down once every "
                       + "character has corrupted; a horizontal one was never a block, so "
-                      + "each character fades from the moment it corrupts."),
+                      + "each character fades from the moment it corrupts.",
+                  example: "messages=WAKE UP&messageCorrupt=12"),
             Entry(name: "messageEvery",
                   summary: "The gap: seconds from one phrase's stay running out to the "
                          + "next becoming due.",
                   values: "0 to 3600", defaultValue: "12",
                   note: "Counted from the end of the stay, not from the phrase leaving, so "
                       + "one still corrupting and fading does not hold up its successor. "
-                      + "The two can overlap."),
+                      + "The two can overlap.",
+                  example: "messages=WAKE UP&messageEvery=3"),
             Entry(name: "messageHold",
                   summary: "How long a phrase stays before it starts coming apart.",
                   values: "seconds", defaultValue: "5",
                   note: "A vertical phrase starts counting when the writing starts — one "
                       + "drop writes the whole thing in a moment. A horizontal one starts "
                       + "when the last character lands, since it can take a long while to "
-                      + "fill in and should not spend its stay half-written."),
+                      + "fill in and should not spend its stay half-written.",
+                  example: "messages=WAKE UP&messageHold=20"),
 
             Entry(name: "clockLegibility",
                   summary: "How hard the clock insists on being read. At 0 it only shows "
                          + "where rain happens to be falling through it — the hidden "
                          + "message look. At 1 it is lit whether or not any rain is there.",
-                  values: "0 to 1", defaultValue: "0.5"),
+                  values: "0 to 1", defaultValue: "0.5",
+                  example: "clock=true&clockStyle=glyphs&clockLegibility=1"),
             Entry(name: "clockLetterSize", aliases: ["messageLetterSize", "textLetterSize"],
                   summary: "How large written letters are drawn, against the film's own "
                          + "code. 1 puts capitals at the height of a code glyph — measured, "
@@ -476,14 +589,16 @@ enum ParameterReference {
                          + "alphabet, so changing it builds a new one, and anything that "
                          + "would push a font's ascenders or descenders out of their cells "
                          + "is quietly held back.",
-                  values: "0.4 to 1.6", defaultValue: "1"),
+                  values: "0.4 to 1.6", defaultValue: "1",
+                  example: "clock=true&clockStyle=glyphs&clockLetterSize=1.4"),
             Entry(name: "clockFade",
                   summary: "Seconds of fade at each end of an appearance. Shape style "
                          + "only.",
                   values: "0.05 to 10", defaultValue: "0.8",
                   note: "In glyphs style there is nothing to set: the clock fades over "
                       + "the rain's own trail, the time a cell takes to go dark once a "
-                      + "drop has passed it."),
+                      + "drop has passed it.",
+                  example: "clock=true&clockEvery=30&clockFade=3"),
             Entry(name: "clockFont",
                   summary: "Typeface for the clock. Empty — the default — is not a "
                          + "typeface at all but the rain's own code, cut down to the "
@@ -497,59 +612,72 @@ enum ParameterReference {
                       + "make clock-glyphs. It has no letters, so a twelve-hour clock set "
                       + "in it goes without AM or PM, and no second weight, so clockBold "
                       + "does nothing. Shape style draws letterforms rather than cells "
-                      + "and uses a real typeface whatever this says."),
+                      + "and uses a real typeface whatever this says.",
+                  example: "clock=true&clockFont=Menlo"),
             Entry(name: "clockBold",
                   summary: "Draws the clock in the family's own bold face. A family "
                          + "without one is left as it is. Very heavy faces can close up "
                          + "the holes in a, e and g at the atlas's cell size.",
-                  values: "true · false", defaultValue: "false"),
+                  values: "true · false", defaultValue: "false",
+                  example: "clock=true&clockFont=Menlo&clockBold=true"),
             Entry(name: "clockColor",
                   summary: "palette takes the rain's own colours; cursor uses the cursor "
                          + "colour, usually white, which makes the clock stand out.",
-                  values: "palette · cursor", defaultValue: "palette"),
+                  values: "palette · cursor", defaultValue: "palette",
+                  example: "clock=true&clockColor=cursor"),
 
             Entry(name: "messageLegibility",
                   summary: "The same, for phrases. Kept apart from the clock's because "
                          + "the two are usually doing different jobs at once — a clock "
                          + "drawn large as a shape while phrases are written at the "
                          + "rain's own scale — and one setting cannot suit both.",
-                  values: "0 to 1", defaultValue: "0.5"),
+                  values: "0 to 1", defaultValue: "0.5",
+                  example: "messages=WAKE UP&messageLegibility=1"),
             Entry(name: "messageFade",
                   summary: "Seconds of fade at each end of an appearance. Shape style "
                          + "only.",
                   values: "0.05 to 10", defaultValue: "0.8",
                   note: "In glyphs style there is nothing to set: a phrase lights the "
                       + "instant the drop leaves the cell and fades over the rain's own "
-                      + "trail."),
+                      + "trail.",
+                  example: "messages=WAKE UP&messageStyle=shape&messageFade=3"),
             Entry(name: "messageFont",
                   summary: "Typeface for phrases. When this differs from clockFont each "
                          + "gets an atlas of its own; when they match, one is built and "
                          + "shared.",
                   values: "any installed family",
-                  defaultValue: MatrixConfig.defaultTextFont),
+                  defaultValue: MatrixConfig.defaultTextFont,
+                  example: "messages=WAKE UP&messageFont=Menlo"),
             Entry(name: "messageBold",
                   summary: "Draws phrases in the family's own bold face.",
-                  values: "true · false", defaultValue: "false"),
+                  values: "true · false", defaultValue: "false",
+                  example: "messages=WAKE UP&messageFont=Menlo&messageBold=true"),
             Entry(name: "messageColor",
                   summary: "palette takes the rain's own colours; cursor uses the cursor "
                          + "colour, usually white.",
-                  values: "palette · cursor", defaultValue: "palette"),
+                  values: "palette · cursor", defaultValue: "palette",
+                  example: "messages=WAKE UP&messageColor=cursor"),
 
             Entry(name: "textLegibility",
                   summary: "Sets clockLegibility and messageLegibility together. From when "
                          + "the clock and the phrases shared one look; kept so that links "
                          + "written before the split still do what they said.",
-                  values: "0 to 1", defaultValue: "0.5"),
+                  values: "0 to 1", defaultValue: "0.5",
+                  example: "clock=true&messages=WAKE UP&textLegibility=1"),
             Entry(name: "textFade", summary: "Sets clockFade and messageFade together.",
-                  values: "0.05 to 10", defaultValue: "0.8"),
+                  values: "0.05 to 10", defaultValue: "0.8",
+                  example: "clock=true&messages=WAKE UP&textFade=3"),
             Entry(name: "textFont", summary: "Sets clockFont and messageFont together.",
                   values: "any installed family",
-                  defaultValue: MatrixConfig.defaultTextFont),
+                  defaultValue: MatrixConfig.defaultTextFont,
+                  example: "clock=true&messages=WAKE UP&textFont=Menlo"),
             Entry(name: "textBold", summary: "Sets clockBold and messageBold together.",
-                  values: "true · false", defaultValue: "false"),
+                  values: "true · false", defaultValue: "false",
+                  example: "clock=true&messages=WAKE UP&textFont=Menlo&textBold=true"),
             Entry(name: "textColor",
                   summary: "Sets clockColor and messageColor together.",
-                  values: "palette · cursor", defaultValue: "palette"),
+                  values: "palette · cursor", defaultValue: "palette",
+                  example: "clock=true&messages=WAKE UP&textColor=cursor"),
         ]),
 
         Section(title: "Faux 3D", blurb:
@@ -564,56 +692,69 @@ enum ParameterReference {
                   summary: "A frame-rate readout in a corner of the screen, drawn in "
                          + "the clock's face and the clock's colour. Not grid text — "
                          + "it is its own pass, so it stays put in 3D too.",
-                  values: "true or false", defaultValue: "false"),
+                  values: "true or false", defaultValue: "false",
+                  example: "fpsCounter=true"),
             Entry(name: "fpsCorner",
                   summary: "Which corner the counter sits in.",
                   values: "topRight, topLeft, bottomRight or bottomLeft",
-                  defaultValue: "topRight"),
+                  defaultValue: "topRight",
+                  example: "fpsCounter=true&fpsCorner=bottomLeft"),
             Entry(name: "fpsSize",
                   summary: "How tall a digit is, as a share of the screen's height.",
-                  values: "0.005 to 0.3", defaultValue: "0.025"),
+                  values: "0.005 to 0.3", defaultValue: "0.025",
+                  example: "fpsCounter=true&fpsSize=0.08"),
             Entry(name: "fpsInset",
                   summary: "How far in from that corner, counted in the counter's own "
                          + "glyphs, on both sides.",
-                  values: "0 to 20", defaultValue: "2"),
+                  values: "0 to 20", defaultValue: "2",
+                  example: "fpsCounter=true&fpsInset=6"),
 
             Entry(name: "layer1", aliases: ["layer2"],
                   summary: "The near and far sheets behind the main rain, each on "
                          + "its own switch.",
-                  values: "true or false", defaultValue: "false"),
+                  values: "true or false", defaultValue: "false",
+                  example: "layer1=true&layer2=true"),
             Entry(name: "layers",
                   summary: "The older way of asking for the same two sheets, by "
                          + "count. 1 is the near one, 2 is both.",
-                  values: "0, 1 or 2", defaultValue: "0"),
+                  values: "0, 1 or 2", defaultValue: "0",
+                  example: "layers=2"),
             Entry(name: "frontLayer",
                   summary: "A sheet in front, usually large and out of focus.",
-                  values: "true or false", defaultValue: "false"),
+                  values: "true or false", defaultValue: "false",
+                  example: "frontLayer=true"),
 
             Entry(name: "layer1Scale", aliases: ["layer2Scale", "frontScale"],
                   summary: "That sheet's size, as a multiple of the main column count. "
                          + "Over 1 is smaller glyphs, under 1 is bigger.",
                   values: "0.2 to 5",
-                  defaultValue: "1.7 · 2.8 · 0.45"),
+                  defaultValue: "1.7 · 2.8 · 0.45",
+                  example: "layer1=true&layer1Scale=6"),
             Entry(name: "layer1Brightness", aliases: ["layer2Brightness", "frontBrightness"],
                   summary: "How bright that sheet is, against the main one.",
-                  values: "0.02 to 1.5", defaultValue: "0.55 · 0.32 · 0.5"),
+                  values: "0.02 to 1.5", defaultValue: "0.55 · 0.32 · 0.5",
+                  example: "layer1=true&layer1Brightness=0.2"),
             Entry(name: "layer1FallSpeed", aliases: ["layer2FallSpeed", "frontFallSpeed"],
                   summary: "How fast it falls, as a multiple of the main fall speed. "
                          + "Slower reads as further away.",
-                  values: "0.05 to 3", defaultValue: "0.6 · 0.38 · 1.5"),
+                  values: "0.05 to 3", defaultValue: "0.6 · 0.38 · 1.5",
+                  example: "layer1=true&layer1FallSpeed=0.25"),
             Entry(name: "layer1Drops", aliases: ["layer2Drops", "frontDrops"],
                   summary: "Spacing between raindrops. Higher is sparser, which keeps a "
                          + "distant sheet from reading as a second wall of noise.",
-                  values: "0.2 to 5", defaultValue: "1.3 · 1.6 · 2.2"),
+                  values: "0.2 to 5", defaultValue: "1.3 · 1.6 · 2.2",
+                  example: "layer1=true&layer1Drops=3"),
             Entry(name: "layer1CycleSpeed", aliases: ["layer2CycleSpeed", "frontCycleSpeed"],
                   summary: "How often its glyphs change symbol.",
-                  values: "0.05 to 3", defaultValue: "0.7 · 0.5 · 1.2"),
+                  values: "0.05 to 3", defaultValue: "0.7 · 0.5 · 1.2",
+                  example: "layer1=true&layer1CycleSpeed=0.3"),
             Entry(name: "layer1Blur", aliases: ["layer2Blur", "frontBlur"],
                   summary: "How far out of focus that whole sheet is.",
                   values: "0 to 8; the slider stops at 1",
                   defaultValue: "0 · 0.15 · 0.6",
                   note: "Past 1 is a smear rather than a sheet out of focus. Type it in "
-                      + "the box beside the slider, which takes what it is given."),
+                      + "the box beside the slider, which takes what it is given.",
+                  example: "layer1=true&layer1Blur=2"),
         ]),
 
         Section(title: "The screen itself", blurb:
@@ -626,12 +767,14 @@ enum ParameterReference {
             + "panel's own grid into moiré.", entries: [
 
             Entry(name: "crt", summary: "Show the rain on a cathode ray tube.",
-                  values: "true or false", defaultValue: "false"),
+                  values: "true or false", defaultValue: "false",
+                  example: "crt=true"),
             Entry(name: "crtStrength",
                   summary: "Scales the whole effect at once, so it can be taken down "
                          + "without ten separate edits. Brightness and the mask's pitch "
                          + "are left alone — they are shape, not amount.",
-                  values: "0 to 1", defaultValue: "1"),
+                  values: "0 to 1", defaultValue: "1",
+                  example: "crt=true&crtStrength=0.4"),
 
             Entry(name: "crtTube", aliases: ["crtRaster", "crtPhosphor", "crtFaults"],
                   summary: "Switches for the four groups of settings below — the shape of "
@@ -639,103 +782,125 @@ enum ParameterReference {
                          + "and the faults. Each silences its whole group without touching "
                          + "anything inside it, so a combination can be tried and taken "
                          + "back rather than dialled out and dialled in again from memory.",
-                  values: "true or false", defaultValue: "true"),
+                  values: "true or false", defaultValue: "true",
+                  example: "crt=true&crtTube=false"),
 
             Entry(name: "crtFadeInAt",
                   summary: "When the tube arrives, in seconds from the start. Until then "
                          + "the rain runs sharp; after it, the tube gathers around it.",
-                  values: "0 to 3600", defaultValue: "0"),
+                  values: "0 to 3600", defaultValue: "0",
+                  example: "crt=true&crtFadeInAt=20&crtFadeIn=6"),
             Entry(name: "crtFadeIn",
                   summary: "How long that arrival takes. 0 with a delay set means it simply "
                          + "appears.",
-                  values: "0 to 600", defaultValue: "0"),
+                  values: "0 to 600", defaultValue: "0",
+                  example: "crt=true&crtFadeInAt=20&crtFadeIn=6"),
             Entry(name: "crtFadeOutAt",
                   summary: "When the tube leaves, in seconds from the start, clearing back "
                          + "into the Matrix. Together with an arrival it comes, stays, and "
                          + "goes. All four of these at 0 means the tube is simply on.",
-                  values: "0 to 3600", defaultValue: "0"),
+                  values: "0 to 3600", defaultValue: "0",
+                  example: "crt=true&crtFadeOutAt=600&crtFadeOut=10"),
             Entry(name: "crtFadeOut",
                   summary: "How long that departure takes. With no delay above it, the "
                          + "picture starts as a tube and clears over this long. Fading is a "
                          + "multiplier on the strength, so it scales one number rather than "
                          + "animating twenty, and while it is faded out the pass is not "
                          + "drawn at all.",
-                  values: "0 to 600", defaultValue: "0"),
+                  values: "0 to 600", defaultValue: "0",
+                  example: "crt=true&crtFadeOutAt=600&crtFadeOut=10"),
 
             Entry(name: "crtCurvature", summary: "How far the face of the tube bulges.",
-                  values: "0 to 1", defaultValue: "0.3"),
+                  values: "0 to 1", defaultValue: "0.3",
+                  example: "crt=true&crtCurvature=0.8"),
             Entry(name: "crtFillScreen",
                   summary: "Curving the image shrinks it and leaves the corners black, "
                          + "which is the more convincing look. This zooms in until it "
                          + "covers every pixel again — at the cost of losing a little at "
                          + "the corners, and of text near an edge bending out of frame.",
-                  values: "true or false", defaultValue: "true"),
+                  values: "true or false", defaultValue: "true",
+                  example: "crt=true&crtCurvature=0.8&crtFillScreen=false"),
             Entry(name: "crtCorner",
                   summary: "How far the corners are rounded off. Only visible when the "
                          + "image is not filling the screen.",
-                  values: "0 to 1", defaultValue: "0.15"),
+                  values: "0 to 1", defaultValue: "0.15",
+                  example: "crt=true&crtCorner=0.5"),
             Entry(name: "crtVignette", summary: "Darkening towards the edges.",
-                  values: "0 to 1", defaultValue: "0.3"),
+                  values: "0 to 1", defaultValue: "0.3",
+                  example: "crt=true&crtVignette=0.8"),
             Entry(name: "crtBezel",
                   summary: "How dark it is beyond the edge of the picture. Never quite "
                          + "black: a switched-off corner of a tube still catches the light "
                          + "in the room.",
-                  values: "0 to 1; 1 is darkest", defaultValue: "0.85"),
+                  values: "0 to 1; 1 is darkest", defaultValue: "0.85",
+                  example: "crt=true&crtBezel=1"),
 
             Entry(name: "crtScanlineSpacing",
                   summary: "Distance from one scanline to the next, in real pixels. A "
                          + "setting rather than something worked out, because the rain has "
                          + "no scanlines of its own to line up with — it is drawn at "
                          + "whatever the display is.",
-                  values: "1 to 16", defaultValue: "4"),
+                  values: "1 to 16", defaultValue: "4",
+                  example: "crt=true&crtScanlineSpacing=8"),
             Entry(name: "crtScanlineStrength",
                   summary: "How dark the gaps between scanlines go.",
-                  values: "0 to 1", defaultValue: "0.55"),
+                  values: "0 to 1", defaultValue: "0.55",
+                  example: "crt=true&crtScanlineStrength=1"),
             Entry(name: "crtBeamBloom",
                   summary: "How far a bright line spills across the gap above it. Most of "
                          + "what separates a tube from a picture of stripes laid over the "
                          + "image: a dim line stays thin inside its scanline, a bright one "
                          + "blooms until the raster all but disappears.",
-                  values: "0 to 1", defaultValue: "0.5"),
+                  values: "0 to 1", defaultValue: "0.5",
+                  example: "crt=true&crtBeamBloom=1"),
             Entry(name: "crtMask",
                   summary: "The phosphor layout. Aperture grille is Sony's vertical "
                          + "stripe, and the only one that survives a 1080p display; slot "
                          + "is a television's staggered arrangement and dot a monitor's "
                          + "triads, both wanting 1440p at least.",
-                  values: "none · aperture · slot · dot", defaultValue: "none"),
+                  values: "none · aperture · slot · dot", defaultValue: "none",
+                  example: "crt=true&crtMask=aperture"),
             Entry(name: "crtMaskPitch",
                   summary: "One whole red-green-blue group, in real pixels.",
-                  values: "2 to 16", defaultValue: "3"),
+                  values: "2 to 16", defaultValue: "3",
+                  example: "crt=true&crtMask=aperture&crtMaskPitch=8"),
             Entry(name: "crtMaskStrength", summary: "How strongly the mask is applied.",
-                  values: "0 to 1", defaultValue: "0.5"),
+                  values: "0 to 1", defaultValue: "0.5",
+                  example: "crt=true&crtMask=aperture&crtMaskStrength=1"),
             Entry(name: "crtBrightness",
                   summary: "Gain after the mask. On top of the mask's own compensation, "
                          + "which already gives back exactly the light it takes — so this "
                          + "is for taste rather than for repair.",
-                  values: "0.25 to 3", defaultValue: "1"),
+                  values: "0.25 to 3", defaultValue: "1",
+                  example: "crt=true&crtBrightness=1.6"),
 
             Entry(name: "crtAfterglow",
                   summary: "Seconds for the phosphor's glow to fade to nothing. 0 turns it "
                          + "off. It suits this screensaver: the rain's trails are already "
                          + "decay, and the glow reads as the same thing one level down.",
-                  values: "0 to 5", defaultValue: "0.6"),
+                  values: "0 to 5", defaultValue: "0.6",
+                  example: "crt=true&crtAfterglow=3"),
             Entry(name: "crtAfterglowColor", aliases: ["crtAfterglowHSL"],
                   summary: "The glow's own colour. Old phosphor keeps its hue whatever the "
                          + "signal is — but following the palette needs no maintenance "
                          + "when the palette changes, so leaving this empty is what does "
                          + "that.",
                   values: "r,g,b in 0…1 (or h,s,l); empty follows the palette",
-                  defaultValue: "empty"),
+                  defaultValue: "empty",
+                  example: "crt=true&crtAfterglow=3&crtAfterglowColor=1,0.7,0.2"),
             Entry(name: "crtFlicker", summary: "Mains hum in the brightness.",
-                  values: "0 to 1", defaultValue: "0.12"),
+                  values: "0 to 1", defaultValue: "0.12",
+                  example: "crt=true&crtFlicker=0.6"),
             Entry(name: "crtRoll",
                   summary: "A soft bright band drifting down the screen — what a camera "
                          + "sees when its shutter and the tube's refresh disagree. "
                          + "Restful at a crawl and unbearable at speed.",
-                  values: "0 to 1", defaultValue: "0"),
+                  values: "0 to 1", defaultValue: "0",
+                  example: "crt=true&crtRoll=0.5"),
             Entry(name: "crtRollSpeed", summary: "How fast that band travels, in screen "
                          + "heights per second.",
-                  values: "0.01 to 2", defaultValue: "0.2"),
+                  values: "0.01 to 2", defaultValue: "0.2",
+                  example: "crt=true&crtRoll=0.5&crtRollSpeed=0.05"),
 
             Entry(name: "crtNoise", summary: "Snow on the face of the tube. One of four "
                          + "faults in the signal — not what a working tube does, but what "
@@ -745,7 +910,8 @@ enum ParameterReference {
                   note: "One control that changes shape as it rises: low down an even "
                       + "grain sitting on the glass, and by the top only a sixth of the "
                       + "grains lit at all and those lit brightly — sparse specks on "
-                      + "black, which is what a weak signal looks like."),
+                      + "black, which is what a weak signal looks like.",
+                  example: "crt=true&crtNoise=0.5"),
             Entry(name: "crtNoiseSize", summary: "How big one grain of that snow is, in "
                          + "screen pixels.",
                   values: "1 to 8", defaultValue: "2",
@@ -753,13 +919,15 @@ enum ParameterReference {
                       + "the eye resolves on a dense display. The grain's cell is two and "
                       + "a half times wider than it is tall, because the beam sweeps "
                       + "across and real snow is short dashes rather than round dots; "
-                      + "this is its height."),
+                      + "this is its height.",
+                  example: "crt=true&crtNoise=0.5&crtNoiseSize=5"),
             Entry(name: "crtJitter",
                   summary: "Losing horizontal hold: whole scanlines start late. Most lines "
                          + "barely move and the occasional one tears well clear of the "
                          + "rest, because an even wobble on every line reads as blur rather "
                          + "than as tearing.",
-                  values: "0 to 1", defaultValue: "0"),
+                  values: "0 to 1", defaultValue: "0",
+                  example: "crt=true&crtJitter=0.4"),
             Entry(name: "crtRGBShift",
                   summary: "The three guns landing in slightly different places. Worth "
                          + "knowing before turning it up: the default palette is monochrome "
@@ -767,30 +935,37 @@ enum ParameterReference {
                          + "coloured fringes rather than the misconvergence it is "
                          + "imitating. It reads as intended on a palette that already has "
                          + "more than one colour in it.",
-                  values: "0 to 1", defaultValue: "0"),
+                  values: "0 to 1", defaultValue: "0",
+                  example: "crt=true&crtRGBShift=0.5"),
             Entry(name: "crtAmbient",
                   summary: "Light in the room falling on the glass, which is what stops "
                          + "black from being black. The least dramatic thing here and "
                          + "probably the one that does most for believing the picture is "
                          + "behind glass rather than in it.",
-                  values: "0 to 1", defaultValue: "0"),
+                  values: "0 to 1", defaultValue: "0",
+                  example: "crt=true&crtAmbient=0.4"),
         ]),
 
         Section(title: "Light", blurb: "Glow, contrast and grain.", entries: [
             Entry(name: "bloomStrength", summary: "How strongly bright glyphs bleed into their surroundings.",
-                  values: "0 to 1", defaultValue: "0.7"),
+                  values: "0 to 1", defaultValue: "0.7",
+                  example: "bloomStrength=1"),
             Entry(name: "bloomSize", summary: "How far the glow spreads. Lowering it also costs less to draw.",
-                  values: "0 to 1; 0 turns bloom off entirely", defaultValue: "0.4"),
+                  values: "0 to 1; 0 turns bloom off entirely", defaultValue: "0.4",
+                  example: "bloomSize=1"),
             Entry(name: "ditherMagnitude",
                   summary: "Adds faint random noise, which hides the banding that smooth "
                          + "gradients otherwise show.",
-                  values: "0 to 1", defaultValue: "0.05"),
+                  values: "0 to 1", defaultValue: "0.05",
+                  example: "ditherMagnitude=0.4"),
             Entry(name: "cursorIntensity",
                   summary: "Brightness of the leading glyph at the bottom of each streak.",
-                  values: "any number above 0", defaultValue: "2"),
+                  values: "any number above 0", defaultValue: "2",
+                  example: "cursorIntensity=4"),
             Entry(name: "resolution",
                   summary: "Renders at a fraction of the screen size. Lower is softer but cheaper.",
-                  values: "any number above 0; 1 is full resolution", defaultValue: "0.75"),
+                  values: "any number above 0; 1 is full resolution", defaultValue: "0.75",
+                  example: "resolution=0.4"),
         ]),
 
         Section(title: "Colour", blurb:
@@ -800,31 +975,35 @@ enum ParameterReference {
 
             Entry(name: "palette", aliases: ["paletteRGB", "paletteHSL"],
                   summary: "The colour ramp that glyph brightness is mapped through.",
-                  values: "groups of four — red, green, blue, position — repeated. "
-                        + "Example: palette=0.1,0,0.2,0,0.2,0.5,0,0.5,1,0.7,0,1"),
+                  values: "groups of four — red, green, blue, position — repeated",
+                  example: "palette=0.1,0,0.2,0,0.2,0.5,0,0.5,1,0.7,0,1"),
 
             Entry(name: "cursorColor", aliases: ["cursorRGB", "cursorHSL"],
                   summary: "Colour of the leading glyph in each streak.",
-                  values: "three numbers"),
+                  values: "three numbers",
+                  example: "cursorColor=1,0.4,0.9"),
 
             Entry(name: "glintColor", aliases: ["glintRGB", "glintHSL"],
                   summary: "Colour of the highlights some fonts carry.",
-                  values: "three numbers"),
+                  values: "three numbers",
+                  example: "glintColor=1,1,0.5"),
 
             Entry(name: "backgroundColor", aliases: ["backgroundRGB", "backgroundHSL"],
                   summary: "Colour behind the glyphs.",
-                  values: "three numbers"),
+                  values: "three numbers",
+                  example: "backgroundColor=0,0.06,0"),
 
             Entry(name: "stripeColors", aliases: ["stripeRGB", "stripeHSL", "colors"],
                   summary: "Vertical colour bands, for the stripes effect.",
-                  values: "groups of three, repeated. "
-                        + "Example: effect=stripes&stripeColors=1,0,0,1,1,0,0,1,0"),
+                  values: "groups of three, repeated",
+                  example: "effect=stripes&stripeColors=1,0,0,1,1,0,0,1,0"),
         ]),
 
         Section(title: "Set dressing", blurb: "The extras the non-canon versions use.", entries: [
             Entry(name: "skipIntro",
                   summary: "Whether to start already raining, or sweep in from a blank screen.",
-                  values: "true or false", defaultValue: "true"),
+                  values: "true or false", defaultValue: "true",
+                  example: "skipIntro=false"),
             Entry(name: "url",
                   summary: "Picture for the image and mirror effects.",
                   values: "a file path on this Mac",
@@ -832,11 +1011,13 @@ enum ParameterReference {
                       + "wants a local file — and mirror uses that picture instead of a "
                       + "webcam, which a screensaver should not be switching on. "
                       + "Pictures are cropped to fill the screen rather than stretched "
-                      + "to its shape, wherever one is shown."),
+                      + "to its shape, wherever one is shown.",
+                  example: "background=file&url=/Users/you/Pictures/wall.jpg"),
             Entry(name: "camera",
                   summary: "Webcam input for the mirror effect.",
                   values: "true or false", defaultValue: "false",
-                  note: "Read but ignored here, for the reason above."),
+                  note: "Read but ignored here, for the reason above.",
+                  example: "camera=true"),
         ]),
     ]
 

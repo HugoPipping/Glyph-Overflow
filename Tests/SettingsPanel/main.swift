@@ -394,6 +394,40 @@ check("Link-Fu documents nothing the parser rejects", phantom.isEmpty,
 check("the reference has content for every section",
       ParameterReference.sections.allSatisfy { !$0.entries.isEmpty && !$0.blurb.isEmpty })
 
+// Every entry carries a "try:" line, and it has to be a working setting rather
+// than a description of one — which means it has to survive the parser, and it
+// has to set the thing it is standing under. An example that quietly documents
+// a neighbouring parameter, or one with a typo in the name, would read exactly
+// as convincingly as a good one.
+let allEntries = ParameterReference.sections.flatMap(\.entries)
+let unexampled = allEntries.filter { $0.example.isEmpty }.map(\.name)
+check("every entry shows an example", unexampled.isEmpty,
+      "no example: \(unexampled.sorted().joined(separator: ", "))")
+
+var badExamples: [String] = []
+for entry in allEntries where !entry.example.isEmpty {
+    let built = ConfigParams.build(link: entry.example)
+    let names = Set(ConfigParams.parameters(from: entry.example).keys)
+    if !built.unknown.isEmpty {
+        badExamples.append("\(entry.name): unknown \(built.unknown.joined(separator: ", "))")
+    } else if !names.contains(entry.name) && names.isDisjoint(with: Set(entry.aliases)) {
+        badExamples.append("\(entry.name): example never sets it")
+    }
+}
+check("every example parses and sets what it stands under", badExamples.isEmpty,
+      badExamples.prefix(4).joined(separator: "; "))
+
+// And it must not simply restate the default, which would teach nothing. The
+// comparison is against the *version's* value, since that is what a reader
+// would be changing from.
+let restated = allEntries.filter { entry in
+    guard !entry.defaultValue.isEmpty else { return false }
+    let typed = ConfigParams.parameters(from: entry.example)[entry.name]
+    return typed != nil && typed == entry.defaultValue
+}.map(\.name)
+check("no example just repeats the default", restated.isEmpty,
+      "restates the default: \(restated.sorted().joined(separator: ", "))")
+
 // MARK: - Copy as link
 //
 // The inverse of the paste box, so the two are checked against each other:
