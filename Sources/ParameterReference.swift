@@ -106,15 +106,14 @@ enum ParameterReference {
 
         Not "inspired by" — this is a macOS port (with just a little on top): \
         the same shaders, the same parameter names, the same thirteen \
-        variants, down to the glyphs themselves. One vocabulary describes all \
+        variants, down to the symbols themselves. One vocabulary describes all \
         thirteen. The glyphs are carried as multi-channel distance fields, so \
         they hold their edge whether they are six pixels tall or six hundred. \
         The whole configuration lives in a query string, which is the only \
         reason Link Fu exists at all.
 
-        And then they gave it away. MIT license — which asks one thing: that \
-        the notice travels with every copy, including the one you are running. \
-        It is at the foot of this document.
+        And then they gave it away. MIT license. Now we just want to tell you \
+        where it came from.
 
         What we have added — a clock, messages written into the rain, sheets \
         of it at other distances, a cathode ray tube to show it all in — was \
