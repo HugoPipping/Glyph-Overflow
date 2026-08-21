@@ -102,33 +102,31 @@ enum ParameterReference {
     /// praise better than adjectives do — and one line that used to say every
     /// frame worth looking at was theirs, which was gracious and untrue.
     static let credit = """
-        This Matrix digital rain is Rezmason's.
+        This Matrix digital rain is originally Rezmason's.
 
-        Not "inspired by" — this is a port: the same shaders, the same \
-        parameter names, the same thirteen variants, down to the glyphs \
-        themselves. One vocabulary describes all thirteen. The glyphs are \
-        carried as multi-channel distance fields, so a letter holds its edge \
-        whether it is six pixels tall or six hundred. The whole configuration \
-        lives in a query string, which is the only reason these instructions \
-        can exist at all.
+        Not "inspired by" — this is a macOS port (with just a little on top): \
+        the same shaders, the same parameter names, the same thirteen \
+        variants, down to the glyphs themselves. One vocabulary describes all \
+        thirteen. The glyphs are carried as multi-channel distance fields, so \
+        they hold their edge whether they are six pixels tall or six hundred. \
+        The whole configuration lives in a query string, which is the only \
+        reason Link Fu exists at all.
 
-        And then they gave it away. MIT license — which has exactly one \
-        condition, and it is the one at the foot of this document: the notice \
-        travels with every copy, including the one you are running.
+        And then they gave it away. MIT license — which asks one thing: that \
+        the notice travels with every copy, including the one you are running. \
+        It is at the foot of this document.
 
         What we have added — a clock, messages written into the rain, sheets \
-        of it at other distances, a cathode ray tube to show it all on, a \
-        counter in the corner — is vibe-coded on top of that, and depends on \
-        every bit of it. The falling code you recognise is theirs.
-
-        "Link Fu" is their name as well. The original is a section of their \
-        README, and this document is named after it.
+        of it at other distances, a cathode ray tube to show it all in — was \
+        all vibe-coded with Claude on top of that (so it's not super \
+        polished), and depends on every bit of the magnificence of the \
+        original. The falling code you recognise is theirs.
 
         Go and read the source. The story is there — the years of failed \
-        attempts, the fans who rebuilt the code from memory between films, the \
-        hundred and thirty-five glyphs of Resurrections worked out from \
-        trailers before it reached cinemas — and so is the Link Fu this one \
-        was named for:
+        attempts, the fans who rebuilt the code from memory between films, \
+        the hundred and thirty-five glyphs of Resurrections worked out from \
+        trailers before it reached cinemas — and so is the beginning of \
+        Link Fu:
         """
 
     /// The condition itself, carried where anyone reading can see it.
