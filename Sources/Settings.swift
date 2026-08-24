@@ -210,9 +210,13 @@ final class Settings {
     }
 
     /// Parameters as a dictionary, for editing.
+    ///
+    /// Upgraded on the way out as well as on the way in, so a configuration
+    /// saved years ago reads as today's names even before anything is touched,
+    /// and a retired name can never be written back.
     var parameters: [String: String] {
-        get { ConfigParams.parameters(from: queryString) }
-        set { queryString = Settings.encode(newValue) }
+        get { ConfigParams.upgrade(ConfigParams.parameters(from: queryString)) }
+        set { queryString = Settings.encode(ConfigParams.upgrade(newValue)) }
     }
 
     /// The configuration actually in effect.
@@ -224,7 +228,7 @@ final class Settings {
         if let override = ProcessInfo.processInfo.environment["GLYPH_CONFIG"], !override.isEmpty {
             return ConfigParams.build(link: override).config
         }
-        return ConfigParams.build(link: queryString).config
+        return ConfigParams.build(parameters).config
     }
 
     func set(_ name: String, _ value: String?) {
@@ -263,9 +267,12 @@ final class Settings {
 
     var presets: [String: String] {
         get {
-            if let stored = readStore()[Settings.presetsKey] as? [String: String] { return stored }
+            if let stored = readStore()[Settings.presetsKey] as? [String: String] {
+                return Settings.upgraded(stored)
+            }
             if Settings.storeIsRedirected { return [:] }
-            return defaults?.dictionary(forKey: Settings.presetsKey) as? [String: String] ?? [:]
+            return Settings.upgraded(
+                defaults?.dictionary(forKey: Settings.presetsKey) as? [String: String] ?? [:])
         }
         set {
             var store = readStore()
@@ -303,7 +310,10 @@ final class Settings {
 
     func applyPreset(named name: String) {
         guard let query = presets[name] else { return }
-        queryString = query
+        // Through the dictionary rather than straight into the store: a preset
+        // saved before a rename or a retirement is upgraded as it is applied,
+        // instead of putting yesterday's names back into today's settings.
+        parameters = ConfigParams.parameters(from: query)
         basePreset = name
     }
 
@@ -402,13 +412,24 @@ final class Settings {
 
     private static func presetsKey(prefix: String) -> String { "presets-\(prefix)" }
 
+    /// Every saved query brought up to today's names as it is read.
+    ///
+    /// Presets are the longest-lived thing here — the oldest of them predate
+    /// two renames — and they are what a reset button measures against. Left
+    /// alone, applying one puts yesterday's spellings back into the settings
+    /// and every control that had been renamed reads as edited the moment it
+    /// is loaded.
+    private static func upgraded(_ saved: [String: String]) -> [String: String] {
+        saved.mapValues { encode(ConfigParams.upgrade(ConfigParams.parameters(from: $0))) }
+    }
+
     func presets(prefix: String) -> [String: String] {
         if let stored = readStore()[Settings.presetsKey(prefix: prefix)] as? [String: String] {
-            return stored
+            return Settings.upgraded(stored)
         }
         if Settings.storeIsRedirected { return [:] }
-        return defaults?.dictionary(forKey: Settings.presetsKey(prefix: prefix))
-            as? [String: String] ?? [:]
+        return Settings.upgraded(defaults?.dictionary(forKey: Settings.presetsKey(prefix: prefix))
+            as? [String: String] ?? [:])
     }
 
     func presetNames(prefix: String) -> [String] {

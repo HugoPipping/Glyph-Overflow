@@ -70,9 +70,9 @@ let valueFields = fields.filter { $0.identifier?.rawValue.hasPrefix("value-") ==
 
 // MARK: - Structure
 
-// Version, the preset list, and the background source. The glyph set, the
-// effect and the glyph rotation moved into the Glyph set window.
-check("three popups", popups.count == 3,
+// Version, the preset list, the background source, and what Copy copies. The
+// glyph set, the effect and the glyph rotation moved into the Glyph set window.
+check("four popups", popups.count == 4,
       "found \(popups.count)")
 // Fourteen. Eleven once the five that only mean anything in volumetric mode
 // moved to the 3D window, plus four the original had all along and nobody had
@@ -98,6 +98,7 @@ check("every named control is reachable by identifier",
       ["versionPopup", "presetPopup", "introCheck", "cursorWell", "glintWell",
        "cursorResetButton", "glintResetButton", "paletteResetButton",
        "linkField", "extraField", "fullScreenButton", "linkFuButton", "copyLinkButton",
+       "copyModePopup",
        "messagesButton", "clockButton", "volumetricButton", "layersButton", "screenButton",
        "glyphSetButton",
        "backgroundPopup", "matchPaletteCheck", "chooseImageButton"].allSatisfy { name in
@@ -364,7 +365,48 @@ if let extraField = control("extraField", as: NSTextField.self) {
     check("extra parameters do not clobber the version",
           Settings.shared.value("version") == "paradise",
           "version is \(Settings.shared.value("version") ?? "nil")")
+
+    // The box is a way in, not a display. It used to be filled with every
+    // setting no control owns — a screenful of names in a one-line field, and
+    // pressing Return re-submitted the lot.
+    check("the box empties after applying", extraField.stringValue.isEmpty,
+          "field holds '\(extraField.stringValue)'")
+    Settings.shared.set("nearBlur", "0.5")
+    sheet.reloadFromSettings()
+    check("and stays empty however many settings have no control of their own",
+          extraField.stringValue.isEmpty,
+          "field holds '\(extraField.stringValue)'")
+    Settings.shared.set("nearBlur", nil)
 }
+
+// MARK: - Retired names
+//
+// Settings this build used to have and dropped. Left in the store they came
+// back as a complaint — the panel wrote them into the extra box, and pressing
+// Return there reported them as names that are not settings.
+
+// Borrowed and handed back, like the link checks below: what follows this
+// section carries on from the settings the panel already had.
+let settingsBeforeRetiredChecks = Settings.shared.queryString
+Settings.shared.queryString = "version=twilight&dofStrength=0.7&intro=true&fallSpeed=0.3"
+check("a retired setting is swept out of the settings",
+      Settings.shared.parameters["dofStrength"] == nil,
+      "still there: \(Settings.shared.parameters["dofStrength"] ?? "nil")")
+check("and the rest of the configuration is untouched",
+      Settings.shared.parameters["fallSpeed"] == "0.3")
+check("intro is not dropped but turned round, since it is skipIntro inverted",
+      Settings.shared.effectiveConfig.skipIntro == false,
+      "skipIntro \(Settings.shared.effectiveConfig.skipIntro)")
+check("a retired name never reaches the parser as unknown",
+      ConfigParams.build(Settings.shared.parameters).unknown.isEmpty,
+      "unknown: \(ConfigParams.build(Settings.shared.parameters).unknown)")
+// A link from outside is a different matter: there the name came from someone
+// else and saying nothing would be a lie.
+check("but a pasted link still reports one",
+      ConfigParams.build(link: "dofStrength=0.7").unknown == ["dofStrength"])
+
+Settings.shared.queryString = settingsBeforeRetiredChecks
+sheet.reloadFromSettings()
 
 // MARK: - Link fu reference
 //
@@ -476,6 +518,38 @@ check("a local file path is never put in a shared link",
 
 check("with default settings the link is just the base address",
       ConfigParams.webLink(from: [:]) == ConfigParams.webBaseURL)
+
+// The other mode. A web link is for showing someone; this one is for moving a
+// configuration between the app and the screensaver, which keep separate
+// settings on the same Mac, and so must drop nothing at all.
+if let copy = control("copyLinkButton", as: NSButton.self),
+   let mode = control("copyModePopup", as: NSPopUpButton.self) {
+    Settings.shared.queryString =
+        "version=nightmare&numColumns=60&skipBlankGlyphs=false&nearBlur=0.5"
+    check("the button says which of the two it will do",
+          copy.title == "Copy as Link", "button says '\(copy.title)'")
+
+    mode.selectItem(at: 1)
+    fire(mode)
+    check("choosing the other mode renames the button",
+          copy.title == "Copy Settings", "button says '\(copy.title)'")
+
+    NSPasteboard.general.clearContents()
+    fire(copy)
+    let copied = NSPasteboard.general.string(forType: .string) ?? ""
+    check("a raw copy is a query string, not an address",
+          !copied.contains(ConfigParams.webBaseURL), "got '\(copied)'")
+    let reparsed = ConfigParams.parameters(from: copied)
+    check("a raw copy carries the settings the web has no name for",
+          reparsed["skipBlankGlyphs"] == "false" && reparsed["nearBlur"] == "0.5",
+          "reparsed to \(reparsed)")
+    check("a raw copy is exactly what is saved, whole",
+          reparsed == Settings.shared.parameters, "reparsed to \(reparsed)")
+
+    mode.selectItem(at: 0)
+    fire(mode)
+    check("and it goes back", copy.title == "Copy as Link", "button says '\(copy.title)'")
+}
 
 Settings.shared.queryString = settingsBeforeLinkChecks
 

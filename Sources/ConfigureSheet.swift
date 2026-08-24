@@ -48,6 +48,8 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
     private var introCheck: NSButton!
     private var linkField: NSTextField!
     private var extraField: NSTextField!
+    private var copyLinkButton: NSButton!
+    private var copyModePopup: NSPopUpButton!
 
     private var cursorWell: NSColorWell!
     private var glintWell: NSColorWell!
@@ -476,7 +478,7 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
 
         Write it as name=value, joining several with & — the same vocabulary a         rezmason.github.io link uses. Press Return and they are applied: named         settings are set or overwritten, everything else is left exactly as it         is, and the box clears again.
 
-        A name it does not recognise is reported rather than stored. Link-Fu         lists every name there is, and Copy Link gives you the whole         configuration to read.
+        A name it does not recognise is reported rather than stored. Link-Fu         lists every name there is, and Copy, set to copy everything, gives you         the whole configuration to read.
         """
 
     private func addResetButton(at origin: NSPoint, identifier: String,
@@ -646,14 +648,24 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
         reset.bezelStyle = .rounded
         content.addSubview(reset)
 
-        let copyLink = NSButton(title: "Copy as Link", target: self,
-                                action: #selector(copyAsLink(_:)))
-        copyLink.frame = NSRect(x: 366, y: 16, width: 140, height: 30)
-        copyLink.bezelStyle = .rounded
-        copyLink.identifier = .init("copyLinkButton")
-        copyLink.toolTip = "Copy these settings as a rezmason.github.io link, "
-            + "to open in a browser or send to someone"
-        content.addSubview(copyLink)
+        copyLinkButton = NSButton(title: "", target: self, action: #selector(copyAsLink(_:)))
+        copyLinkButton.frame = NSRect(x: 366, y: 16, width: 140, height: 30)
+        copyLinkButton.bezelStyle = .rounded
+        copyLinkButton.identifier = .init("copyLinkButton")
+        content.addSubview(copyLinkButton)
+
+        // Two things to copy, and they are not the same thing. A web link is
+        // the setting you want to show someone; everything, as it is, is the
+        // one that survives the trip between the app and the screensaver,
+        // which keep separate settings on the same Mac.
+        copyModePopup = NSPopUpButton(frame: NSRect(x: 512, y: 18, width: 170, height: 26))
+        copyModePopup.addItems(withTitles: ConfigureSheet.copyModes)
+        copyModePopup.identifier = .init("copyModePopup")
+        copyModePopup.target = self
+        copyModePopup.action = #selector(copyModeChanged(_:))
+        copyModePopup.toolTip = ConfigureSheet.copyModeTip
+        content.addSubview(copyModePopup)
+        copyModeChanged(copyModePopup)
 
         let fullScreen = NSButton(title: "Preview Full Screen", target: self,
                                   action: #selector(showFullScreen(_:)))
@@ -728,8 +740,50 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
         reloadFromSettings()
     }
 
+    /// The two things Copy can put on the clipboard, in the popup's order.
+    static let copyModes = ["as a web link", "exactly as it is"]
+
+    static let copyModeTip = """
+        What Copy puts on the clipboard.
+
+        As a web link: a rezmason.github.io address that opens the nearest         thing to this in a browser. Everything this build added and the web         original has no name for is left out, and you are told what went.
+
+        Exactly as it is: every setting, in full, with nothing dropped and no         address in front of it. This is the one to send between the app and         the screensaver — they keep separate settings — or to a friend running         the same build. Paste it into the box above.
+        """
+
+    /// Whether Copy is in its raw mode.
+    ///
+    /// Kept in this side's own preferences rather than in the settings: it is
+    /// how you like the button to behave, not part of any configuration, and
+    /// putting it in the query string would send it to whoever you copied to.
+    private var copiesEverything: Bool {
+        get { UserDefaults.standard.bool(forKey: "GlyphOverflowCopiesEverything") }
+        set { UserDefaults.standard.set(newValue, forKey: "GlyphOverflowCopiesEverything") }
+    }
+
+    @objc private func copyModeChanged(_ sender: Any) {
+        if sender as AnyObject === copyModePopup {
+            copiesEverything = copyModePopup.indexOfSelectedItem == 1
+        }
+        copyModePopup.selectItem(at: copiesEverything ? 1 : 0)
+        copyLinkButton.title = copiesEverything ? "Copy Settings" : "Copy as Link"
+        copyLinkButton.toolTip = copiesEverything
+            ? "Copy every setting, in full, to paste into another copy of this build"
+            : "Copy these settings as a rezmason.github.io link, "
+                + "to open in a browser or send to someone"
+    }
+
     @objc private func copyAsLink(_ sender: Any) {
         let params = settings.parameters
+
+        // Raw: the query string itself, which is exactly what the paste box
+        // above takes. No warning to give — nothing has been left out.
+        guard !copiesEverything else {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(Settings.encode(params), forType: .string)
+            return
+        }
+
         let link = ConfigParams.webLink(from: params)
 
         NSPasteboard.general.clearContents()
@@ -845,8 +899,15 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
         markColourOverridden(paletteResetButton, paletteLabel,
                              settings.isOverridden(anyOf: ConfigureSheet.paletteKeys))
 
-        let extras = params.filter { !ConfigureSheet.handledKeys.contains($0.key) }
-        extraField.stringValue = Settings.encode(extras)
+        // Deliberately not filled in: the box is a way in, not a display, and
+        // its own comment has said so since the day it stopped replacing the
+        // whole set. Showing every setting no control owns put a screenful of
+        // names into a one-line field nobody could read, and pressing Return
+        // re-submitted the lot — including any this build has since retired,
+        // which is how a long-dead focal-plane setting kept being reported as
+        // not a setting. Copy, in its second mode, is where the whole
+        // configuration can be read.
+        extraField.stringValue = ""
 
         reloadPresetPopup()
 

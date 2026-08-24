@@ -576,6 +576,22 @@ enum ConfigParams {
     /// already present wins — it is the more specific statement of intent.
     static func upgrade(_ params: [String: String]) -> [String: String] {
         var upgraded = params
+
+        // Names this build once understood and no longer does. They are swept
+        // out rather than left sitting in the configuration: a stored name
+        // nothing recognises comes back as a complaint the moment the settings
+        // are next edited, which is how a focal plane retired long ago was
+        // still being reported as "not a setting". A link someone else sends
+        // is a different matter — that is still reported, because there the
+        // name came from outside and saying nothing would be a lie.
+        for name in retiredNames { upgraded.removeValue(forKey: name) }
+
+        // `intro=true` is the old spelling of `skipIntro=false`. The value
+        // inverts, which no entry in `renamed` can express, so it is by hand.
+        if let intro = upgraded.removeValue(forKey: "intro"), upgraded["skipIntro"] == nil {
+            upgraded["skipIntro"] = isTrue(intro) ? "false" : "true"
+        }
+
         for (old, new) in renamed {
             guard let value = upgraded.removeValue(forKey: old) else { continue }
             if upgraded[new] == nil { upgraded[new] = value }
@@ -588,6 +604,13 @@ enum ConfigParams {
         }
         return upgraded
     }
+
+    /// Settings this build used to have and has since dropped.
+    ///
+    /// The focal-plane trio was ours, never the original's, and `nearBlur`
+    /// replaced it. `intro` is not here because it still means something —
+    /// see `upgrade`.
+    static let retiredNames: Set<String> = ["dofStrength", "focalDepth", "focalRange"]
 
     static let renamed: [String: String] = [
         "words": "messages",
