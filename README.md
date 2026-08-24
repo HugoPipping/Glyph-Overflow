@@ -226,9 +226,43 @@ running it.
 **The extra-parameters box is a way in, not a display.** It starts empty and
 stays empty; what you type is merged into the settings and the box clears again.
 It used to show every setting with no control of its own and *replace* that whole
-set on Return, so typing one parameter quietly removed the others. A name it does
-not recognise is now said out loud rather than stored in silence. Link-Fu lists
-every name there is, and Copy Link hands over the whole configuration.
+set on Return, so typing one parameter quietly removed the others. Then it went
+on showing them — a screenful of names in a one-line field — and pressing Return
+handed the lot back to the parser, including names this build had since retired,
+which is how a focal-plane setting dropped long ago kept being reported as not a
+setting. It shows nothing now. A name it does not recognise is said out loud
+rather than stored in silence.
+
+**Retired names are swept out as the settings are read.** `dofStrength`,
+`focalDepth` and `focalRange` described a focal plane that `nearBlur` replaced;
+`intro` is the old spelling of `skipIntro` with the value the other way round,
+so it is turned round rather than dropped. Saved presets are upgraded as they
+are read too — they are the longest-lived thing here, and they are what a reset
+button measures against. A link from someone else still reports these names:
+there the name came from outside, and saying nothing would be a lie.
+
+**The Link-Fu Dojo shows the whole configuration, to read and to edit.** One
+setting per line, with what it cannot parse named as you type rather than after
+you apply. Link Fu says what each name means; this is where the practice
+happens.
+
+**Copy has two modes, and asks rather than announces.** *Web* is a
+rezmason.github.io link, which cannot carry anything this build added — when
+something has to be left out, the sheet says what and offers to copy everything
+instead. *Everything* is the whole query string, which is the only thing that
+survives the trip between the app and the screensaver: they keep separate
+settings on the same Mac. A raw copy that names a picture says so, since each
+side keeps its own copy of a chosen file and neither can read the other's.
+
+**⌘Z, a hundred steps deep, across every window.** The whole configuration is
+one query string, so the history is a stack of them and undo is "put the last
+one back" — nothing recorded per control, and no way for the history to
+disagree with the settings. One step per act rather than per change: a drag
+writes its slider on every mouse-moved event, so changes to the same setting
+while the mouse is down fold into the step holding the value from before the
+drag. While text is being edited ⌘Z undoes the typing, as it does everywhere
+else. Undo is also what made every window watch `Settings.didChange`: the panel
+used to redraw only when it was the one doing the changing.
 
 **A reset goes back to where you started.** Every row that has been changed is
 marked and gains a `⟲`, and what that button restores is the preset the settings
