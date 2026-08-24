@@ -70,9 +70,10 @@ let valueFields = fields.filter { $0.identifier?.rawValue.hasPrefix("value-") ==
 
 // MARK: - Structure
 
-// Version, the preset list, the background source, and what Copy copies. The
-// glyph set, the effect and the glyph rotation moved into the Glyph set window.
-check("four popups", popups.count == 4,
+// Version, the preset list, and the background source. The glyph set, the
+// effect and the glyph rotation moved into the Glyph set window. What Copy
+// copies is a two-segment toggle, not a popup.
+check("three popups", popups.count == 3,
       "found \(popups.count)")
 // Fourteen. Eleven once the five that only mean anything in volumetric mode
 // moved to the 3D window, plus four the original had all along and nobody had
@@ -98,7 +99,7 @@ check("every named control is reachable by identifier",
       ["versionPopup", "presetPopup", "introCheck", "cursorWell", "glintWell",
        "cursorResetButton", "glintResetButton", "paletteResetButton",
        "linkField", "extraField", "fullScreenButton", "linkFuButton", "copyLinkButton",
-       "copyModePopup",
+       "copyModeToggle",
        "messagesButton", "clockButton", "volumetricButton", "layersButton", "screenButton",
        "glyphSetButton",
        "backgroundPopup", "matchPaletteCheck", "chooseImageButton"].allSatisfy { name in
@@ -523,13 +524,13 @@ check("with default settings the link is just the base address",
 // configuration between the app and the screensaver, which keep separate
 // settings on the same Mac, and so must drop nothing at all.
 if let copy = control("copyLinkButton", as: NSButton.self),
-   let mode = control("copyModePopup", as: NSPopUpButton.self) {
+   let mode = control("copyModeToggle", as: NSSegmentedControl.self) {
     Settings.shared.queryString =
         "version=nightmare&numColumns=60&skipBlankGlyphs=false&nearBlur=0.5"
     check("the button says which of the two it will do",
           copy.title == "Copy as Link", "button says '\(copy.title)'")
 
-    mode.selectItem(at: 1)
+    mode.selectedSegment = 1
     fire(mode)
     check("choosing the other mode renames the button",
           copy.title == "Copy Settings", "button says '\(copy.title)'")
@@ -546,7 +547,7 @@ if let copy = control("copyLinkButton", as: NSButton.self),
     check("a raw copy is exactly what is saved, whole",
           reparsed == Settings.shared.parameters, "reparsed to \(reparsed)")
 
-    mode.selectItem(at: 0)
+    mode.selectedSegment = 0
     fire(mode)
     check("and it goes back", copy.title == "Copy as Link", "button says '\(copy.title)'")
 }
@@ -969,6 +970,94 @@ sheet.reloadFromSettings()
 
 check("the settings window is not released when it closes",
       !sheet.window.isReleasedWhenClosed)
+
+// MARK: - The Link-Fu Dojo
+//
+// The whole configuration, to read and to edit. What matters is that the two
+// directions agree: what it shows must be what is saved, and what is typed
+// must become what is saved.
+
+let settingsBeforeDojo = Settings.shared.queryString
+Settings.shared.queryString = "version=twilight&numColumns=44&nearBlur=0.5"
+
+let dojo = LinkDojoWindow.show()
+let dojoControls = dojo.window.contentView.map(allControls) ?? []
+func dojoControl<T: NSView>(_ identifier: String, as: T.Type) -> T? {
+    dojoControls.first { $0.identifier?.rawValue == identifier } as? T
+}
+let dojoText = dojo.window.contentView.map { view -> NSTextView? in
+    func find(_ v: NSView) -> NSTextView? {
+        if let text = v as? NSTextView { return text }
+        for sub in v.subviews { if let hit = find(sub) { return hit } }
+        return nil
+    }
+    return find(view)
+} ?? nil
+
+if let text = dojoText, let status = dojoControl("dojoStatus", as: NSTextField.self) {
+    let lines = text.string.split(separator: "\n").map(String.init)
+    check("the dojo shows one setting per line, sorted",
+          lines == ["nearBlur=0.5", "numColumns=44", "version=twilight"],
+          "showing \(lines)")
+    check("and says how many there are", status.stringValue.hasPrefix("3 settings"),
+          "status says '\(status.stringValue)'")
+
+    // Typed in, not pasted: a line at a time is the whole point of the window.
+    text.string = "version=nightmare\nnumColumns=66\n# a note, and a blank line\n\nfallSpeed=0.4"
+    dojo.textDidChange(Notification(name: NSText.didChangeNotification, object: text))
+    check("a note and a blank line are not settings",
+          status.stringValue.hasPrefix("3 settings"), "status says '\(status.stringValue)'")
+    check("and nothing is applied until it is applied",
+          Settings.shared.value("version") == "twilight",
+          "version is \(Settings.shared.value("version") ?? "nil")")
+
+    if let apply = dojoControl("dojoApply", as: NSButton.self) {
+        fire(apply)
+        check("applying makes it the configuration",
+              Settings.shared.value("version") == "nightmare"
+                && Settings.shared.effectiveConfig.numColumns == 66,
+              "version \(Settings.shared.value("version") ?? "nil")")
+        check("and clears what it no longer says, like a pasted link",
+              Settings.shared.value("nearBlur") == nil,
+              "nearBlur survived as \(Settings.shared.value("nearBlur") ?? "nil")")
+        check("the window then shows what was actually saved",
+              text.string.split(separator: "\n").contains("fallSpeed=0.4"),
+              "showing \(text.string)")
+    }
+
+    // A name that is not a name is said out loud before Apply, not after.
+    text.string = "version=nightmare\ndofStrength=0.7\nnumColumns=hello"
+    dojo.textDidChange(Notification(name: NSText.didChangeNotification, object: text))
+    check("an unknown name is reported as you type",
+          status.stringValue.contains("dofStrength"), "status says '\(status.stringValue)'")
+    check("and so is a value the parser cannot read",
+          status.stringValue.contains("numColumns"), "status says '\(status.stringValue)'")
+
+    if let revert = dojoControl("dojoRevert", as: NSButton.self) {
+        fire(revert)
+        check("revert throws the typing away",
+              text.string.contains("version=nightmare") && !text.string.contains("dofStrength"),
+              "showing \(text.string)")
+    }
+
+    if let copy = dojoControl("dojoCopy", as: NSButton.self) {
+        NSPasteboard.general.clearContents()
+        fire(copy)
+        let copied = NSPasteboard.general.string(forType: .string) ?? ""
+        check("copying gives the whole thing back as one line",
+              ConfigParams.parameters(from: copied) == Settings.shared.parameters,
+              "got '\(copied)'")
+    }
+}
+
+dojo.window.performClose(nil)
+RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+check("closing the dojo lets a fresh one open", LinkDojoWindow.show() !== dojo)
+LinkDojoWindow.show().window.performClose(nil)
+RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+
+Settings.shared.queryString = settingsBeforeDojo
+sheet.reloadFromSettings()
 
 let reference = LinkFuWindow.show()
 check("the Link Fu window is not released when it closes",

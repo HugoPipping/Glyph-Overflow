@@ -142,7 +142,29 @@ if CommandLine.arguments.contains("--settings") {
             sheet = controller
             controller.window.center()
             controller.window.makeKeyAndOrderFront(nil)
+            // `--settings --dojo` opens the Dojo alongside the panel, so both
+            // can be looked at — and captured — in one go.
+            if CommandLine.arguments.contains("--dojo") {
+                let dojo = LinkDojoWindow.show()
+                dojo.window.setFrameOrigin(NSPoint(
+                    x: controller.window.frame.maxX + 20,
+                    y: controller.window.frame.minY))
+            }
             NSApp.activate(ignoringOtherApps: true)
+
+            // `--capture PATH` writes the windows' numbers beside PATH and
+            // stays up, so a capture can be taken of these windows alone. A
+            // grab of the whole screen takes whatever else is on the desktop
+            // with it, which is nobody's business but the user's.
+            if let path = argValue("--capture") {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+                    let numbers = NSApp.windows
+                        .filter { $0.isVisible }
+                        .map { String($0.windowNumber) }
+                        .joined(separator: "\n")
+                    try? numbers.write(toFile: path + ".ids", atomically: true, encoding: .utf8)
+            }
+            }
         }
         func applicationShouldTerminateAfterLastWindowClosed(_ s: NSApplication) -> Bool { true }
     }

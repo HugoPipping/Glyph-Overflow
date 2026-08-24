@@ -495,6 +495,10 @@ final class Settings {
             .joined(separator: "&")
     }
 
+    /// The same escaping, for one value at a time — the Dojo writes a line
+    /// per setting and needs each value to look exactly as it is saved.
+    static func escaped(_ value: String) -> String { escape(value) }
+
     private static func escape(_ value: String) -> String {
         var allowed = CharacterSet.alphanumerics
         allowed.insert(charactersIn: "-._~,.")

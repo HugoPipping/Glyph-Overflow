@@ -49,7 +49,7 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
     private var linkField: NSTextField!
     private var extraField: NSTextField!
     private var copyLinkButton: NSButton!
-    private var copyModePopup: NSPopUpButton!
+    private var copyModeToggle: NSSegmentedControl!
 
     private var cursorWell: NSColorWell!
     private var glintWell: NSColorWell!
@@ -439,21 +439,29 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
         _ = addLabel("Paste a matrix link", at: y, to: content)
         linkField = NSTextField(frame: NSRect(x: cx, y: y - 3, width: cw, height: 24))
         linkField.placeholderString = "rezmason.github.io/matrix/?version=…"
-        linkField.toolTip = "Paste a link from rezmason.github.io/matrix, or any query "
-            + "string of settings, and press Return. Every setting in it is applied and "
-            + "everything else is left alone."
+        linkField.toolTip = "Paste a link from rezmason.github.io/matrix, or a copy of "
+            + "these settings from anywhere, and press Return. What it says is applied "
+            + "and everything it does not mention is cleared — it replaces the "
+            + "configuration rather than adding to it. The Dojo does the same thing "
+            + "with room to see what you are doing."
         linkField.target = self
         linkField.action = #selector(linkPasted(_:))
         linkField.identifier = .init("linkField")
         content.addSubview(linkField)
         y -= 22
 
-        let hint = NSTextField(labelWithString: "Press Return to apply every setting in the link.")
-        hint.frame = NSRect(x: cx, y: y, width: cw, height: 16)
+        let hint = NSTextField(labelWithString:
+            "A link, or settings copied from here. Return replaces every setting.")
+        // Two lines: it says both halves of what the box does now, and the
+        // second half — that it clears everything it does not mention — is
+        // the one worth reading before pressing Return.
+        hint.frame = NSRect(x: cx, y: y - 12, width: cw, height: 28)
         hint.font = .systemFont(ofSize: 10)
         hint.textColor = .tertiaryLabelColor
+        hint.lineBreakMode = .byWordWrapping
+        hint.maximumNumberOfLines = 2
         content.addSubview(hint)
-        y -= 28
+        y -= 36
 
         _ = addLabel("Extra parameters", at: y, to: content)
         extraField = NSTextField(frame: NSRect(x: cx, y: y - 3, width: cw, height: 24))
@@ -463,7 +471,25 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
         extraField.action = #selector(extraChanged(_:))
         extraField.identifier = .init("extraField")
         content.addSubview(extraField)
-        y -= 30
+        y -= 26
+
+        // Under the two boxes, because it is the third and largest way in —
+        // and beside them rather than beside Link Fu, which is the reading
+        // and not the practice.
+        let dojo = NSButton(frame: NSRect(x: cx, y: y, width: 160, height: 22))
+        dojo.identifier = .init("dojoButton")
+        dojo.isBordered = false
+        dojo.target = self
+        dojo.action = #selector(showDojo(_:))
+        dojo.attributedTitle = NSAttributedString(string: "The Link-Fu Dojo", attributes: [
+            .font: NSFont.boldSystemFont(ofSize: 12),
+            .foregroundColor: NSColor(srgbRed: 0.30, green: 1.0, blue: 0.42, alpha: 1),
+            .underlineStyle: NSUnderlineStyle.single.rawValue,
+        ])
+        dojo.alignment = .left
+        dojo.toolTip = "Every setting you have, in one window, to read and to edit"
+        content.addSubview(dojo)
+        y -= 26
     }
 
     /// The box is a way in, not a display.
@@ -476,9 +502,14 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
     static let extraTip = """
         Any setting, typed by name, for the ones with no control of their own.
 
-        Write it as name=value, joining several with & — the same vocabulary a         rezmason.github.io link uses. Press Return and they are applied: named         settings are set or overwritten, everything else is left exactly as it         is, and the box clears again.
+        Write it as name=value, joining several with & — the same vocabulary a \
+        rezmason.github.io link uses. Press Return and they are applied: named \
+        settings are set or overwritten, everything else is left exactly as it \
+        is, and the box clears again.
 
-        A name it does not recognise is reported rather than stored. Link-Fu         lists every name there is, and Copy, set to copy everything, gives you         the whole configuration to read.
+        A name it does not recognise is reported rather than stored. Link-Fu \
+        lists every name there is, and the Dojo shows you the whole \
+        configuration at once, to read and to edit.
         """
 
     private func addResetButton(at origin: NSPoint, identifier: String,
@@ -552,6 +583,7 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
         linkFu.alignment = .left
         linkFu.toolTip = "Every setting, what it does, and what it takes"
         content.addSubview(linkFu)
+
 
         // No blurb under the link: it said the same thing as the tooltip
         // above it, and it was drawn across the buttons beside it.
@@ -658,14 +690,17 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
         // the setting you want to show someone; everything, as it is, is the
         // one that survives the trip between the app and the screensaver,
         // which keep separate settings on the same Mac.
-        copyModePopup = NSPopUpButton(frame: NSRect(x: 512, y: 18, width: 170, height: 26))
-        copyModePopup.addItems(withTitles: ConfigureSheet.copyModes)
-        copyModePopup.identifier = .init("copyModePopup")
-        copyModePopup.target = self
-        copyModePopup.action = #selector(copyModeChanged(_:))
-        copyModePopup.toolTip = ConfigureSheet.copyModeTip
-        content.addSubview(copyModePopup)
-        copyModeChanged(copyModePopup)
+        // Small, and right beside the button, so which of the two it will do
+        // can be read at a glance rather than remembered.
+        copyModeToggle = NSSegmentedControl(labels: ConfigureSheet.copyModes,
+                                            trackingMode: .selectOne,
+                                            target: self,
+                                            action: #selector(copyModeChanged(_:)))
+        copyModeToggle.frame = NSRect(x: 512, y: 18, width: 160, height: 26)
+        copyModeToggle.identifier = .init("copyModeToggle")
+        copyModeToggle.toolTip = ConfigureSheet.copyModeTip
+        content.addSubview(copyModeToggle)
+        copyModeChanged(self)
 
         let fullScreen = NSButton(title: "Preview Full Screen", target: self,
                                   action: #selector(showFullScreen(_:)))
@@ -682,6 +717,10 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
 
     @objc private func showLinkFu(_ sender: Any) {
         LinkFuWindow.show()
+    }
+
+    @objc private func showDojo(_ sender: Any) {
+        LinkDojoWindow.show()
     }
 
     @objc private func showMessages(_ sender: Any) {
@@ -740,15 +779,20 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
         reloadFromSettings()
     }
 
-    /// The two things Copy can put on the clipboard, in the popup's order.
-    static let copyModes = ["as a web link", "exactly as it is"]
+    /// The two things Copy can put on the clipboard, in the toggle's order.
+    static let copyModes = ["Web", "Everything"]
 
     static let copyModeTip = """
         What Copy puts on the clipboard.
 
-        As a web link: a rezmason.github.io address that opens the nearest         thing to this in a browser. Everything this build added and the web         original has no name for is left out, and you are told what went.
+        Web: a rezmason.github.io address that opens the nearest thing to this \
+        in a browser. Everything this build added, that the web original has no \
+        name for, has to be left out — and you are asked before it is.
 
-        Exactly as it is: every setting, in full, with nothing dropped and no         address in front of it. This is the one to send between the app and         the screensaver — they keep separate settings — or to a friend running         the same build. Paste it into the box above.
+        Everything: every setting, in full, with nothing dropped and no address \
+        in front of it. This is the one to send between the app and the \
+        screensaver — they keep separate settings on the same Mac — or to a \
+        friend running this build. Paste it into the box above, or into the Dojo.
         """
 
     /// Whether Copy is in its raw mode.
@@ -762,10 +806,10 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
     }
 
     @objc private func copyModeChanged(_ sender: Any) {
-        if sender as AnyObject === copyModePopup {
-            copiesEverything = copyModePopup.indexOfSelectedItem == 1
+        if sender as AnyObject === copyModeToggle {
+            copiesEverything = copyModeToggle.selectedSegment == 1
         }
-        copyModePopup.selectItem(at: copiesEverything ? 1 : 0)
+        copyModeToggle.selectedSegment = copiesEverything ? 1 : 0
         copyLinkButton.title = copiesEverything ? "Copy Settings" : "Copy as Link"
         copyLinkButton.toolTip = copiesEverything
             ? "Copy every setting, in full, to paste into another copy of this build"
@@ -773,33 +817,71 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
                 + "to open in a browser or send to someone"
     }
 
+    /// Settings whose value is a path on this Mac.
+    ///
+    /// They are dropped from a web link already. In a raw copy they travel,
+    /// and that is the trouble: a picture chosen in the app is kept in the
+    /// app's own support folder, and the screensaver — sandboxed, with a
+    /// support folder of its own inside its container — cannot read it. The
+    /// settings arrive, the picture does not, and nothing on screen says why.
+    static let localPathKeys = ["url", "effectImage", "fontFile"]
+
     @objc private func copyAsLink(_ sender: Any) {
-        let params = settings.parameters
+        copiesEverything ? copyEverything() : copyWebLink()
+    }
 
-        // Raw: the query string itself, which is exactly what the paste box
-        // above takes. No warning to give — nothing has been left out.
-        guard !copiesEverything else {
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(Settings.encode(params), forType: .string)
-            return
-        }
-
-        let link = ConfigParams.webLink(from: params)
-
+    private func put(_ text: String) {
         NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(link, forType: .string)
+        NSPasteboard.general.setString(text, forType: .string)
+    }
 
-        // Say what could not travel, rather than handing over a link that
-        // quietly does less than the settings it came from.
+    /// The copy happens first and the alert offers to change it.
+    ///
+    /// Asking first would mean a sheet with a completion handler, and these
+    /// alerts are deliberately not modal — see `show`. So the button always
+    /// does the thing its label says, immediately, and the sheet is a second
+    /// chance rather than a gate: ignore it and you still have a good copy.
+    private func copyWebLink() {
+        let params = settings.parameters
+        put(ConfigParams.webLink(from: params))
+
         let omitted = ConfigParams.omittedFromWebLink(params)
         guard !omitted.isEmpty else { return }
         let alert = NSAlert()
-        alert.messageText = "Copied, with \(omitted.count) setting"
-            + (omitted.count == 1 ? "" : "s") + " left out"
+        alert.messageText = "Copied as a link, without \(omitted.count) setting"
+            + (omitted.count == 1 ? "" : "s")
         alert.informativeText = omitted.joined(separator: ", ")
-            + "\n\nThe web version has no such setting, so the link cannot carry "
-            + "them. Everything else is in it."
-        show(alert)
+            + "\n\nThe web version has no such setting, so a link cannot carry them. "
+            + "Copying everything instead gives you the whole configuration — which "
+            + "this build reads and a browser does not."
+        alert.addButton(withTitle: "Keep the Link")
+        alert.addButton(withTitle: "Copy Everything Instead")
+        alert.beginSheetModal(for: window) { [weak self] response in
+            guard response == .alertSecondButtonReturn else { return }
+            self?.put(Settings.encode(params))
+        }
+    }
+
+    private func copyEverything() {
+        let params = settings.parameters
+        put(Settings.encode(params))
+
+        let paths = ConfigureSheet.localPathKeys.filter { params[$0] != nil }
+        guard !paths.isEmpty else { return }
+        let alert = NSAlert()
+        alert.messageText = "Copied, naming a file on this Mac"
+        alert.informativeText = paths.joined(separator: ", ")
+            + "\n\nThe app and the screensaver each keep their own copy of a chosen "
+            + "picture, and the screensaver cannot read the app's. Pasted on the other "
+            + "side, or on another Mac, everything else arrives and this does not."
+        alert.addButton(withTitle: "Keep It All")
+        alert.addButton(withTitle: "Copy Without the File")
+        alert.beginSheetModal(for: window) { [weak self] response in
+            guard response == .alertSecondButtonReturn else { return }
+            var without = params
+            for name in ConfigureSheet.localPathKeys { without.removeValue(forKey: name) }
+            self?.put(Settings.encode(without))
+        }
     }
 
     // MARK: - Preview lifecycle
