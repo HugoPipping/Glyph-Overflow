@@ -1,77 +1,110 @@
-# Glyph Overflow — 0.10.0
+# Glyph Overflow
 
-A native macOS port of [Rezmason's Matrix](https://github.com/Rezmason/matrix).
-Two things are in this folder, and you can use either or both.
+Digital rain for macOS. Two things are in this folder, and you can use either
+or both.
 
-Requires **macOS 14 or later**. Works on Apple Silicon and Intel.
+Requires **macOS 14 or later**. Whichever archive this came from says which
+Macs it runs on: the plain one is Apple Silicon, the one marked `universal`
+runs on Apple Silicon and Intel alike.
 
 ---
 
 ## First: get past Gatekeeper
 
-This build is **ad-hoc signed**, which means Apple hasn't notarised it, so
-macOS will refuse to open it on the first try. That's expected for software
-that didn't come from the App Store or a paid developer account.
+This build is **ad-hoc signed**, which means Apple has not notarised it, so
+macOS refuses to open it on the first try. That is expected of software that
+came from neither the App Store nor a paid developer account.
 
 For each of the two items, the first time only:
 
 **Right-click** (or Control-click) it → **Open** → **Open** in the dialog.
 
-Double-clicking normally will *not* work the first time and gives an unhelpful
-message. After you've done the right-click dance once, it behaves normally.
+Double-clicking normally will *not* work the first time, and the message it
+gives says nothing useful. After the right-click once, both behave normally.
+
+If you would rather do it in one command, point this at the folder you
+unpacked:
+
+```bash
+xattr -dr com.apple.quarantine ~/Downloads/GlyphOverflow-*/
+```
 
 ---
 
 ## Glyph Overflow.app — the standalone app
 
-Drag it to your **Applications** folder, then right-click → Open.
+Drag it to **Applications**, then right-click → Open.
 
 - Opens in a window. **⌘F** for full screen, or the View menu.
 - **⇧⌘F** (View → Fill Every Display) covers all your monitors at once.
 - **⌘,** opens the settings.
+- **⌘Z** undoes the last change to the settings; **⇧⌘Z** puts it back.
 - **⌘Q** quits.
 
-## GlyphOverflow.saver — the screensaver
+## Glyph Overflow.saver — the screensaver
 
-Double-click it (right-click → Open the first time). macOS will ask whether to
+Double-click it (right-click → Open the first time). macOS asks whether to
 install it for you or for all users; either is fine.
 
-Then open **System Settings → Screen Saver** and pick **Glyph Overflow**.
-The **Options…** button there opens the same settings panel.
+Then open **System Settings → Screen Saver** and pick **Glyph Overflow**. The
+**Options…** button there opens the same settings panel.
 
-If it doesn't appear in the list, log out and back in.
+If it does not appear in the list, log out and back in.
 
 ---
 
 ## Settings
 
-Both share one set of settings, so changing something in the app also changes
-the screensaver.
+**The app and the screensaver keep separate settings.** They are two
+installations on one Mac, and the screensaver runs sandboxed with a home of
+its own, so neither can read the other's. To move a look across, press
+**Copy** with the toggle on **Everything** and paste it into the other side's
+*Paste a matrix link* box.
 
-There are 13 versions in the Version menu — `classic` is the one everyone
-knows, `resurrections` and `3d` are worth a look, and `paradise` and
-`nightmare` are unusual.
+The main panel holds the rain itself — columns, speed, glow, colours — and
+six windows of its own for the rest:
 
-Sliders show whatever the chosen version uses until you move them; a marked
-row with a **⟲** button means you've overridden it. The number beside each
-slider is a text box — type an exact value, including values past the ends of
-the slider.
+| Window | What is in it |
+|---|---|
+| **Messages…** | Words written by the falling code, how they arrive and how they leave |
+| **Clock…** | The time, written the same way, or drawn plainly |
+| **3D…** | The volumetric corridor: density, approach speed, blur up close |
+| **Faux 3D…** | Parallax sheets of rain behind and in front |
+| **Screen…** | The CRT — curvature, scanlines, phosphor, noise, the lot |
+| **Glyph set…** | Which glyphs fall, including sets built from any font on the Mac |
+| **Ripples…** | What happens where you click |
 
-**Presets** save a whole configuration under a name.
+**Versions.** Thirteen in the menu — `classic` is the one everyone knows,
+`resurrections` and `3d` are worth a look, `paradise` and `nightmare` are
+unusual. Sliders show whatever the chosen version uses until you move them; a
+marked row with a **⟲** puts it back. The number beside each slider is a text
+box: type an exact value, including values past the ends of the slider.
+
+**Presets** save a whole configuration under a name, and a **⟲** afterwards
+measures against the preset you started from.
 
 **Paste a matrix link** takes any URL from
 [rezmason.github.io/matrix](https://rezmason.github.io/matrix) and applies
-every setting in it. That's the quickest way to try something: fiddle on the
-website, copy the address bar, paste it here.
+every setting in it — the quickest way to try something is to fiddle on the
+website and paste the address bar in here. It *replaces* the configuration
+rather than adding to it.
+
+**The Link-Fu Dojo** shows every setting you have at once, one per line, to
+read and to edit; it names anything it cannot parse as you type. **Link Fu**
+beside it explains every setting there is, in prose.
+
+**⌘Z** undoes the last thing you did, a hundred steps deep, from any of the
+windows. While you are typing in a box it undoes the typing, as it does
+everywhere else on the Mac.
 
 ---
 
-## Known limitations in 0.9.1
+## Known limitations
 
 - **The Options button in System Settings may do nothing.** Use the
-  **Glyph Overflow** app instead: it has every setting, and the *Copy as link*
-  and paste boxes carry a whole configuration between the two. Quitting System
-  Settings and reopening it sometimes revives the button for one use.
+  **Glyph Overflow** app instead: it has every setting, and Copy carries a
+  whole configuration between the two. Quitting System Settings and reopening
+  it sometimes revives the button for one use.
 
   This is macOS, not this screensaver. It was tested with a forty-line
   screensaver written for the purpose — a grey rectangle and a window with one
@@ -84,29 +117,38 @@ website, copy the address bar, paste it here.
   reach it.
 
 - **The rain's background picture is chosen from a file, not your wallpaper.**
-  The screensaver runs in a sandbox and cannot read your wallpaper wherever it
-  happens to live, so the option is offered in the **Glyph Overflow** app only.
-  Pick the picture with *Choose Picture…* and a copy is kept somewhere the
-  screensaver can always read.
+  The screensaver is sandboxed and cannot read your wallpaper wherever it
+  happens to live, so that option is offered in the app only. Pick the picture
+  with *Choose Picture…* and a copy is kept somewhere that side can always
+  read.
+
 - **The screensaver stops itself when nobody is looking.** macOS never tells a
   third-party screensaver its session has ended, so it goes on drawing — often
   several copies at once — until something kills the process. This one works it
   out instead: input after it started means the session is over, so it stops
-  drawing, gives back its memory, and goes quiet. It does not quit — macOS
-  relaunches the host at once, so quitting only trades a process that never
-  stops for a new one every half minute. Typing a password does not count,
-  since the saver is still on screen behind the prompt; nor does adjusting the
+  drawing, gives back its memory, and goes quiet. It does not quit, because
+  macOS relaunches the host at once. Typing a password does not count, since
+  the saver is still on screen behind the prompt; nor does adjusting the
   settings. The app is never affected.
+
 - **The screensaver may render on the desktop instead of full screen.** macOS
-  14+ can use a screen saver as the desktop wallpaper. If that happens, open
-  **System Settings → Wallpaper** and pick a normal wallpaper, then set the
-  screen saver separately under **System Settings → Screen Saver**.
-- **Multi-monitor is untested.** It's written to handle it and there's a
+  14+ can use a screen saver as the wallpaper. If that happens, open
+  **System Settings → Wallpaper**, pick a normal wallpaper, and set the screen
+  saver separately under **Screen Saver**.
+
+- **Multi-monitor is untested.** It is written to handle it and there is a
   "Fill Every Display" option, but nobody has run it on two screens yet.
-- The **mirror** effect doesn't use the webcam — a screensaver shouldn't be
+
+- **Intel is untested on real hardware.** The universal build is compiled for
+  it and runs correctly under Rosetta on Apple Silicon, which is evidence
+  rather than proof: a real Intel Mac has a different GPU driver underneath.
+
+- The **mirror** effect does not use the webcam — a screensaver should not be
   asking for camera permission. It uses a still image instead.
+
 - The **image** and **mirror** effects need a local file path, not a web
   address, since this runs offline.
+
 - The **holoplay** version is missing; it needs a Looking Glass display.
 
 ## Credits
@@ -114,3 +156,6 @@ website, copy the address bar, paste it here.
 Original by [Rezmason](https://github.com/Rezmason/matrix) (MIT, © 2018).
 Glyph artwork derives from fonts by George Douros, Robert Pfeffer and Teague
 Chrystie. See LICENSE for the full attribution.
+
+An unofficial fan project, not affiliated with Warner Bros. or the makers of
+the films.

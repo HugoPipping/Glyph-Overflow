@@ -2,10 +2,13 @@
 #
 # A fork of the faithful Matrix digital rain port, with features of its own.
 #
-#   make            build the .saver bundle
+#   make            build the .saver bundle (arm64, this Mac)
 #   make install    build, install to ~/Library/Screen Savers, reload
 #   make preview    build + run the standalone preview app (fast iteration)
 #   make clean      delete build output
+#
+#   make release              both bundles, zipped, arm64
+#   make release-universal    the same for Apple Silicon and Intel together
 #
 # No Xcode project needed — this drives swiftc and the Metal compiler directly.
 
@@ -23,10 +26,26 @@ SWIFT_SRC  := $(shell find Sources -name '*.swift')
 METAL_SRC  := $(wildcard Shaders/*.metal)
 AIR        := $(patsubst Shaders/%.metal,$(BUILD)/air/%.air,$(METAL_SRC))
 
+# Which architectures the bundles are built for.
+#
+# Day to day this is an arm64 project: `make`, `make install`, `make preview`
+# and every test build one slice, because that is the Mac they run on, and
+# building two of everything for a machine that can only use one is a minute
+# of waiting for nothing. A download someone else opens is a different matter
+# — an Intel Mac should get something that runs — so `make release-universal`
+# sets this to both and the slices are joined with lipo.
+#
+# swiftc emits one architecture at a time, hence the loop in each recipe. The
+# metallib is not in it: Metal ships AIR rather than machine code, so one
+# build of the shaders serves both. Signing happens after the join, because a
+# signature covers the binary it was made for — sign first and lipo hands you
+# an unsigned fat file.
+ARCHS ?= arm64
+
 FRAMEWORKS := -framework ScreenSaver -framework AppKit -framework Metal -framework QuartzCore
 SWIFTFLAGS := -swift-version 5 -module-name $(NAME) -O $(FRAMEWORKS)
 
-.PHONY: all install preview preview-capture settings fullscreen app run-app release test test-config test-settings test-atlas test-glyphs test-gridtext test-render test-install clean uninstall blue-noise
+.PHONY: all install preview preview-capture settings fullscreen app run-app release release-universal test test-config test-settings test-atlas test-glyphs test-gridtext test-render test-install clean uninstall blue-noise
 
 all: $(BUNDLE)
 
@@ -54,9 +73,16 @@ STAMP = /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $(VERSION)" 
 
 $(BUNDLE): $(SWIFT_SRC) Resources/Info.plist $(BUILD)/default.metallib
 	@mkdir -p $(BUNDLE)/Contents/MacOS $(BUNDLE)/Contents/Resources
-	swiftc $(SWIFTFLAGS) -emit-library -Xlinker -bundle \
-		-target arm64-apple-macos$(DEPLOY) $(SWIFT_SRC) \
-		-o $(BUNDLE)/Contents/MacOS/$(NAME)
+	@rm -rf $(BUILD)/slices/saver
+	@for arch in $(ARCHS); do \
+		mkdir -p $(BUILD)/slices/saver/$$arch; \
+		echo "  compiling $$arch"; \
+		swiftc $(SWIFTFLAGS) -emit-library -Xlinker -bundle \
+			-target $$arch-apple-macos$(DEPLOY) $(SWIFT_SRC) \
+			-o $(BUILD)/slices/saver/$$arch/$(NAME) || exit 1; \
+	done
+	@lipo -create $(foreach a,$(ARCHS),$(BUILD)/slices/saver/$(a)/$(NAME)) \
+		-output $(BUNDLE)/Contents/MacOS/$(NAME)
 	cp Resources/Info.plist $(BUNDLE)/Contents/Info.plist
 	$(STAMP) $(BUNDLE)/Contents/Info.plist
 	cp $(BUILD)/default.metallib $(BUNDLE)/Contents/Resources/
@@ -248,10 +274,10 @@ test-atlas: $(BUILD)/test-atlas
 # ---- standalone app ----------------------------------------------------
 # Same renderer, same settings, different container.
 #
-# arm64 only, like everything else here. This comment used to claim the app was
-# universal, which it never was — every -target in this file says arm64 — and a
-# comment that describes a build nobody performs is worse than no comment: it
-# was read back as fact more than once.
+# Built for whatever ARCHS says, which is arm64 unless a release asks for both.
+# This comment once claimed the app was universal when nothing here built it
+# that way; a comment describing a build nobody performs was read back as fact
+# more than once, so: `lipo -archs` on the binary is the answer, not this line.
 
 # The user-facing name has spaces; make cannot have spaces in a target, or it
 # splits them into three targets and builds everything three times. So the
@@ -263,8 +289,16 @@ APPEXEC := GlyphOverflow
 $(APP): $(SWIFT_SRC) App/main.swift Resources/app/Info.plist $(BUILD)/default.metallib
 	@rm -rf "$(APP)"
 	@mkdir -p "$(APP)/Contents/MacOS" "$(APP)/Contents/Resources"
-	swiftc $(SWIFTFLAGS) -target arm64-apple-macos$(DEPLOY) \
-		$(SWIFT_SRC) App/main.swift -o "$(APP)/Contents/MacOS/$(APPEXEC)"
+	@rm -rf $(BUILD)/slices/app
+	@for arch in $(ARCHS); do \
+		mkdir -p $(BUILD)/slices/app/$$arch; \
+		echo "  compiling $$arch"; \
+		swiftc $(SWIFTFLAGS) -target $$arch-apple-macos$(DEPLOY) \
+			$(SWIFT_SRC) App/main.swift \
+			-o $(BUILD)/slices/app/$$arch/$(APPEXEC) || exit 1; \
+	done
+	@lipo -create $(foreach a,$(ARCHS),$(BUILD)/slices/app/$(a)/$(APPEXEC)) \
+		-output "$(APP)/Contents/MacOS/$(APPEXEC)"
 	cp Resources/app/Info.plist "$(APP)/Contents/Info.plist"
 	$(STAMP) "$(APP)/Contents/Info.plist"
 	cp Resources/app/AppIcon.icns "$(APP)/Contents/Resources/"
@@ -283,11 +317,27 @@ run-app: $(APP)
 # Both bundles plus install notes, zipped for handing to someone.
 
 VERSION := 0.57.0
-RELEASE := $(BUILD)/GlyphOverflow-$(VERSION)
+# Named so two archives can sit side by side on a download page and say which
+# is which. `make release` leaves it empty — that one is the arm64 build this
+# Mac makes anyway.
+RELEASE_SUFFIX :=
+RELEASE := $(BUILD)/GlyphOverflow-$(VERSION)$(RELEASE_SUFFIX)
 
 # Never cleaned. Every release build is copied here so previous versions stay
 # available to compare against or fall back to.
 ARCHIVE := releases
+
+# Both architectures, for handing to strangers. Rebuilt from scratch rather
+# than added to: make has no way of knowing that the bundle on disk was built
+# for one architecture and is now being asked for two — the sources have not
+# changed, so it would call it up to date and package an arm64-only build
+# under a name promising otherwise.
+release-universal:
+	@rm -rf $(BUNDLE) "$(APP)"
+	@$(MAKE) ARCHS="arm64 x86_64" RELEASE_SUFFIX=-universal release
+	@rm -rf $(BUNDLE) "$(APP)"
+	@echo ""
+	@echo "note: build/ now holds no bundles — the next plain make builds arm64 again"
 
 release: $(BUNDLE) $(APP)
 	@rm -rf "$(RELEASE)" "$(RELEASE).zip"
