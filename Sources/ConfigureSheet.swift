@@ -236,7 +236,18 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
         buildUI()
         reloadFromSettings()
         startPreview()
+
+        // Follows a change it did not make: one of the other windows, or ⌘Z.
+        // Until now the panel only ever redrew itself when it was the one
+        // doing the changing.
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(settingsChanged),
+            name: Settings.didChange, object: nil)
     }
+
+    deinit { NotificationCenter.default.removeObserver(self) }
+
+    @objc private func settingsChanged() { reloadFromSettings() }
 
     /// Covers dismissal that does not go through the Done button — the host
     /// can close the sheet itself, and the preview must stop either way.
@@ -690,13 +701,16 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
         // the setting you want to show someone; everything, as it is, is the
         // one that survives the trip between the app and the screensaver,
         // which keep separate settings on the same Mac.
-        // Small, and right beside the button, so which of the two it will do
-        // can be read at a glance rather than remembered.
+        // Small, and directly above the button rather than beside it: sitting
+        // in the row of buttons it read as a third button, and what it belongs
+        // to was a guess. Above it, it is plainly that button's setting.
         copyModeToggle = NSSegmentedControl(labels: ConfigureSheet.copyModes,
                                             trackingMode: .selectOne,
                                             target: self,
                                             action: #selector(copyModeChanged(_:)))
-        copyModeToggle.frame = NSRect(x: 512, y: 18, width: 160, height: 26)
+        copyModeToggle.controlSize = .small
+        copyModeToggle.font = .systemFont(ofSize: 10)
+        copyModeToggle.frame = NSRect(x: 366, y: 50, width: 140, height: 18)
         copyModeToggle.identifier = .init("copyModeToggle")
         copyModeToggle.toolTip = ConfigureSheet.copyModeTip
         content.addSubview(copyModeToggle)

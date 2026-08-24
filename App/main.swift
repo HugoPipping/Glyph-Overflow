@@ -65,6 +65,46 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func windowDidMiniaturize(_ notification: Notification) { rainView?.stopAnimation() }
     func windowDidDeminiaturize(_ notification: Notification) { rainView?.startAnimation() }
 
+    // MARK: - Undo
+
+    /// The settings' own history, not the responder chain's.
+    ///
+    /// A window that is editing text keeps its own ⌘Z — `EditableSheetWindow`
+    /// hands the field editor the shortcut whenever it actually has typing to
+    /// undo — so this is reached when nothing is being typed, which is when
+    /// ⌘Z can only mean the last thing done to the settings.
+    @objc private func undoSetting() {
+        if let editor = NSApp.keyWindow?.firstResponder as? NSText,
+           let manager = editor.undoManager, manager.canUndo {
+            manager.undo()
+            return
+        }
+        Settings.shared.undo()
+    }
+
+    @objc private func redoSetting() {
+        if let editor = NSApp.keyWindow?.firstResponder as? NSText,
+           let manager = editor.undoManager, manager.canRedo {
+            manager.redo()
+            return
+        }
+        Settings.shared.redo()
+    }
+
+    /// Greys the two items out when there is nothing behind them, in either
+    /// sense — the typing in a field, or the settings themselves.
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        let editor = NSApp.keyWindow?.firstResponder as? NSText
+        switch item.action {
+        case #selector(undoSetting):
+            return editor?.undoManager?.canUndo == true || Settings.shared.canUndo
+        case #selector(redoSetting):
+            return editor?.undoManager?.canRedo == true || Settings.shared.canRedo
+        default:
+            return true
+        }
+    }
+
     // MARK: - Menu
 
     private func buildMenu() {
@@ -87,6 +127,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         appMenu.addItem(.separator())
         appMenu.addItem(withTitle: "Quit Glyph Overflow",
                         action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+
+        // The standard Edit menu, in its standard place and with its standard
+        // shortcuts. The screensaver's panel has to route ⌘Z and ⌘V by hand
+        // because System Settings gives it no menu at all; the app has one, so
+        // it should look like every other app's.
+        let editItem = NSMenuItem()
+        mainMenu.addItem(editItem)
+        let editMenu = NSMenu(title: "Edit")
+        editItem.submenu = editMenu
+        let undo = editMenu.addItem(withTitle: "Undo",
+                                    action: #selector(undoSetting), keyEquivalent: "z")
+        undo.target = self
+        let redo = editMenu.addItem(withTitle: "Redo",
+                                    action: #selector(redoSetting), keyEquivalent: "Z")
+        redo.keyEquivalentModifierMask = [.command, .shift]
+        redo.target = self
+        editMenu.addItem(.separator())
+        editMenu.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)),
+                         keyEquivalent: "x")
+        editMenu.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)),
+                         keyEquivalent: "c")
+        editMenu.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)),
+                         keyEquivalent: "v")
+        editMenu.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)),
+                         keyEquivalent: "a")
 
         let viewItem = NSMenuItem()
         mainMenu.addItem(viewItem)

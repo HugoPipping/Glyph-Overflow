@@ -31,10 +31,30 @@ final class EditableSheetWindow: NSWindow {
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
 
-        // Plain ⌘ only; leave ⌥⌘, ⌃⌘ and so on to the usual handling.
-        guard modifiers == .command,
+        // Plain ⌘, or ⇧⌘ for the one shortcut that has a shifted half.
+        // ⌥⌘, ⌃⌘ and the rest are left to the usual handling.
+        let redo = modifiers == [.command, .shift]
+        guard modifiers == .command || redo,
               let key = event.charactersIgnoringModifiers?.lowercased() else {
             return super.performKeyEquivalent(with: event)
+        }
+        guard !redo || key == "z" else { return super.performKeyEquivalent(with: event) }
+
+        // ⌘Z means two different things depending on what you are doing, and
+        // the standard rule is the one people already have in their hands:
+        // while text is being edited it undoes the typing, and otherwise it
+        // undoes the last thing you did to the settings. Asked of the field
+        // editor only when the field editor actually has something to undo —
+        // a text view answers `undo:` whether or not it does, which would
+        // swallow the shortcut for as long as a box happened to hold focus.
+        if key == "z" {
+            if let editor = firstResponder as? NSText, let manager = editor.undoManager,
+               redo ? manager.canRedo : manager.canUndo {
+                redo ? manager.redo() : manager.undo()
+                return true
+            }
+            _ = redo ? Settings.shared.redo() : Settings.shared.undo()
+            return true
         }
 
         let action: Selector?
@@ -43,7 +63,6 @@ final class EditableSheetWindow: NSWindow {
         case "c": action = #selector(NSText.copy(_:))
         case "v": action = #selector(NSText.paste(_:))
         case "a": action = #selector(NSText.selectAll(_:))
-        case "z": action = Selector(("undo:"))
         default: action = nil
         }
 

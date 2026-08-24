@@ -971,6 +971,92 @@ sheet.reloadFromSettings()
 check("the settings window is not released when it closes",
       !sheet.window.isReleasedWhenClosed)
 
+// MARK: - Undo
+//
+// Every setting is one query string, so the history is a stack of them and
+// undo is "put the last one back". What has to hold: one step per act rather
+// than per change, the settings and the controls agreeing afterwards, and a
+// redo that survives until something new is done.
+
+let settingsBeforeUndo = Settings.shared.queryString
+Settings.shared.clearHistory()
+Settings.shared.queryString = "version=twilight&numColumns=50"
+Settings.shared.clearHistory()
+
+Settings.shared.set("numColumns", "60")
+Settings.shared.set("fallSpeed", "0.3")
+check("there is something to undo once something is done", Settings.shared.canUndo)
+check("and nothing to redo until there is", !Settings.shared.canRedo)
+
+Settings.shared.undo()
+check("undo puts the last change back",
+      Settings.shared.value("fallSpeed") == nil
+        && Settings.shared.value("numColumns") == "60",
+      "settings are \(Settings.shared.queryString)")
+Settings.shared.undo()
+check("and the one before that",
+      Settings.shared.value("numColumns") == "50",
+      "numColumns is \(Settings.shared.value("numColumns") ?? "nil")")
+
+Settings.shared.redo()
+check("redo goes forward again",
+      Settings.shared.value("numColumns") == "60",
+      "numColumns is \(Settings.shared.value("numColumns") ?? "nil")")
+Settings.shared.set("cycleSpeed", "0.05")
+check("and doing something new drops what was ahead", !Settings.shared.canRedo)
+
+// The reason this needs care at all: a drag sets its slider on every
+// mouse-moved event, and all of it is one decision. Without coalescing, one
+// drag of a slider would eat the whole history.
+Settings.shared.clearHistory()
+Settings.shared.queryString = "numColumns=50"
+Settings.shared.clearHistory()
+for value in stride(from: 51, through: 90, by: 1) {
+    Settings.shared.set("numColumns", String(value))
+}
+check("a hundred changes to one setting in one moment are one step",
+      Settings.shared.canUndo, "nothing recorded at all")
+Settings.shared.undo()
+check("and undoing it goes back to before the drag, not one frame of it",
+      Settings.shared.value("numColumns") == "50",
+      "numColumns is \(Settings.shared.value("numColumns") ?? "nil")")
+check("with nothing left behind it", !Settings.shared.canUndo)
+
+// Two different settings are two acts, however fast they follow each other.
+Settings.shared.clearHistory()
+Settings.shared.set("numColumns", "70")
+Settings.shared.set("fallSpeed", "0.5")
+Settings.shared.undo()
+check("two settings changed in a row are two steps",
+      Settings.shared.value("numColumns") == "70" && Settings.shared.value("fallSpeed") == nil,
+      "settings are \(Settings.shared.queryString)")
+
+// The history is bounded, or a long evening's fiddling grows without end.
+Settings.shared.clearHistory()
+for value in 1...(Settings.historyLimit + 20) {
+    // A different setting each time, so nothing is coalesced away.
+    Settings.shared.set(value % 2 == 0 ? "numColumns" : "fallSpeed", String(value))
+}
+var steps = 0
+while Settings.shared.undo() { steps += 1 }
+check("the history stops at its limit", steps == Settings.historyLimit,
+      "went back \(steps) steps")
+
+// The panel is not the one making the change, so it has to be told.
+Settings.shared.clearHistory()
+Settings.shared.queryString = "version=twilight&numColumns=50"
+sheet.reloadFromSettings()
+Settings.shared.set("numColumns", "123")
+Settings.shared.undo()
+if let field = control("value-numColumns", as: NSTextField.self) {
+    check("the panel follows an undo it did not make",
+          field.stringValue == "50", "field says '\(field.stringValue)'")
+}
+
+Settings.shared.queryString = settingsBeforeUndo
+Settings.shared.clearHistory()
+sheet.reloadFromSettings()
+
 // MARK: - The Link-Fu Dojo
 //
 // The whole configuration, to read and to edit. What matters is that the two

@@ -108,6 +108,9 @@ final class LinkDojoWindow: NSObject, NSWindowDelegate, NSTextViewDelegate {
         textView.isAutomaticDashSubstitutionEnabled = false
         textView.isAutomaticTextReplacementEnabled = false
         textView.isAutomaticSpellingCorrectionEnabled = false
+        // Its own typing has its own history: ⌘Z in here means the line you
+        // just wrote, and only means the settings when nothing is being typed.
+        textView.allowsUndo = true
         textView.delegate = self
 
         scroll.documentView = textView

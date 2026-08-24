@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import ScreenSaver
 
@@ -198,6 +199,7 @@ final class Settings {
         }
         set {
             guard newValue != queryString else { return }
+            if !isRestoring { record(queryString) }
             var store = readStore()
             store[Settings.queryKey] = newValue
             writeStore(store)
@@ -231,7 +233,109 @@ final class Settings {
         return ConfigParams.build(parameters).config
     }
 
+    // MARK: - Undo
+    //
+    // Every setting on every page is one string, which is what makes this
+    // small: a history is a stack of query strings, and undo is "put the last
+    // one back". Nothing has to be recorded per control, and the history can
+    // never disagree with the settings, because it *is* the settings.
+
+    private var undoStack: [String] = []
+    private var redoStack: [String] = []
+    private var restoringDepth = 0
+    private var lastRecordedKey: String?
+    private var lastRecordedAt: TimeInterval = 0
+
+    /// How many steps back it is possible to go.
+    static let historyLimit = 100
+
+    /// How long after a change to the same setting a further change is still
+    /// part of the same act. Covers the arrow keys and a value typed digit by
+    /// digit; a drag is caught by the mouse state instead.
+    private static let gestureWindow: TimeInterval = 0.7
+
+    /// The setting about to be changed, for the coalescing below.
+    ///
+    /// Set by `set` immediately before the write, because that is the only
+    /// caller that knows which one control moved — everything else replaces
+    /// the whole configuration and is one step whatever it touched.
+    private var pendingKey: String?
+
+    private var isRestoring: Bool { restoringDepth > 0 }
+
+    var canUndo: Bool { !undoStack.isEmpty }
+    var canRedo: Bool { !redoStack.isEmpty }
+
+    /// One step per act, not per change.
+    ///
+    /// A slider drag sets its value on every mouse-moved event — a hundred
+    /// writes between pressing and letting go, all of it one decision. So a
+    /// change to the same setting while the mouse is down is folded into the
+    /// step already on the stack, which holds the value from before the drag
+    /// began. That is the value ⌘Z should come back to.
+    private func record(_ previous: String) {
+        let key = pendingKey
+        pendingKey = nil
+        let now = Date.timeIntervalSinceReferenceDate
+
+        let type = NSApp?.currentEvent?.type
+        let mouseIsDown = type == .leftMouseDragged || type == .leftMouseDown
+        if let key, key == lastRecordedKey,
+           mouseIsDown || now - lastRecordedAt < Settings.gestureWindow {
+            lastRecordedAt = now
+            redoStack.removeAll()
+            return
+        }
+
+        undoStack.append(previous)
+        if undoStack.count > Settings.historyLimit { undoStack.removeFirst() }
+        redoStack.removeAll()
+        lastRecordedKey = key
+        lastRecordedAt = now
+    }
+
+    @discardableResult
+    func undo() -> Bool {
+        guard let previous = undoStack.popLast() else { return false }
+        let current = queryString
+        restore(previous)
+        redoStack.append(current)
+        return true
+    }
+
+    @discardableResult
+    func redo() -> Bool {
+        guard let next = redoStack.popLast() else { return false }
+        let current = queryString
+        restore(next)
+        undoStack.append(current)
+        return true
+    }
+
+    /// Puts a remembered configuration back without recording it.
+    ///
+    /// The depth counter rather than a plain flag: writing the settings posts
+    /// `didChange`, every open window pulls itself back into line, and if one
+    /// of them writes a setting while doing so — a popup snapping to a value
+    /// it considers valid, say — that write must not become a new step or
+    /// clear what is left to redo. It happens inside this call, so it is
+    /// covered by it.
+    private func restore(_ query: String) {
+        restoringDepth += 1
+        queryString = query
+        restoringDepth -= 1
+        lastRecordedKey = nil
+    }
+
+    /// Forgets the history. For the tests, which share one process.
+    func clearHistory() {
+        undoStack.removeAll()
+        redoStack.removeAll()
+        lastRecordedKey = nil
+    }
+
     func set(_ name: String, _ value: String?) {
+        pendingKey = name
         // Upgraded on the way past. A configuration saved before a rename holds
         // both spellings the moment anything is changed, and two spellings of
         // one setting is a configuration that contradicts itself — which showed

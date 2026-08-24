@@ -66,7 +66,18 @@ final class MessagesWindow: NSObject, NSWindowDelegate, NSTextViewDelegate {
         build()
         reload()
         window.center()
+
+        // Follows a change it did not make: another window, a pasted link, or
+        // ⌘Z. `reload` only ever reads the settings, so being called again is
+        // never more than a redraw.
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(settingsChanged),
+            name: Settings.didChange, object: nil)
     }
+
+    deinit { NotificationCenter.default.removeObserver(self) }
+
+    @objc private func settingsChanged() { reload() }
 
     func windowWillClose(_ notification: Notification) {
         if MessagesWindow.current === self { MessagesWindow.current = nil }
