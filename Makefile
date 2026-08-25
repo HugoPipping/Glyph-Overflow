@@ -30,7 +30,7 @@ INSTALLDIR := $(HOME)/Library/Screen Savers
 # 0.58.0 archive with a 0.57.0 app inside it — because the app happened to be
 # built already and the saver did not. The stamp's name carries the version,
 # so a bump means a file that does not exist yet, which rebuilds both bundles.
-VERSION := 0.58.0
+VERSION := 0.59.0
 VERSION_STAMP := $(BUILD)/.version-$(VERSION)
 
 SWIFT_SRC  := $(shell find Sources -name '*.swift')
@@ -56,7 +56,7 @@ ARCHS ?= arm64
 FRAMEWORKS := -framework ScreenSaver -framework AppKit -framework Metal -framework QuartzCore
 SWIFTFLAGS := -swift-version 5 -module-name $(NAME) -O $(FRAMEWORKS)
 
-.PHONY: all install preview preview-capture settings fullscreen app run-app release release-universal test test-config test-settings test-atlas test-glyphs test-gridtext test-render test-install clean uninstall blue-noise
+.PHONY: all install preview preview-capture settings fullscreen app run-app release release-universal test test-config test-settings test-atlas test-glyphs test-gridtext test-render test-install clean uninstall blue-noise saver-thumbnail
 
 all: $(BUNDLE)
 
@@ -109,6 +109,11 @@ $(BUNDLE): $(SWIFT_SRC) Resources/Info.plist $(BUILD)/default.metallib $(VERSION
 	@# and hand it to someone and the licence is still in it. Before codesign,
 	@# because the signature covers Resources.
 	cp LICENSE $(BUNDLE)/Contents/Resources/
+	@# The tile System Settings shows in its screen-saver list. Apple's own
+	@# Random.saver carries exactly these two files at exactly these sizes and
+	@# declares nothing in its Info.plist, so this is the whole convention —
+	@# CFBundleIconFile does nothing for a .saver, which was tried first.
+	cp Resources/thumbnail.png Resources/thumbnail@2x.png $(BUNDLE)/Contents/Resources/
 	codesign --force --sign - $(BUNDLE)
 	@echo "built $(BUNDLE)"
 
@@ -176,6 +181,22 @@ clock-glyphs:
 	@$(BUILD)/clock-glyphs Resources/fonts/matrixcode_msdf.png Resources/fonts
 	@rm -f Resources/fonts/clockcode-preview.png Resources/fonts/clock-colon-msdf.png
 	@echo "wrote Resources/fonts/clockcode_msdf.png"
+
+# The screen-saver list's thumbnail, cut from a frame of the rain itself.
+# Committed like the clock's alphabet and the blue noise, and regenerated the
+# same way: 90x58 and 180x116, the sizes Apple's own savers ship.
+#
+# The frame is the intro sweep a few seconds in — a handful of columns falling
+# into black, which is what still reads as rain at ninety pixels wide. A full
+# screen of glyphs at that size is a green smudge.
+saver-thumbnail: $(BUILD)/preview
+	@GLYPH_METALLIB="$(PWD)/$(BUILD)/default.metallib" GLYPH_RESOURCES="$(PWD)/Resources" \
+	 GLYPH_SETTINGS_STORE="$(PWD)/$(BUILD)/thumbnail-store.plist" \
+	 GLYPH_CONFIG="version=classic&skipIntro=false&numColumns=22&fallSpeed=0.3&bloomStrength=1.25&crt=true&crtStrength=1&crtCurvature=0.10&crtBezel=1&crtScanlineStrength=0.45&crtMask=dot&crtMaskPitch=4&crtVignette=0.5" \
+		$(BUILD)/preview --capture $(BUILD)/thumbnail-source.png --time 4.0 --size 1440x928
+	@sips -z 58 90 $(BUILD)/thumbnail-source.png --out Resources/thumbnail.png >/dev/null
+	@sips -z 116 180 $(BUILD)/thumbnail-source.png --out Resources/thumbnail@2x.png >/dev/null
+	@echo "wrote Resources/thumbnail.png and thumbnail@2x.png"
 
 # The tile the static is made of. Committed like the clock's alphabet, and for
 # the same reason: it is derived, not drawn, and the derivation should be here.
