@@ -22,6 +22,17 @@ BUILD     := build
 BUNDLE    := $(BUILD)/$(NAME).saver
 INSTALLDIR := $(HOME)/Library/Screen Savers
 
+# The version, and the one file that makes it visible to make.
+#
+# A version number is not a file, so `make` cannot see it change: bump this,
+# run `make release`, and any bundle whose *sources* are untouched is packaged
+# again with the number it was stamped with last time. That shipped once — a
+# 0.58.0 archive with a 0.57.0 app inside it — because the app happened to be
+# built already and the saver did not. The stamp's name carries the version,
+# so a bump means a file that does not exist yet, which rebuilds both bundles.
+VERSION := 0.58.0
+VERSION_STAMP := $(BUILD)/.version-$(VERSION)
+
 SWIFT_SRC  := $(shell find Sources -name '*.swift')
 METAL_SRC  := $(wildcard Shaders/*.metal)
 AIR        := $(patsubst Shaders/%.metal,$(BUILD)/air/%.air,$(METAL_SRC))
@@ -61,7 +72,12 @@ $(BUILD)/default.metallib: $(AIR)
 	@mkdir -p $(BUILD)
 	xcrun -sdk macosx metallib $(AIR) -o $@
 
-# The version lives in VERSION below and nowhere else. Both Info.plists ship
+$(VERSION_STAMP):
+	@mkdir -p $(BUILD)
+	@rm -f $(BUILD)/.version-*
+	@touch $@
+
+# The version lives in VERSION above and nowhere else. Both Info.plists ship
 # 0.0.0 as an obvious placeholder and are stamped on the way into the bundle:
 # they used to carry a literal 0.10.0, which is what the Screen Saver list and
 # the Finder went on showing however far the project moved. Stamped before
@@ -71,7 +87,7 @@ STAMP = /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $(VERSION)" 
 
 # ---- screensaver bundle ------------------------------------------------
 
-$(BUNDLE): $(SWIFT_SRC) Resources/Info.plist $(BUILD)/default.metallib
+$(BUNDLE): $(SWIFT_SRC) Resources/Info.plist $(BUILD)/default.metallib $(VERSION_STAMP)
 	@mkdir -p $(BUNDLE)/Contents/MacOS $(BUNDLE)/Contents/Resources
 	@rm -rf $(BUILD)/slices/saver
 	@for arch in $(ARCHS); do \
@@ -286,7 +302,8 @@ APPNAME := Glyph Overflow
 APP     := $(BUILD)/GlyphOverflow.app
 APPEXEC := GlyphOverflow
 
-$(APP): $(SWIFT_SRC) App/main.swift Resources/app/Info.plist $(BUILD)/default.metallib
+$(APP): $(SWIFT_SRC) App/main.swift Resources/app/Info.plist $(BUILD)/default.metallib \
+       $(VERSION_STAMP)
 	@rm -rf "$(APP)"
 	@mkdir -p "$(APP)/Contents/MacOS" "$(APP)/Contents/Resources"
 	@rm -rf $(BUILD)/slices/app
@@ -316,7 +333,6 @@ run-app: $(APP)
 # ---- release -----------------------------------------------------------
 # Both bundles plus install notes, zipped for handing to someone.
 
-VERSION := 0.57.0
 # Named so two archives can sit side by side on a download page and say which
 # is which. `make release` leaves it empty — that one is the arm64 build this
 # Mac makes anyway.
@@ -345,6 +361,17 @@ release: $(BUNDLE) $(APP)
 	cp -R $(BUNDLE) "$(RELEASE)/$(SAVERNAME).saver"
 	cp -R "$(APP)" "$(RELEASE)/$(APPNAME).app"
 	cp INSTALL.md LICENSE "$(RELEASE)/"
+	@# Belt and braces: the stamp above should make this impossible, and an
+	@# archive whose two halves disagree about what they are is worth failing
+	@# the build over rather than discovering after it is handed to someone.
+	@saver=$$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" \
+		"$(RELEASE)/$(SAVERNAME).saver/Contents/Info.plist"); \
+	 app=$$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" \
+		"$(RELEASE)/$(APPNAME).app/Contents/Info.plist"); \
+	 if [ "$$saver" != "$(VERSION)" ] || [ "$$app" != "$(VERSION)" ]; then \
+		echo "version mismatch: saver $$saver, app $$app, expected $(VERSION)"; \
+		exit 1; \
+	 fi
 	@# ditto preserves the bundles' signatures and resource forks; plain zip does not.
 	ditto -c -k --sequesterRsrc --keepParent "$(RELEASE)" "$(RELEASE).zip"
 	@# Keep every build. `make clean` wipes build/, so archived copies live
