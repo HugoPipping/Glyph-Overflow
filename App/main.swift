@@ -15,9 +15,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var window: NSWindow!
     private var rainView: GlyphOverflowView!
     private var settingsSheet: ConfigureSheet?
+    private var wallpaperItem: NSMenuItem!
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         buildMenu()
+
+        // Quit as the wallpaper, come back as the wallpaper. The window is
+        // still built — the menu switches back to it, and it is where the
+        // settings are opened from — but it is never shown.
+        let wallpaperWanted = DesktopWallpaper.isRemembered
 
         let frame = NSRect(x: 0, y: 0, width: 1280, height: 800)
         guard let view = GlyphOverflowView(frame: frame, isPreview: false) else {
@@ -40,16 +46,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         window.delegate = self
         window.center()
         window.setFrameAutosaveName("GlyphOverflowWindow")
-        window.makeKeyAndOrderFront(nil)
 
+        if wallpaperWanted, DesktopWallpaper.start() {
+            updateWallpaperItem()
+            return
+        }
+
+        window.makeKeyAndOrderFront(nil)
         rainView.startAnimation()
         NSApp.activate(ignoringOtherApps: true)
     }
 
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+    /// True unless the rain is on the desktop, where there is no window to
+    /// close and the app is doing its job precisely by having none.
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        !DesktopWallpaper.isRunning
+    }
 
     func applicationWillTerminate(_ notification: Notification) {
         rainView?.stopAnimation()
+        // Down, but still remembered: putting it back is what the next launch
+        // is for.
+        DesktopWallpaper.shutDown()
+    }
+
+    /// Clicking the Dock icon with no window open brings the window back —
+    /// except in wallpaper mode, where the whole point is that there is none.
+    /// Activating is still worth something there: it puts the menu bar up.
+    func applicationShouldHandleReopen(_ sender: NSApplication,
+                                       hasVisibleWindows flag: Bool) -> Bool {
+        guard !flag, !DesktopWallpaper.isRunning else { return true }
+        showRainWindow()
+        return true
     }
 
     /// Closing the rain closes the app, even with the settings window still
@@ -57,6 +85,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// for, and while settings were a sheet this could not arise at all.
     func windowWillClose(_ notification: Notification) {
         guard notification.object as AnyObject? === window else { return }
+        // With the rain on the desktop there is still something to look at,
+        // so closing the window means closing the window.
+        guard !DesktopWallpaper.isRunning else {
+            rainView?.stopAnimation()
+            return
+        }
         NSApp.terminate(nil)
     }
 
@@ -167,6 +201,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         allScreens.keyEquivalentModifierMask = [.command, .shift]
         allScreens.target = self
 
+        viewMenu.addItem(.separator())
+        wallpaperItem = viewMenu.addItem(withTitle: "Use as Desktop Wallpaper",
+                                         action: #selector(toggleWallpaper), keyEquivalent: "d")
+        wallpaperItem.keyEquivalentModifierMask = [.command, .shift]
+        wallpaperItem.target = self
+        wallpaperItem.toolTip = "Draw the rain behind your icons, on every display"
+
         let windowItem = NSMenuItem()
         mainMenu.addItem(windowItem)
         let windowMenu = NSMenu(title: "Window")
@@ -183,6 +224,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     // MARK: - Actions
 
     @objc private func toggleFullScreen() {
+        // Full screen out of wallpaper mode means the window, so it has to be
+        // there — and the desktop gives the rain back rather than drawing it
+        // twice.
+        if DesktopWallpaper.isRunning {
+            DesktopWallpaper.stop()
+            updateWallpaperItem()
+            showRainWindow()
+        }
         window.toggleFullScreen(nil)
     }
 
@@ -191,6 +240,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// a normal macOS full-screen space.
     @objc private func fillAllScreens() {
         FullScreenPreview.show(allScreens: true)
+    }
+
+    /// The rain as the desktop picture, on every display.
+    ///
+    /// Turning it on puts the window away rather than leaving two copies of
+    /// the same rain drawing at once; turning it off brings the window back
+    /// where it was. The app goes on running either way — that is what keeps
+    /// the menu bar, and with it the way back.
+    @objc private func toggleWallpaper() {
+        if DesktopWallpaper.isRunning {
+            DesktopWallpaper.stop()
+            showRainWindow()
+        } else if DesktopWallpaper.start() {
+            window.orderOut(nil)
+            rainView.stopAnimation()
+        } else {
+            let alert = NSAlert()
+            alert.messageText = "The desktop could not be drawn on"
+            alert.informativeText = RainRenderer.lastError
+                ?? "No display would take a wallpaper window."
+            alert.runModal()
+        }
+        updateWallpaperItem()
+    }
+
+    /// A tick beside the item, so what is on says so.
+    private func updateWallpaperItem() {
+        wallpaperItem?.state = DesktopWallpaper.isRunning ? .on : .off
+    }
+
+    private func showRainWindow() {
+        window.makeKeyAndOrderFront(nil)
+        rainView.startAnimation()
+        NSApp.activate(ignoringOtherApps: true)
     }
 
     /// Settings in a window of its own, not a sheet.

@@ -158,6 +158,60 @@ The same variable works on the live view and the installed screensaver:
 GLYPH_CONFIG="version=resurrections" make preview
 ```
 
+## The rain as the desktop picture
+
+**Between the wallpaper and the icons.** `View → Use as Desktop Wallpaper`
+puts a borderless window on every display at one level above
+`.desktopWindow`. That number is not a guess: the desktop icons are a window
+of Finder's at `.desktopIconWindow`, twenty levels higher, so there is room to
+sit above the picture macOS is showing and below everything drawn on top of
+it. Measured on a running system, with the app in wallpaper mode:
+
+```
+     -2147483603  Finder            the icons
+     -2147483622  Glyph Overflow    the rain
+     -2147483624  Dock              Wallpaper-
+     -2147483625  Wallpaper         Screen Saver Window
+     -2147483626  Window Server     Display 1 Backstop
+```
+
+Which also answers a question that would otherwise need arguing about: it
+draws *above* macOS 14's own screen-saver-as-wallpaper, so the two do not
+fight — ours simply covers it.
+
+**It ignores the mouse, and that is a trade.** `ignoresMouseEvents = true`
+means clicking an icon, dragging a selection and the right-click menu all
+still reach Finder. The cost is click-ripples: a click cannot land on a
+window that does not take clicks. Taking them instead would have bought
+ripples at the price of a desktop that no longer selects anything, which is
+not a trade worth making for a picture you leave up all day.
+`autoRippleEvery` still fires.
+
+**It stops when nobody can see it.** Each window watches
+`didChangeOcclusionStateNotification` and starts or stops its own view. A
+full-screen window over the top, or a Space with no desktop showing, means
+every frame is thrown away — and this is a laptop, and a wallpaper is meant to
+be left on. The same reflex the screensaver already has, for the same reason.
+
+**`.canJoinAllSpaces` and `.stationary`.** Without the first, switching Spaces
+leaves the other desktops with the old picture; without the second, the window
+slides during the switch animation, which a wallpaper must not do.
+`hidesOnDeactivate` is off for the same kind of reason: the app is not
+frontmost for most of a wallpaper's life.
+
+**Displays come and go.** A lid closes, a monitor is unplugged, a resolution
+changes — each leaves a window sized for a screen that no longer exists, so
+`didChangeScreenParametersNotification` rebuilds the set, and only when the
+frames have actually changed.
+
+**Remembered, not installed.** Quitting takes the windows down but keeps the
+preference, so the next launch comes straight up as the wallpaper with no
+window. It does not add a login item: starting the app is still the user's
+business, and a thing that installs itself to run at login should be asked
+for rather than assumed. `applicationShouldTerminateAfterLastWindowClosed`
+returns false while it runs, or closing the window that is not on screen would
+take the wallpaper with it.
+
 ## Running it full screen
 
 Besides the screensaver, the effect can run full screen on its own — for

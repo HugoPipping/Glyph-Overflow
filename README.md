@@ -59,6 +59,11 @@ cannot do that the app can, and why.
 
   ![The clock as a shape in the rain](docs/images/clock-shape.png)
 
+- **Use it as the desktop wallpaper.** View → *Use as Desktop Wallpaper*
+  (⇧⌘D) draws the rain behind your icons on every display, and remembers, so
+  the next launch comes straight up that way. Clicks go through to the desktop
+  as usual, and the drawing pauses whenever nothing can see it.
+
 - **Presets** save a whole configuration under a name.
 - **Links** — paste any URL from
   [rezmason.github.io/matrix](https://rezmason.github.io/matrix) and every

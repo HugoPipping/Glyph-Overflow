@@ -38,6 +38,13 @@ Drag it to **Applications**, then right-click → Open.
 - Opens in a window. **⌘F** for full screen, or the View menu.
 - **⇧⌘F** (View → Fill Every Display) covers all your monitors at once.
 - **⌘,** opens the settings.
+- **⇧⌘D** (View → Use as Desktop Wallpaper) draws the rain behind your icons,
+  on every display, and puts the window away. The desktop goes on working
+  normally — clicking icons, dragging, the right-click menu — because the rain
+  ignores the mouse, which is also why a click cannot make a ripple there.
+  Turn it off from the same menu item. Quitting with it on means the next
+  launch starts as the wallpaper, with no window at all; the app is still
+  running, so the menu bar and **⌘,** are the way back.
 - **⌘Z** undoes the last change to the settings; **⇧⌘Z** puts it back.
 - **⌘Q** quits.
 
@@ -134,7 +141,9 @@ everywhere else on the Mac.
 - **The screensaver may render on the desktop instead of full screen.** macOS
   14+ can use a screen saver as the wallpaper. If that happens, open
   **System Settings → Wallpaper**, pick a normal wallpaper, and set the screen
-  saver separately under **Screen Saver**.
+  saver separately under **Screen Saver**. The app's own *Use as Desktop
+  Wallpaper* is the deliberate version of the same idea, and it draws above
+  whatever macOS is showing back there — including that.
 
 - **Multi-monitor is untested.** It is written to handle it and there is a
   "Fill Every Display" option, but nobody has run it on two screens yet.

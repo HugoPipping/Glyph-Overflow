@@ -971,6 +971,62 @@ sheet.reloadFromSettings()
 check("the settings window is not released when it closes",
       !sheet.window.isReleasedWhenClosed)
 
+// MARK: - The rain as the desktop picture
+//
+// What makes it a wallpaper rather than a window at the back is the level it
+// sits at and the fact that it lets the mouse through: the icons are Finder's
+// window one level up, and the desktop has to go on working.
+
+let wallpaperRemembered = DesktopWallpaper.isRemembered
+
+check("nothing is on the desktop to begin with", !DesktopWallpaper.isRunning)
+check("the level is above the desktop picture",
+      DesktopWallpaper.level.rawValue > Int(CGWindowLevelForKey(.desktopWindow)),
+      "level \(DesktopWallpaper.level.rawValue)")
+check("and below the icons, which are Finder's own window",
+      DesktopWallpaper.level.rawValue < Int(CGWindowLevelForKey(.desktopIconWindow)),
+      "level \(DesktopWallpaper.level.rawValue) vs icons at "
+        + "\(Int(CGWindowLevelForKey(.desktopIconWindow)))")
+
+if DesktopWallpaper.start() {
+    let wallpaperWindows = NSApp.windows.filter { $0.level == DesktopWallpaper.level }
+    check("it is running", DesktopWallpaper.isRunning)
+    check("one window per display", wallpaperWindows.count == NSScreen.screens.count,
+          "\(wallpaperWindows.count) windows for \(NSScreen.screens.count) screens")
+    check("each covers its whole display",
+          Set(wallpaperWindows.map(\.frame)) == Set(NSScreen.screens.map(\.frame)),
+          "frames \(wallpaperWindows.map(\.frame))")
+    check("the mouse goes straight through to the desktop",
+          wallpaperWindows.allSatisfy(\.ignoresMouseEvents))
+    check("it is on every Space and does not drift",
+          wallpaperWindows.allSatisfy {
+              $0.collectionBehavior.contains(.canJoinAllSpaces)
+                  && $0.collectionBehavior.contains(.stationary)
+          })
+    check("it does not vanish when another app is clicked",
+          wallpaperWindows.allSatisfy { !$0.hidesOnDeactivate })
+    check("and it draws something", wallpaperWindows.allSatisfy { $0.contentView != nil })
+    check("turning it on is remembered", DesktopWallpaper.isRemembered)
+
+    // Quitting takes it down without forgetting it: that is what makes the
+    // next launch come straight up as the wallpaper.
+    DesktopWallpaper.shutDown()
+    check("quitting takes it down", !DesktopWallpaper.isRunning)
+    check("but does not forget it", DesktopWallpaper.isRemembered)
+    check("and leaves no window behind",
+          !NSApp.windows.contains { $0.level == DesktopWallpaper.level && $0.isVisible },
+          "a wallpaper window is still on screen")
+
+    _ = DesktopWallpaper.start()
+    DesktopWallpaper.stop()
+    check("switching it off forgets it", !DesktopWallpaper.isRemembered)
+    check("and it is gone", !DesktopWallpaper.isRunning)
+} else {
+    check("the desktop wallpaper could start", false, "start() returned false")
+}
+
+DesktopWallpaper.isRemembered = wallpaperRemembered
+
 // MARK: - Undo
 //
 // Every setting is one query string, so the history is a stack of them and
