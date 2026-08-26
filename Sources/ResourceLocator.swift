@@ -11,6 +11,17 @@ enum ResourceLocator {
         Bundle(for: GlyphOverflowView.self)
     }
 
+    /// Any bundled file, with the same fallback the atlases use: GLYPH_RESOURCES
+    /// points at the source tree when this is running from the preview harness
+    /// rather than from inside a bundle.
+    static func url(forResource name: String, withExtension ext: String) -> URL? {
+        if let root = ProcessInfo.processInfo.environment["GLYPH_RESOURCES"] {
+            let url = URL(fileURLWithPath: root).appendingPathComponent("\(name).\(ext)")
+            if FileManager.default.fileExists(atPath: url.path) { return url }
+        }
+        return bundle.url(forResource: name, withExtension: ext)
+    }
+
     static func metallibURL() -> URL? {
         if let override = ProcessInfo.processInfo.environment["GLYPH_METALLIB"] {
             let url = URL(fileURLWithPath: override)
