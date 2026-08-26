@@ -387,19 +387,26 @@ enum GridText {
             let row = Int((startRow + (vertical ? Double(offset) : 0)).rounded())
             guard column >= 0, column < grid.columns, row >= 0, row < grid.rows else { continue }
 
+            // A corrupted cell keeps the phrase's brightness and gives up its
+            // character: `letter: -1` is "draw the rain's own glyph", which
+            // also puts the cell back on the cycle it was taken off. The word
+            // stays visible as a shape while it turns back into code.
+            //
+            // Before the space, deliberately. Corruption is the phrase handing
+            // its cells back to the rain, and a space is a cell like any
+            // other: held blank while the phrase is being read, and filled
+            // with falling code again once the phrase stops being one. Tested
+            // the other way round, a corrupting phrase kept its gaps punched
+            // out of the rain long after every letter had gone back to code.
+            if offset < corrupted.count, corrupted[offset] {
+                grid[column, row] = Cell(emphasis: Float(min(1, fade)), letter: -1)
+                continue
+            }
             // A space belongs to the word and holds its cell blank. Leaving it
             // to the rain instead — which is what this used to do — puts code
             // falling through the gaps between words.
             if character.isWhitespace {
                 grid[column, row] = Cell(emphasis: Float(min(1, fade)), letter: Cell.blank)
-                continue
-            }
-            // A corrupted cell keeps the phrase's brightness and gives up its
-            // character: `letter: -1` is "draw the rain's own glyph", which
-            // also puts the cell back on the cycle it was taken off. The word
-            // stays visible as a shape while it turns back into code.
-            if offset < corrupted.count, corrupted[offset] {
-                grid[column, row] = Cell(emphasis: Float(min(1, fade)), letter: -1)
                 continue
             }
             guard let index = indexOfCharacter(character), index < Cell.blank else { continue }

@@ -635,7 +635,7 @@ enum ParameterReference {
                          + "turns into the letter, so the message is left behind by the "
                          + "rain rather than written by it. The clock in glyph space "
                          + "follows the same rule.",
-                  values: "0 to 8", defaultValue: "2",
+                  values: "0 to 8", defaultValue: "0",
                   note: "Not in the original.",
                   example: "messages=WAKE UP&messageWriteDelay=4"),
             Entry(name: "messageEvery",

@@ -1161,6 +1161,39 @@ for column in [19, 21] {
 check("a message is complete once its letters have landed, spaces or no",
       !spacedDirector.isWritingNow)
 
+// ...but a space still waits for its drop before it is *shown*. A space is a
+// hole in the rain, so showing one before the drop has passed puts a gap in
+// the falling code beside a drop that is still standing there — which reads as
+// the rain breaking, not as a phrase being written. Worst at the end of a
+// phrase, where a trailing space blanked its own cell under the drop.
+let unwrittenSpace = GridTextDirector.ActiveWordView(
+    vertical: true,
+    writtenAt: [1.0, nil],
+    finishedAt: nil,
+    corruptAt: [],
+    wiped: [],
+    spaces: [false, true])
+let spacedDirectorView = GridTextDirector(config: spacedConfig, now: { moment(12, 0) })
+let spaceFades = spacedDirectorView.rainWritten(unwrittenSpace, time: 2).fades
+// And once the phrase corrupts, a space goes back to being rain like every
+// other cell. Held blank while the phrase is being read; falling code again
+// when it stops being one.
+var corruptSpaceGrid = GridText.Grid(columns: 40, rows: 40)
+GridText.letters("A B", in: &corruptSpaceGrid,
+                 placement: .init(centreColumn: 20, centreRow: 20),
+                 vertical: false, fades: [1, 1, 1], cursorAt: nil,
+                 corrupted: [true, true, true], indexOfCharacter: index)
+check("a corrupted space is given back to the rain, not held blank",
+      !corruptSpaceGrid.cells.contains { $0.letter == GridText.Cell.blank },
+      "blanks: \(corruptSpaceGrid.cells.filter { $0.letter == GridText.Cell.blank }.count)")
+check("and the phrase is all rain glyphs while it corrupts",
+      corruptSpaceGrid.cells.filter { $0.emphasis > 0.01 && $0.letter == -1 }.count == 3,
+      "code cells: \(corruptSpaceGrid.cells.filter { $0.emphasis > 0.01 && $0.letter == -1 }.count)")
+
+check("a space no drop has reached yet shows nothing",
+      spaceFades.count == 2 && spaceFades[0] == 1 && spaceFades[1] == 0,
+      "showing \(spaceFades)")
+
 // MARK: - Two at once, but never in the same place
 //
 // The gap runs from the end of a message's stay, so the next one can be looking

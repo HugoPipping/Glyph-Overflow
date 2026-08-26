@@ -341,6 +341,21 @@ fragment float4 symbolFragment(ComputeVaryings in [[stage_in]],
         previousSymbol = pickGlyph(randomFloat(g.screenPos), glyphIndices);
     }
 
+    // A cell that was showing a letter kept the letter in its symbol channel:
+    // the early return below stores `letter` there, because a letter does not
+    // cycle. So the moment a character corrupts back into code, the cell
+    // inherits an index into the *message* atlas and draws it as if it were a
+    // rain glyph — which lands wherever it lands, blank cells included, until
+    // the cycle next comes round and picks properly. That is the blank flash
+    // seen when a phrase corrupts, and it is worst with skipBlankGlyphs on,
+    // where every honest glyph comes from the usable table and only this one
+    // does not. A cell arriving from text gets a real glyph immediately.
+    float previousKind = previous.b;
+    if (cellIsLetter(previousKind) || cellIsBlank(previousKind)) {
+        previousSymbol = pickGlyph(randomFloat(g.screenPos + simTime), glyphIndices);
+        previousAge = randomFloat(g.screenPos + simTime + 0.5);
+    }
+
     float cycleSpeed = u.animationSpeed * u.cycleSpeed;
     float age = previousAge;
     float symbol = previousSymbol;

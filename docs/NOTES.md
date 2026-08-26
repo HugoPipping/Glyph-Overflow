@@ -1252,11 +1252,12 @@ than a character anyone means to see falling.
 
 ## How far behind the drop a letter lands
 
-**`messageWriteDelay`, in cells.** A letter used to appear the instant the drop
-left its cell, which reads as the drop carrying the message down with it. With
-a delay the cell goes on cycling as ordinary code for a moment after the drop
-has gone, and only then turns into the letter — the rain leaves the message
-behind rather than writing it.
+**`messageWriteDelay`, in cells.** At 0, the default, a letter appears the
+instant the drop leaves its cell — the rain's own timing. With a delay the cell
+goes on cycling as ordinary code for a moment after the drop has gone, and only
+then turns into the letter, so the rain leaves the message behind rather than
+writing it. Counted in cells rather than seconds, so a faster fall makes the
+same delay pass quicker.
 
 The measurement that made this work: with the delay set and the phrase written
 by a sweeping line of cursors, every character lagged by exactly the right
@@ -1266,6 +1267,33 @@ it had passed anything. The anchor binds the phrase to a drop; it has no
 business writing a letter, unless the delay is nought and "the moment it moves
 on" is now. The clock in glyph space anchors the same way and had the same
 correction.
+
+## Three ways a space went wrong
+
+Spaces are cells like any other, and each of these was a place where they were
+treated as a special case that did not need to obey the rules.
+
+**A space was shown before its drop arrived.** `rainWritten` gave an unwritten
+space full brightness — the thinking being that a space has nothing to show, so
+nothing is lost by showing it. But a space *is* a hole in the rain, and one
+punched beside a drop that has not passed yet reads as the rain breaking. It
+was worst at the end of a phrase, where a trailing space blanked its own cell
+while the drop was still standing on it. An unwritten cell now shows nothing,
+space or not.
+
+**A space never corrupted.** The blank branch sat above the corrupted branch,
+so a space stayed a hole for ever while every letter around it turned back into
+code. Corruption is the phrase handing its cells back to the rain; a space has
+cells to hand back like anything else. The two branches are the other way round
+now.
+
+**And a corrupted cell drew a blank first.** A cell showing a letter does not
+cycle, so the symbol pass parks the *letter's* index in the channel where a
+glyph index normally lives. The moment the letter corrupted, that stale index
+was drawn as though it were a rain glyph — landing wherever it landed, blank
+cells included, until the cycle next came round. With `skipBlankGlyphs` on this
+was the one glyph in the picture that never came from the usable table. A cell
+arriving back from text now picks a proper glyph immediately.
 
 ## Ripples
 

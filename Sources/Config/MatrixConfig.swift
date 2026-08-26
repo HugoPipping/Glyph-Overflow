@@ -468,11 +468,11 @@ struct MatrixConfig {
     /// How many cells past a letter the drop must be before that letter
     /// appears, on top of the one cell that means "has left it".
     ///
-    /// 0 is the old behaviour: the letter lights the instant the drop moves
-    /// on. Higher and the cell keeps falling as ordinary code for a moment
-    /// first, so the message is left behind by the rain rather than carried
-    /// down by it.
-    var messageWriteDelay: Double = 2
+    /// 0, the default, lights the letter the instant the drop moves on — the
+    /// rain's own timing, and the one that reads as code being written rather
+    /// than text appearing. Higher and the cell keeps falling as ordinary code
+    /// for a moment first, so the message is left behind by the rain instead.
+    var messageWriteDelay: Double = 0
 
     var messageLegibility: Double = 0.5
     var messageFade: Double = 0.8

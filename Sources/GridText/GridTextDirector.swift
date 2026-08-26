@@ -1787,10 +1787,14 @@ final class GridTextDirector {
         // Still holding, or still corrupting: full brightness throughout —
         // except whatever never arrived, which stays where it is.
         guard corrupted.allSatisfy({ $0 }) else {
+            // Nothing shows before the drop has written it — a space least of
+            // all. A space *is* a hole in the rain, so showing one early puts
+            // a gap in the falling code beside a drop that has not passed yet,
+            // which reads as the rain breaking rather than as a phrase being
+            // written. It was worst at the end of a phrase, where a trailing
+            // space blanked its cell while the drop was still standing on it.
             let held = (0..<count).map { index -> Double in
-                if phrase.writtenAt[index] == nil,
-                   !(index < phrase.spaces.count && phrase.spaces[index]) { return 0 }
-                return 1
+                phrase.writtenAt[index] == nil ? 0 : 1
             }
             return (held, corrupted)
         }
@@ -1799,11 +1803,11 @@ final class GridTextDirector {
         let since = time - (phrase.corruptAt.max() ?? time)
 
         let fades = (0..<count).map { index -> Double in
-            // Never written and never a space: a phrase that gave up waiting
-            // for the rest of itself does not get to conjure the missing
-            // letters at the moment it decides to leave.
-            if phrase.writtenAt[index] == nil,
-               !(index < phrase.spaces.count && phrase.spaces[index]) { return 0 }
+            // Never written: a phrase that gave up waiting for the rest of
+            // itself does not get to conjure the missing letters at the moment
+            // it decides to leave — nor the missing spaces, which would show
+            // as gaps punched in rain no drop ever went through.
+            if phrase.writtenAt[index] == nil { return 0 }
             // Wiped by a drop, if that is allowed to end it.
             if mode != "fade", index < phrase.wiped.count, phrase.wiped[index] { return 0 }
             guard mode != "wiped" else { return 1 }
