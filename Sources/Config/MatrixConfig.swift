@@ -465,6 +465,15 @@ struct MatrixConfig {
     var clockLetterSize: Double = 1
 
     /// The same six, for phrases.
+    /// How many cells past a letter the drop must be before that letter
+    /// appears, on top of the one cell that means "has left it".
+    ///
+    /// 0 is the old behaviour: the letter lights the instant the drop moves
+    /// on. Higher and the cell keeps falling as ordinary code for a moment
+    /// first, so the message is left behind by the rain rather than carried
+    /// down by it.
+    var messageWriteDelay: Double = 2
+
     var messageLegibility: Double = 0.5
     var messageFade: Double = 0.8
     var messageFont = ""

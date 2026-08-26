@@ -548,8 +548,28 @@ if let withSpace = try? GlyphAtlasBuilder.build(fontNamed: testFont,
           "blanks: \(withSpace.blankIndices)")
 }
 
-check("repeated characters are dropped",
-      GlyphAtlasBuilder.uniqueCharacters("aabbc") == ["a", "b", "c"])
+// A repeat is how often a glyph falls, not a mistake to tidy away.
+check("repeated characters are kept, in the order they were typed",
+      GlyphAtlasBuilder.atlasCharacters("aabbc") == ["a", "a", "b", "b", "c"])
+check("newlines are not characters anyone means to see falling",
+      GlyphAtlasBuilder.atlasCharacters("ab\ncd") == ["a", "b", "c", "d"])
+
+if let weighted = try? GlyphAtlasBuilder.build(fontNamed: testFont,
+                                               characters: "0111", multiChannel: false) {
+    check("a weighted set gets a cell per repeat",
+          String(weighted.characters) == "0111",
+          "got '\(String(weighted.characters))'")
+    check("so three cells in four are the one that was repeated",
+          weighted.characters.filter { $0 == "1" }.count == 3,
+          "got \(weighted.characters)")
+}
+
+// Spaces are weightable in exactly the same way: more of them, thinner rain.
+if let spaced = try? GlyphAtlasBuilder.build(fontNamed: testFont,
+                                             characters: "A  ", multiChannel: false) {
+    check("repeated spaces are repeated blank cells",
+          spaced.blankIndices.count == 2, "blanks: \(spaced.blankIndices)")
+}
 
 if let mixed = try? GlyphAtlasBuilder.build(fontNamed: testFont,
                                             characters: "A\u{10FFFD}B", multiChannel: false) {

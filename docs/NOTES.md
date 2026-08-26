@@ -1238,6 +1238,35 @@ before it changes — not for the renderer's sake, which now pays the same
 whatever the number is, but because a figure flickering between 59 and 60 sixty
 times a second cannot be read at all.
 
+## A repeat is a frequency
+
+**The characters box weights the rain.** "0111" gives one cell of nought and
+three of one, so the code comes down three parts one to one part nought — and
+spaces count, several of them thinning the rain out. It used to dedupe, which
+made frequency impossible to say and quietly turned "0111" into "01". The atlas
+now takes the characters as typed, which costs a cell per repeat out of the 256
+a set holds and needs no other machinery: the rain already picks a cell at
+random, so repeating a cell *is* the weighting. Newlines are still dropped, on
+the grounds that a return in a multi-line box is a way of arranging text rather
+than a character anyone means to see falling.
+
+## How far behind the drop a letter lands
+
+**`messageWriteDelay`, in cells.** A letter used to appear the instant the drop
+left its cell, which reads as the drop carrying the message down with it. With
+a delay the cell goes on cycling as ordinary code for a moment after the drop
+has gone, and only then turns into the letter — the rain leaves the message
+behind rather than writing it.
+
+The measurement that made this work: with the delay set and the phrase written
+by a sweeping line of cursors, every character lagged by exactly the right
+number of rows *except the first*, which arrived on time regardless. The anchor
+was writing character one at the moment the drop reached the top cell — before
+it had passed anything. The anchor binds the phrase to a drop; it has no
+business writing a letter, unless the delay is nought and "the moment it moves
+on" is now. The clock in glyph space anchors the same way and had the same
+correction.
+
 ## Ripples
 
 **Ripples…** in the settings panel. Two different things are drawn here.

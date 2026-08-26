@@ -713,7 +713,7 @@ final class GridTextDirector {
                 + Double(layout.count - 1) / 2
             layout = clockLayout(at: clock.placement, vertical: true)
             clock.anchoredAt = time
-            clock.writtenAt[0] = time
+            if writeBehind == 1 { clock.writtenAt[0] = time }
         } else if clock.vertical {
             // One drop, in order, the same way a vertical message is written.
             if let next = clock.writtenAt.firstIndex(where: { $0 == nil }) {
@@ -721,7 +721,8 @@ final class GridTextDirector {
                 for step in 0..<GridTextDirector.cursorReach {
                     let offset = next + step
                     guard offset < layout.count else { break }
-                    if isCursor(column: layout[offset].column, row: layout[offset].row + 1) {
+                    if isCursor(column: layout[offset].column,
+                                row: layout[offset].row + writeBehind) {
                         reached = offset
                     }
                 }
@@ -730,7 +731,7 @@ final class GridTextDirector {
         } else {
             // A drop per column, arriving in no order.
             for (offset, cell) in layout.enumerated() where clock.writtenAt[offset] == nil {
-                if isCursor(column: cell.column, row: cell.row + 1) {
+                if isCursor(column: cell.column, row: cell.row + writeBehind) {
                     clock.writtenAt[offset] = time
                 }
             }
@@ -1332,6 +1333,18 @@ final class GridTextDirector {
         return active.contains { $0.isWriting }
     }
 
+    /// How far past a cell the drop must be before the letter lands in it.
+    ///
+    /// One row is the least it can be: the letter appears in the cell the drop
+    /// has just left, which is the moment the rain's own glyph there stops
+    /// being random. Further back and the cell goes on cycling as ordinary
+    /// code for a while after the drop has gone, and *then* turns into the
+    /// letter — the drop reads as passing over rather than as carrying the
+    /// message with it.
+    private var writeBehind: Int {
+        1 + max(0, min(8, Int(config.messageWriteDelay.rounded())))
+    }
+
     private func isCursor(column: Int, row: Int) -> Bool {
         guard cursorColumns > 0 else { return false }
         let index = row * cursorColumns + column
@@ -1624,7 +1637,13 @@ final class GridTextDirector {
             phrase.placement.centreColumn = Double(column)
             phrase.placement.centreRow = Double(landing.topRow) + Double(count - 1) / 2
             phrase.anchoredAt = time
-            phrase.writtenAt[0] = time
+            // The anchor binds the phrase to this drop; it does not write the
+            // first letter unless the letter is meant to land the moment the
+            // drop moves on. With a delay, the drop is still *on* the top cell
+            // here, so the first character waits for it to be past exactly as
+            // every other character does — otherwise the phrase would begin
+            // with one letter written promptly and the rest hanging back.
+            if writeBehind == 1 { phrase.writtenAt[0] = time }
             landingsForTesting.append(Landing(column: column, topRow: landing.topRow,
                                               cells: count, at: time))
             // Vertical text is written by one drop at the rain's own pace, so
@@ -1643,7 +1662,9 @@ final class GridTextDirector {
         for step in 0..<GridTextDirector.cursorReach {
             let offset = next + step
             guard offset < count else { break }
-            if isCursor(column: column, row: phrase.topRow + offset + 1) { reached = offset }
+            if isCursor(column: column, row: phrase.topRow + offset + writeBehind) {
+                reached = offset
+            }
         }
         guard let reached else { return }
         for offset in next...reached { phrase.writtenAt[offset] = time }
@@ -1660,7 +1681,7 @@ final class GridTextDirector {
         let positions = cells(for: phrase.text, placement: phrase.placement, vertical: false)
         for (offset, cell) in positions.enumerated() where offset < phrase.writtenAt.count {
             guard phrase.writtenAt[offset] == nil else { continue }
-            if isCursor(column: cell.column, row: cell.row + 1) {
+            if isCursor(column: cell.column, row: cell.row + writeBehind) {
                 phrase.writtenAt[offset] = time
                 // Anchored the moment any of it lands.
                 //

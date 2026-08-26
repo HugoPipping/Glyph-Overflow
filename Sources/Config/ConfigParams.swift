@@ -336,6 +336,9 @@ enum ConfigParams {
         t["messageReveal"] = text("messageReveal") { c, v in c.messageReveal = v }
         t["messageExit"] = text("messageExit") { c, v in c.messageExit = v }
         t["messageCorrupt"] = number("messageCorrupt", lo: 0, hi: 30) { c, v in c.messageCorrupt = v }
+        t["messageWriteDelay"] = number("messageWriteDelay", lo: 0, hi: 8) { c, v in
+            c.messageWriteDelay = v
+        }
         t["messageEvery"] = number("messageEvery", lo: 0, hi: 3600) { c, v in c.messageEvery = v }
         t["messageHold"] = number("messageHold", lo: 0.5, hi: 3600) { c, v in c.messageHold = v }
 
@@ -655,6 +658,7 @@ enum ConfigParams {
         "clockPosition", "clockOrientation", "clockDateSize", "clockDateGap",
         "clockEvery", "clockHold",
         "messages", "showMessages", "messageStyle", "messageSize", "messagePlacement",
+        "messageWriteDelay",
         "messageOrientation", "messageOrder", "messageReveal", "messageExit", "messageCorrupt",
         "messageEvery", "messageHold",
         "clockLegibility", "clockFade", "clockFont", "clockBold", "clockColor",

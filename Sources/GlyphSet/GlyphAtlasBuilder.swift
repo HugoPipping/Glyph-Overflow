@@ -106,12 +106,23 @@ enum GlyphAtlasBuilder {
 
     /// Duplicates removed, order kept — the atlas index *is* the glyph index,
     /// so a repeated character would just waste a cell.
-    static func uniqueCharacters(_ text: String) -> [Character] {
-        var seen = Set<Character>()
-        return text.filter { character in
-            guard !character.isNewline else { return false }
-            return seen.insert(character).inserted
-        }
+    /// The characters of a set, in the order they were typed, **duplicates and
+    /// all**.
+    ///
+    /// A repeat is not a mistake to be tidied away: it is how often that glyph
+    /// falls. The rain picks a cell at random from the atlas, so "0111" gives
+    /// one cell of nought and three of one, and the code comes down three
+    /// parts one to one part nought. Spaces count too — a blank cell is a real
+    /// cell, and several of them thin the rain out.
+    ///
+    /// This used to dedupe, which made frequency impossible to express and
+    /// silently turned "0111" into "01".
+    ///
+    /// Newlines are the one thing dropped: the box is multi-line for the sake
+    /// of long sets, and a return there is a way of arranging the text rather
+    /// than a character anyone means to see falling.
+    static func atlasCharacters(_ text: String) -> [Character] {
+        text.filter { !$0.isNewline }
     }
 
     /// How much of its cell a glyph of the film's own code covers, top to
@@ -130,7 +141,7 @@ enum GlyphAtlasBuilder {
                       multiChannel: Bool = false,
                       fill: Double = defaultFill) throws -> Result {
 
-        let wanted = uniqueCharacters(text)
+        let wanted = atlasCharacters(text)
         guard !wanted.isEmpty else { throw BuildError.noGlyphs }
         guard wanted.count <= maximumGlyphs else { throw BuildError.tooManyGlyphs(wanted.count) }
 

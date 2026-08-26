@@ -357,7 +357,11 @@ print("— written by the rain's own cursor —")
 // in its cell. Here the "rain" is supplied by hand, so the behaviour can be
 // driven exactly.
 
+// Written the instant the drop leaves the cell. These tests place cursors by
+// hand at exact rows, so they pin the delay rather than inheriting whatever
+// the default look happens to be — `messageWriteDelay` has a test of its own.
 var cursorConfig = MatrixConfig()
+cursorConfig.messageWriteDelay = 0
 cursorConfig.messages = "WAKE"
 cursorConfig.messageStyle = "glyphs"
 cursorConfig.messageOrientation = "vertical"
@@ -420,6 +424,50 @@ check("the phrase writes itself as the drop passes down it",
 check("every character is up once the drop has passed",
       litAlong.last == 4, "\(litAlong.last ?? -1) of 4")
 check("and the phrase is no longer mid-write", !cursorDirector.isWritingNow)
+
+// MARK: - How far behind the drop a letter lands
+//
+// The drop passes over a cell, the cell goes on cycling as ordinary code for a
+// moment, and only then does the letter appear. The delay is what makes the
+// rain look like it is leaving the message behind rather than carrying it.
+
+/// The sweep row at which the first character of a phrase lights, for a given
+/// delay. Everything else about the two runs is identical.
+func firstLitRow(writeDelay: Double) -> Int? {
+    var config = cursorConfig
+    config.messageWriteDelay = writeDelay
+    // The clock writes letters of its own, and this counts letters.
+    config.clock = false
+    let director = GridTextDirector(config: config, now: { moment(12, 0) })
+    director.observe(cursors: rain(cursorAt: nil), columns: gridSize, time: 0)
+    var time = 6.0
+    for row in 0..<gridSize {
+        time += 0.05
+        director.observe(cursors: rainAcross(row: row), columns: gridSize, time: time)
+        // Read the grid with the rain gone. A drop lights every cell it passes
+        // over, written or not — legibility, not writing — so counting while
+        // the sweep is on the phrase counts the sweep. What survives its
+        // leaving is what was actually written.
+        time += 0.01
+        director.observe(cursors: rain(cursorAt: nil), columns: gridSize, time: time)
+        let grid = director.grid(columns: gridSize, rows: gridSize, time: time,
+                                 screenAspect: 1.6, indexOfCharacter: index)
+        let written = grid.cells.filter {
+            $0.emphasis > 0.01 && $0.letter >= 0 && $0.letter != GridText.Cell.blank
+        }.count
+        if written > 0 { return row }
+    }
+    return nil
+}
+
+let promptRow = firstLitRow(writeDelay: 0)
+let patientRow = firstLitRow(writeDelay: 3)
+check("with no delay the letter lands as soon as the drop has left the cell",
+      promptRow != nil, "never lit")
+check("and each cell of delay holds it back by exactly one more row",
+      promptRow != nil && patientRow != nil && patientRow! - promptRow! == 3,
+      "first lit at \(promptRow.map(String.init) ?? "never") with no delay, "
+        + "\(patientRow.map(String.init) ?? "never") with three")
 
 // The exit has three stages: hold, corrupt, go.
 //
@@ -650,7 +698,11 @@ check("a vertical phrase placed at random uses whichever column the rain reaches
 // half-written. And they leave separately too, each fading from the moment it
 // corrupts, rather than the whole block going once every character has.
 
+// Written the instant the drop leaves the cell. These tests place cursors by
+// hand at exact rows, so they pin the delay rather than inheriting whatever
+// the default look happens to be — `messageWriteDelay` has a test of its own.
 var rowConfig = MatrixConfig()
+rowConfig.messageWriteDelay = 0
 rowConfig.messages = "WAKE"
 rowConfig.messageStyle = "glyphs"
 rowConfig.messageOrientation = "horizontal"
@@ -945,6 +997,7 @@ func clockMarks(vertical: Bool, alphabet: [Character]) -> (asked: Set<Character>
     c.clock = true
     c.clockStyle = "glyphs"
     c.clockOrientation = vertical ? "vertical" : "horizontal"
+    c.messageWriteDelay = 0
     c.clockPosition = "centre"
     c.clockDate = true
     c.clockSeconds = true
@@ -1114,7 +1167,11 @@ check("a message is complete once its letters have landed, spaces or no",
 // for somewhere to go while the last is still corrupting and fading. Two at
 // once is fine; two in the same cells is not.
 
+// Written the instant the drop leaves the cell. These tests place cursors by
+// hand at exact rows, so they pin the delay rather than inheriting whatever
+// the default look happens to be — `messageWriteDelay` has a test of its own.
 var crowdConfig = MatrixConfig()
+crowdConfig.messageWriteDelay = 0
 crowdConfig.messages = "AAAA|BBBB|CCCC"
 crowdConfig.messageStyle = "glyphs"
 crowdConfig.messageOrientation = "horizontal"

@@ -626,6 +626,18 @@ enum ParameterReference {
                       + "character has corrupted; a horizontal one was never a block, so "
                       + "each character fades from the moment it corrupts.",
                   example: "messages=WAKE UP&messageCorrupt=12"),
+            Entry(name: "messageWriteDelay",
+                  summary: "How far past a letter the drop has to be before that letter "
+                         + "appears, counted in cells. 0 lights it the instant the drop "
+                         + "moves on — the drop reads as carrying the message down with "
+                         + "it. Further back and the cell goes on cycling as ordinary "
+                         + "code for a moment after the drop has gone, and only then "
+                         + "turns into the letter, so the message is left behind by the "
+                         + "rain rather than written by it. The clock in glyph space "
+                         + "follows the same rule.",
+                  values: "0 to 8", defaultValue: "2",
+                  note: "Not in the original.",
+                  example: "messages=WAKE UP&messageWriteDelay=4"),
             Entry(name: "messageEvery",
                   summary: "The gap: seconds from one phrase's stay running out to the "
                          + "next becoming due.",

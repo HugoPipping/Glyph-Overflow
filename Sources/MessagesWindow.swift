@@ -25,6 +25,7 @@ final class MessagesWindow: NSObject, NSWindowDelegate, NSTextViewDelegate {
     private var everyField: NSTextField!
     private var holdField: NSTextField!
     private var corruptSlider: ValueSlider!
+    private var writeDelaySlider: ValueSlider!
     private var exitPopup: NSPopUpButton!
 
     private var legibilitySlider: ValueSlider!
@@ -58,7 +59,7 @@ final class MessagesWindow: NSObject, NSWindowDelegate, NSTextViewDelegate {
 
     override init() {
         window = EditableSheetWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 560, height: 800),
+            contentRect: NSRect(x: 0, y: 0, width: 560, height: 832),
             styleMask: [.titled, .closable], backing: .buffered, defer: false)
         window.title = "Messages"
         super.init()
@@ -84,7 +85,7 @@ final class MessagesWindow: NSObject, NSWindowDelegate, NSTextViewDelegate {
     }
 
     private func build() {
-        form = FormLayout(width: 560, height: 800, target: self,
+        form = FormLayout(width: 560, height: 832, target: self,
                           action: #selector(changed(_:))) { [weak self] key, text in
             self?.sliderChanged(key, text)
         }
@@ -154,6 +155,14 @@ final class MessagesWindow: NSObject, NSWindowDelegate, NSTextViewDelegate {
             + "Vertical phrases start counting when the writing starts; horizontal ones "
             + "when the last character lands, since they fill in a column at a time."
 
+        writeDelaySlider = form.slider("Written behind by", "messageWriteDelay",
+                                       min: 0, max: 8, decimals: 0)
+        writeDelaySlider.toolTip = "How far past a letter the drop has to be before that "
+            + "letter appears, counted in cells. 0 lights it the instant the drop moves "
+            + "on, which reads as the drop carrying the message down with it. Further "
+            + "back and the cell goes on cycling as ordinary code for a moment first, so "
+            + "the message is left behind by the rain instead."
+
         corruptSlider = form.slider("Corrupt over (s)", "messageCorrupt", min: 0, max: 8)
         corruptSlider.toolTip = "After the stay, each character stops being a character "
             + "and goes back to cycling matrix glyphs, at its own moment inside this "
@@ -214,6 +223,7 @@ final class MessagesWindow: NSObject, NSWindowDelegate, NSTextViewDelegate {
         sizeSlider.value = config.messageSize
         everyField.stringValue = ClockWindow.format(config.messageEvery)
         holdField.stringValue = ClockWindow.format(config.messageHold)
+        writeDelaySlider.value = config.messageWriteDelay
         corruptSlider.value = config.messageCorrupt
         exitPopup.selectItem(withTitle:
             MessagesWindow.exits.contains(config.messageExit) ? config.messageExit : "either")
