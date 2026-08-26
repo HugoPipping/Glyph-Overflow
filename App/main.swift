@@ -16,9 +16,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var rainView: GlyphOverflowView!
     private var settingsSheet: ConfigureSheet?
     private var wallpaperItem: NSMenuItem!
+    private var doubleClickItem: NSMenuItem!
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         buildMenu()
+        updateDoubleClickItem()
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(wallpaperChanged),
+            name: DesktopWallpaper.didChange, object: nil)
 
         // Quit as the wallpaper, come back as the wallpaper. The window is
         // still built — the menu switches back to it, and it is where the
@@ -35,7 +40,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // Double click for full screen, the same as Cmd+F and the View menu.
         // A single click is left to the view, which turns it into a ripple
         // when that is switched on.
-        rainView.doubleClickAction = { [weak self] in self?.toggleFullScreen() }
+        rainView.doubleClickAction = { [weak self] in
+            guard FullScreenPreview.doubleClickExits else { return }
+            self?.toggleFullScreen()
+        }
 
         window = NSWindow(contentRect: frame,
                           styleMask: [.titled, .closable, .miniaturizable, .resizable],
@@ -134,6 +142,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             return editor?.undoManager?.canUndo == true || Settings.shared.canUndo
         case #selector(redoSetting):
             return editor?.undoManager?.canRedo == true || Settings.shared.canRedo
+        case #selector(toggleWallpaper):
+            updateWallpaperItem()
+            return true
+        case #selector(toggleDoubleClick):
+            updateDoubleClickItem()
+            return true
         default:
             return true
         }
@@ -208,6 +222,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         wallpaperItem.target = self
         wallpaperItem.toolTip = "Draw the rain behind your icons, on every display"
 
+        viewMenu.addItem(.separator())
+        doubleClickItem = viewMenu.addItem(withTitle: "Double-Click Leaves Full Screen",
+                                           action: #selector(toggleDoubleClick),
+                                           keyEquivalent: "")
+        doubleClickItem.target = self
+        doubleClickItem.toolTip = "Off means every click belongs to the rain, and only "
+            + "a key leaves full screen — which is what you want when you are clicking "
+            + "ripples in earnest"
+
         let windowItem = NSMenuItem()
         mainMenu.addItem(windowItem)
         let windowMenu = NSMenu(title: "Window")
@@ -251,10 +274,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     @objc private func toggleWallpaper() {
         if DesktopWallpaper.isRunning {
             DesktopWallpaper.stop()
-            showRainWindow()
         } else if DesktopWallpaper.start() {
-            window.orderOut(nil)
-            rainView.stopAnimation()
+            // The window is put away by `wallpaperChanged`, which runs for
+            // every way of switching this on — here, or the settings panel.
         } else {
             let alert = NSAlert()
             alert.messageText = "The desktop could not be drawn on"
@@ -265,9 +287,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         updateWallpaperItem()
     }
 
-    /// A tick beside the item, so what is on says so.
+    @objc private func toggleDoubleClick() {
+        FullScreenPreview.doubleClickExits.toggle()
+        updateDoubleClickItem()
+    }
+
+    /// A tick beside each item, so what is on says so.
     private func updateWallpaperItem() {
         wallpaperItem?.state = DesktopWallpaper.isRunning ? .on : .off
+    }
+
+    private func updateDoubleClickItem() {
+        doubleClickItem?.state = FullScreenPreview.doubleClickExits ? .on : .off
+    }
+
+    /// The settings panel has the same wallpaper switch on it, so the menu
+    /// follows rather than assuming it is the only way in.
+    @objc private func wallpaperChanged() {
+        updateWallpaperItem()
+        if DesktopWallpaper.isRunning {
+            window.orderOut(nil)
+            rainView.stopAnimation()
+        } else if !window.isVisible {
+            showRainWindow()
+        }
     }
 
     private func showRainWindow() {

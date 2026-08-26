@@ -50,6 +50,7 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
     private var extraField: NSTextField!
     private var copyLinkButton: NSButton!
     private var copyModeToggle: NSSegmentedControl!
+    private var wallpaperCheck: NSButton!
 
     private var cursorWell: NSColorWell!
     private var glintWell: NSColorWell!
@@ -243,11 +244,17 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
         NotificationCenter.default.addObserver(
             self, selector: #selector(settingsChanged),
             name: Settings.didChange, object: nil)
+        // The View menu switches the same thing.
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(wallpaperChanged),
+            name: DesktopWallpaper.didChange, object: nil)
     }
 
     deinit { NotificationCenter.default.removeObserver(self) }
 
     @objc private func settingsChanged() { reloadFromSettings() }
+
+    @objc private func wallpaperChanged() { reloadWallpaperCheck() }
 
     /// Covers dismissal that does not go through the Done button — the host
     /// can close the sheet itself, and the preview must stop either way.
@@ -678,6 +685,8 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
     }
 
     private func buildButtons(in content: NSView) {
+        buildWallpaperRow(in: content)
+
         let done = NSButton(title: "Done", target: self, action: #selector(closeSheet(_:)))
         done.frame = NSRect(x: ConfigureSheet.windowWidth - 20 - 100, y: 16,
                             width: 100, height: 30)
@@ -723,6 +732,45 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
         fullScreen.identifier = .init("fullScreenButton")
         fullScreen.toolTip = "Show these settings full screen. Any key or click exits."
         content.addSubview(fullScreen)
+    }
+
+    /// The desktop-wallpaper switch, on the row above the buttons.
+    ///
+    /// The app only. The screensaver has no business drawing a wallpaper — it
+    /// is a screensaver, its host is System Settings, and the windows it would
+    /// have to leave behind would outlive the panel that made them. Absent
+    /// rather than dimmed, the same rule the background-source popup follows.
+    private func buildWallpaperRow(in content: NSView) {
+        guard !SaverLifetime.inSaverHost else { return }
+
+        wallpaperCheck = NSButton(checkboxWithTitle: "Use as desktop wallpaper",
+                                  target: self, action: #selector(toggleWallpaper(_:)))
+        wallpaperCheck.frame = NSRect(x: 20, y: 54, width: 210, height: 22)
+        wallpaperCheck.identifier = .init("wallpaperCheck")
+        wallpaperCheck.toolTip = "Draw the rain behind your icons, on every display. "
+            + "The desktop goes on working — clicks reach it as usual, which is why a "
+            + "click cannot make a ripple there."
+        content.addSubview(wallpaperCheck)
+
+        // The shortcut, said quietly beside it: the menu bar has the same
+        // switch, and someone who finds it here should learn the quick way.
+        let shortcut = NSTextField(labelWithString: "⇧⌘D")
+        shortcut.frame = NSRect(x: 232, y: 56, width: 60, height: 18)
+        shortcut.font = .systemFont(ofSize: 11)
+        shortcut.textColor = .tertiaryLabelColor
+        content.addSubview(shortcut)
+    }
+
+    @objc private func toggleWallpaper(_ sender: Any) {
+        // The switch is the wallpaper's own state, not a setting to be stored:
+        // if it will not start, the box goes back to where it was rather than
+        // claiming something that is not true.
+        _ = DesktopWallpaper.toggle()
+        reloadWallpaperCheck()
+    }
+
+    private func reloadWallpaperCheck() {
+        wallpaperCheck?.state = DesktopWallpaper.isRunning ? .on : .off
     }
 
     @objc private func showFullScreen(_ sender: Any) {
@@ -1006,6 +1054,7 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
         extraField.stringValue = ""
 
         reloadPresetPopup()
+        reloadWallpaperCheck()
 
     }
 

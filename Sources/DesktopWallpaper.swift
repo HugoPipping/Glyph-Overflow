@@ -31,6 +31,14 @@ final class DesktopWallpaper: NSObject {
 
     private static var current: DesktopWallpaper?
 
+    /// Posted whenever the rain goes onto the desktop or comes off it.
+    ///
+    /// Two things switch it now — the View menu and the settings panel — and
+    /// each has to follow the other. The app also listens, to put its window
+    /// away and bring it back; that logic cannot live in here, which knows
+    /// nothing about the app's window.
+    static let didChange = Notification.Name("GlyphOverflowWallpaperDidChange")
+
     /// Whether the rain is on the desktop right now.
     static var isRunning: Bool { current != nil }
 
@@ -54,6 +62,7 @@ final class DesktopWallpaper: NSObject {
         guard wallpaper.build() else { return false }
         current = wallpaper
         isRemembered = true
+        NotificationCenter.default.post(name: didChange, object: nil)
         return true
     }
 
@@ -62,6 +71,7 @@ final class DesktopWallpaper: NSObject {
         current?.teardown()
         current = nil
         isRemembered = false
+        NotificationCenter.default.post(name: didChange, object: nil)
     }
 
     /// Takes it down without forgetting it — for quitting, where the whole

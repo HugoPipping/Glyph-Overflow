@@ -56,7 +56,7 @@ ARCHS ?= arm64
 FRAMEWORKS := -framework ScreenSaver -framework AppKit -framework Metal -framework QuartzCore
 SWIFTFLAGS := -swift-version 5 -module-name $(NAME) -O $(FRAMEWORKS)
 
-.PHONY: all install preview preview-capture settings fullscreen app run-app release release-universal test test-config test-settings test-atlas test-glyphs test-gridtext test-render test-install clean uninstall blue-noise saver-thumbnail
+.PHONY: all install preview preview-capture settings fullscreen app run-app release release-universal test test-config test-settings test-atlas test-glyphs test-gridtext test-render test-install clean uninstall blue-noise saver-thumbnail app-icon
 
 all: $(BUNDLE)
 
@@ -181,6 +181,23 @@ clock-glyphs:
 	@$(BUILD)/clock-glyphs Resources/fonts/matrixcode_msdf.png Resources/fonts
 	@rm -f Resources/fonts/clockcode-preview.png Resources/fonts/clock-colon-msdf.png
 	@echo "wrote Resources/fonts/clockcode_msdf.png"
+
+# The app's icon, cut from a frame of the rain and given Apple's shape.
+#
+# The source frame is committed beside the icns so the icon can be remade
+# rather than only replaced — same reason the clock's alphabet keeps its
+# derivation. IconMaker draws the squircle (a superellipse, not a rounded
+# rectangle, which is the difference between sitting right in the Dock and
+# not), the cast shadow, the lit top edge and the specular off the corner.
+app-icon:
+	@mkdir -p $(BUILD)
+	swiftc -swift-version 5 -O -framework AppKit \
+		-target arm64-apple-macos$(DEPLOY) \
+		Tools/IconMaker/main.swift -o $(BUILD)/iconmaker
+	@rm -rf $(BUILD)/AppIcon.iconset
+	@$(BUILD)/iconmaker --iconset Resources/app/AppIcon-source.jpg $(BUILD)/AppIcon.iconset
+	@iconutil -c icns $(BUILD)/AppIcon.iconset -o Resources/app/AppIcon.icns
+	@echo "wrote Resources/app/AppIcon.icns"
 
 # The screen-saver list's thumbnail, cut from a frame of the rain itself.
 # Committed like the clock's alphabet and the blue noise, and regenerated the

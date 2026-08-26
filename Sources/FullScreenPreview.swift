@@ -11,6 +11,25 @@ import AppKit
 /// screensaver trains.
 final class FullScreenPreview: NSObject, NSWindowDelegate {
 
+    /// Whether a double click leaves full screen.
+    ///
+    /// On by default, because it is the way back in and out that the app's own
+    /// window uses. Off for anyone clicking ripples in earnest: with ripples
+    /// on, a fast second click is a second ripple, not an instruction to
+    /// leave, and having the rain vanish mid-flurry is maddening. A key still
+    /// always gets out, whatever this says, so there is no way to be stuck.
+    ///
+    /// Kept in this side's own preferences rather than in the settings: it is
+    /// how you like the mouse to behave, not part of any configuration.
+    private static let doubleClickKey = "GlyphOverflowDoubleClickExits"
+
+    static var doubleClickExits: Bool {
+        get {
+            UserDefaults.standard.object(forKey: doubleClickKey) as? Bool ?? true
+        }
+        set { UserDefaults.standard.set(newValue, forKey: doubleClickKey) }
+    }
+
     private var windows: [NSWindow] = []
     private var views: [GlyphOverflowView] = []
     private var monitor: Any?
@@ -90,9 +109,11 @@ final class FullScreenPreview: NSObject, NSWindowDelegate {
 
             // With click ripples on, a single click belongs to the rain and a
             // double click leaves — the same gesture that brought the app to
-            // full screen in the first place.
+            // full screen in the first place, unless that has been switched
+            // off, in which case every click is the rain's and only a key
+            // gets out.
             if Settings.shared.effectiveConfig.clickRipples, event.type == .leftMouseDown {
-                if event.clickCount >= 2 {
+                if event.clickCount >= 2, FullScreenPreview.doubleClickExits {
                     self.dismiss()
                     return nil
                 }

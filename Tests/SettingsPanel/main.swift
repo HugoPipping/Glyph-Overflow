@@ -1027,6 +1027,40 @@ if DesktopWallpaper.start() {
 
 DesktopWallpaper.isRemembered = wallpaperRemembered
 
+// MARK: - Switching the wallpaper from the panel
+//
+// The same thing the View menu switches, so each has to follow the other.
+
+if let box = control("wallpaperCheck", as: NSButton.self) {
+    check("the panel offers the wallpaper switch", box.state == .off,
+          "box starts \(box.state.rawValue)")
+    fire(box)
+    check("ticking it puts the rain on the desktop", DesktopWallpaper.isRunning)
+    check("and the box says so", box.state == .on)
+
+    // Switched off from somewhere else — the menu bar, in the app — and the
+    // box has to notice rather than go on claiming it is running.
+    DesktopWallpaper.stop()
+    check("the box follows a change it did not make", box.state == .off,
+          "box says \(box.state.rawValue)")
+} else {
+    check("the panel offers the wallpaper switch", false, "no wallpaperCheck control")
+}
+DesktopWallpaper.isRemembered = false
+
+// MARK: - Double click in full screen
+//
+// A second click is a second ripple to anyone clicking in earnest, so leaving
+// full screen that way can be switched off. A key always gets out regardless,
+// which is what keeps it from being a trap.
+
+let doubleClickBefore = FullScreenPreview.doubleClickExits
+check("double click leaves full screen unless told otherwise",
+      FullScreenPreview.doubleClickExits)
+FullScreenPreview.doubleClickExits = false
+check("and the choice is remembered", !FullScreenPreview.doubleClickExits)
+FullScreenPreview.doubleClickExits = doubleClickBefore
+
 // MARK: - Undo
 //
 // Every setting is one query string, so the history is a stack of them and
