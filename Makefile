@@ -113,8 +113,7 @@ $(BUNDLE): $(SWIFT_SRC) Resources/Info.plist $(BUILD)/default.metallib $(VERSION
 	@# Random.saver carries exactly these two files at exactly these sizes and
 	@# declares nothing in its Info.plist, so this is the whole convention —
 	@# CFBundleIconFile does nothing for a .saver, which was tried first.
-	cp Resources/thumbnail.png Resources/thumbnail@2x.png Resources/poster.jpg \
-		$(BUNDLE)/Contents/Resources/
+	cp Resources/thumbnail.png Resources/thumbnail@2x.png $(BUNDLE)/Contents/Resources/
 	codesign --force --sign - $(BUNDLE)
 	@echo "built $(BUNDLE)"
 
@@ -214,12 +213,7 @@ saver-thumbnail: $(BUILD)/preview
 		$(BUILD)/preview --capture $(BUILD)/thumbnail-source.png --time 4.0 --size 1440x928
 	@sips -z 58 90 $(BUILD)/thumbnail-source.png --out Resources/thumbnail.png >/dev/null
 	@sips -z 116 180 $(BUILD)/thumbnail-source.png --out Resources/thumbnail@2x.png >/dev/null
-	@# The same frame at a size worth looking at: it sits behind the Metal
-	@# layer so that anything snapshotting the view — System Settings' list
-	@# included — gets a picture of the rain rather than an empty layer.
-	@sips -s format jpeg -s formatOptions 78 -Z 1000 $(BUILD)/thumbnail-source.png \
-		--out Resources/poster.jpg >/dev/null
-	@echo "wrote Resources/thumbnail.png, thumbnail@2x.png and poster.jpg"
+	@echo "wrote Resources/thumbnail.png and thumbnail@2x.png"
 
 # The tile the static is made of. Committed like the clock's alphabet, and for
 # the same reason: it is derived, not drawn, and the derivation should be here.
@@ -365,7 +359,6 @@ $(APP): $(SWIFT_SRC) App/main.swift Resources/app/Info.plist $(BUILD)/default.me
 	cp Resources/app/AppIcon.icns "$(APP)/Contents/Resources/"
 	cp $(BUILD)/default.metallib "$(APP)/Contents/Resources/"
 	cp -R Resources/fonts Resources/textures "$(APP)/Contents/Resources/"
-	cp Resources/poster.jpg "$(APP)/Contents/Resources/"
 	cp LICENSE "$(APP)/Contents/Resources/"
 	codesign --force --sign - "$(APP)"
 	@echo "built $(APP)"

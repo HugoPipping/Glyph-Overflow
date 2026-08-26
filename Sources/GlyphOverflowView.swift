@@ -14,23 +14,6 @@ public final class GlyphOverflowView: ScreenSaverView {
     private let metalLayer = CAMetalLayer()
     private var renderer: RainRenderer?
 
-    /// A still frame of the rain, sitting behind the Metal layer.
-    ///
-    /// Nothing on screen ever sees it — the Metal layer is opaque and covers
-    /// it exactly. It exists for everything that draws this view *without* a
-    /// GPU: `cacheDisplay`, `CALayer.render(in:)`, and whatever System
-    /// Settings uses to make the tile in its screen-saver list. A Metal
-    /// layer's contents live in a drawable the window server composites, not
-    /// in the layer tree, so all of those paths get an empty picture from a
-    /// view whose backing layer is the Metal layer itself. Measured: a
-    /// snapshot of this view had zero lit pixels while the same view was
-    /// plainly full of rain.
-    ///
-    /// So the backing layer is now an ordinary container, the poster is its
-    /// first sublayer and the Metal layer sits on top. Live drawing is
-    /// unchanged; a snapshot gets a picture of the rain instead of nothing.
-    private let posterLayer = CALayer()
-
     /// Shown instead of the animation when Metal could not start, so a
     /// failure looks like a failure rather than an ordinary black screen.
     private var errorLabel: NSTextField?
@@ -69,34 +52,12 @@ public final class GlyphOverflowView: ScreenSaverView {
         // full-resolution buffer resident.
         metalLayer.maximumDrawableCount = 2
         metalLayer.isOpaque = true
-        // Deliberately no background colour. A Metal layer has no contents a
-        // CPU snapshot can draw — its picture lives in a drawable the window
-        // server composites — so `CALayer.render(in:)` draws only its
-        // background, and a black one paints over the poster underneath. With
-        // none, a snapshot falls through to the poster while the live drawable
-        // still covers it completely on screen.
-        metalLayer.backgroundColor = nil
+        metalLayer.backgroundColor = NSColor.black.cgColor
         // Resize instantly with the view instead of animating, which would
         // otherwise show a stretched frame during display changes.
         metalLayer.actions = ["bounds": NSNull(), "position": NSNull(), "contents": NSNull()]
 
-        posterLayer.contentsGravity = .resizeAspectFill
-        posterLayer.masksToBounds = true
-        posterLayer.backgroundColor = NSColor.black.cgColor
-        posterLayer.actions = ["bounds": NSNull(), "position": NSNull(),
-                               "contents": NSNull()]
-        if let poster = GlyphOverflowView.posterImage {
-            posterLayer.contents = poster
-        }
-
-        let container = CALayer()
-        container.backgroundColor = NSColor.black.cgColor
-        container.actions = ["bounds": NSNull(), "position": NSNull(),
-                             "sublayers": NSNull()]
-        container.addSublayer(posterLayer)
-        container.addSublayer(metalLayer)
-
-        layer = container
+        layer = metalLayer
         wantsLayer = true
 
         NotificationCenter.default.addObserver(
@@ -105,36 +66,6 @@ public final class GlyphOverflowView: ScreenSaverView {
 
         rebuildRenderer()
         updateDrawableSize()
-    }
-
-    /// The still frame, read once from the bundle that holds it.
-    ///
-    /// The same picture the screen-saver list is offered as `thumbnail.png`,
-    /// at a size worth looking at when the view is large.
-    private static let posterImage: CGImage? = {
-        guard let url = ResourceLocator.url(forResource: "poster", withExtension: "jpg")
-                ?? ResourceLocator.url(forResource: "thumbnail@2x", withExtension: "png"),
-              let source = NSImage(contentsOf: url),
-              let data = source.tiffRepresentation,
-              let rep = NSBitmapImageRep(data: data)
-        else { return nil }
-        return rep.cgImage
-    }()
-
-    /// Both sublayers fill the backing layer.
-    ///
-    /// Called from every place the view's size can change rather than from
-    /// `layout()` alone: a view that is snapshotted without ever being laid
-    /// out — which is exactly what a screen-saver list does — would otherwise
-    /// have a poster of zero size, and a zero-sized layer draws nothing.
-    private func layoutLayers() {
-        posterLayer.frame = bounds
-        metalLayer.frame = bounds
-    }
-
-    public override func layout() {
-        super.layout()
-        layoutLayers()
     }
 
     @objc private func settingsChanged() {
@@ -203,7 +134,6 @@ public final class GlyphOverflowView: ScreenSaverView {
     //   3. the layer needs an explicit contentsScale or Retina renders blurry
 
     private func updateDrawableSize() {
-        layoutLayers()
         var size = bounds.size
 
         // Trap 1: empty bounds. Fall back to the screen we are on.
