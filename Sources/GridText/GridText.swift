@@ -402,9 +402,11 @@ enum GridText {
                 grid[column, row] = Cell(emphasis: Float(min(1, fade)), letter: -1)
                 continue
             }
-            // A space belongs to the word and holds its cell blank. Leaving it
-            // to the rain instead — which is what this used to do — puts code
-            // falling through the gaps between words.
+            // A space belongs to the word and holds its cell blank, which
+            // clears the code out of the gaps between words and at either end
+            // of the phrase. The message is the whole line, spaces included:
+            // that separation is what makes it read as something laid over the
+            // rain rather than as glyphs that happen to spell something.
             if character.isWhitespace {
                 grid[column, row] = Cell(emphasis: Float(min(1, fade)), letter: Cell.blank)
                 continue

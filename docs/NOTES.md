@@ -1294,6 +1294,16 @@ in most conditions; what was wrong was that only one of them knew the rule.
 Spaces are cells like any other, and each of these was a place where they were
 treated as a special case that did not need to obey the rules.
 
+**A trailing space never arrived at all.** The fix below stopped an unwritten
+space from showing — and a phrase finishes as soon as its *letters* have
+landed, because a space draws nothing for a drop to reveal. Writing stops at
+finishing, so the last space, which is always still under the drop at that
+moment, stayed unwritten for ever and its cell was never cleared. The message
+ended with code falling right up against its last letter. The spaces are
+settled after the letters now, each one as soon as no drop is standing in it:
+the message is the whole line, spaces included, and the gaps at its ends are
+what separate it from the code around it.
+
 **A space was shown before its drop arrived.** `rainWritten` gave an unwritten
 space full brightness — the thinking being that a space has nothing to show, so
 nothing is lost by showing it. But a space *is* a hole in the rain, and one

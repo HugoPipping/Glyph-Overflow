@@ -1190,6 +1190,31 @@ check("and the phrase is all rain glyphs while it corrupts",
       corruptSpaceGrid.cells.filter { $0.emphasis > 0.01 && $0.letter == -1 }.count == 3,
       "code cells: \(corruptSpaceGrid.cells.filter { $0.emphasis > 0.01 && $0.letter == -1 }.count)")
 
+// The message is the whole line, spaces included — so the gaps at its ends
+// have to arrive, and a phrase finishes as soon as its *letters* land. The
+// trailing space is always the one still under the drop at that moment, so it
+// is settled afterwards: once the drop has moved off it, never while it is
+// standing there.
+var trailingConfig = cursorConfig
+trailingConfig.messages = "AB "
+let trailingDirector = GridTextDirector(config: trailingConfig, now: { moment(12, 0) })
+trailingDirector.observe(cursors: rain(cursorAt: nil), columns: gridSize, time: 0)
+var tt = 6.0
+for row in 0..<gridSize {
+    tt += 0.05
+    trailingDirector.observe(cursors: rainAcross(row: row), columns: gridSize, time: tt)
+    _ = trailingDirector.grid(columns: gridSize, rows: gridSize, time: tt,
+                              screenAspect: 1.6, indexOfCharacter: index)
+}
+// The sweep has gone; nothing is standing on the trailing space now.
+tt += 0.05
+trailingDirector.observe(cursors: rain(cursorAt: nil), columns: gridSize, time: tt)
+let settled = trailingDirector.grid(columns: gridSize, rows: gridSize, time: tt,
+                                    screenAspect: 1.6, indexOfCharacter: index)
+check("a trailing space clears its cell once the drop has left it",
+      settled.cells.contains { $0.emphasis > 0.01 && $0.letter == GridText.Cell.blank },
+      "no blank cell in a phrase that ends in a space")
+
 check("a space no drop has reached yet shows nothing",
       spaceFades.count == 2 && spaceFades[0] == 1 && spaceFades[1] == 0,
       "showing \(spaceFades)")

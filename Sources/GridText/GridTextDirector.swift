@@ -1319,6 +1319,9 @@ final class GridTextDirector {
                     .union(writtenClockCells())
                 advanceWriting(&phrase, avoiding: taken, time: time)
             } else {
+                // The letters have landed; the gaps that separate them from
+                // the code around them are settled afterwards.
+                settleSpaces(&phrase, time: time)
                 advanceWiping(&phrase, time: time)
             }
             active[index] = phrase
@@ -1561,6 +1564,33 @@ final class GridTextDirector {
         return (0..<count).map { offset in
             (Int((startColumn + (vertical ? 0 : Double(offset))).rounded()),
              Int((startRow + (vertical ? Double(offset) : 0)).rounded()))
+        }
+    }
+
+    /// Give a written phrase the gaps that separate it from the code around it.
+    ///
+    /// A phrase finishes as soon as its **letters** have landed: a space draws
+    /// nothing, so there is nothing for a drop to reveal and waiting for one
+    /// would leave the phrase apparently finished with its timer refusing to
+    /// start. But writing stops at finishing, so a space that had not been
+    /// reached by then — the trailing one, always, since the drop is still on
+    /// it when the last letter lands — stayed unwritten for ever, and an
+    /// unwritten cell shows nothing. The message ended with code falling right
+    /// up against its last letter.
+    ///
+    /// So the spaces are settled afterwards, and only where no drop is
+    /// standing. That is the whole of the care needed here: blanking a cell a
+    /// drop is currently in is what punches a hole in the rain, and waiting a
+    /// frame for it to move on costs nothing.
+    private func settleSpaces(_ phrase: inout ActivePhrase, time: Double) {
+        guard phrase.finishedAt != nil else { return }
+        guard phrase.writtenAt.contains(where: { $0 == nil }) else { return }
+        let positions = cells(for: phrase.text, placement: phrase.placement,
+                              vertical: phrase.vertical)
+        for (offset, cell) in positions.enumerated() where offset < phrase.writtenAt.count {
+            guard phrase.writtenAt[offset] == nil, phrase.isSpace(offset) else { continue }
+            guard !isCursor(column: cell.column, row: cell.row) else { continue }
+            phrase.writtenAt[offset] = time
         }
     }
 
