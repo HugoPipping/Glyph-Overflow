@@ -1268,6 +1268,27 @@ business writing a letter, unless the delay is nought and "the moment it moves
 on" is now. The clock in glyph space anchors the same way and had the same
 correction.
 
+## The same bug survived its own fix
+
+**A cursor is G *and* B.** G carries the cursor flag; B says the column has
+been switched on. The intro sweeps columns into life one at a time, but the
+raindrop pass computes a cursor for every cell whether or not its column is
+showing anything — so during the sweep there are cursors in columns that are
+still black, and a phrase anchored to one of them is written by a drop nobody
+can see.
+
+That was found and fixed once. It was fixed in `debugRaindropCursors`, which
+only the tests call, and the live readback went on reading G alone — the rule
+having been written down twice, in two places, with a comment explaining it
+attached to the copy that was already right. The symptom came back exactly as
+described the first time: sometimes the first message is written before any
+rain has fallen.
+
+There is one function now, `isCursor`, called by both readbacks, and the rule
+is checked directly rather than through a rendered frame — because a frame
+check would not have caught this. Both paths produced correct-looking frames
+in most conditions; what was wrong was that only one of them knew the rule.
+
 ## Three ways a space went wrong
 
 Spaces are cells like any other, and each of these was a place where they were

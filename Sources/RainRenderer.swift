@@ -2529,19 +2529,7 @@ final class RainRenderer {
                               from: MTLRegionMake2D(0, 0, texture.width, texture.height),
                               mipmapLevel: 0)
         }
-        // G carries the cursor flag and B says whether the column has been
-        // switched on yet; see the raindrop pass. Both are needed.
-        //
-        // G alone was a ghost. The intro sweeps columns into life one at a
-        // time, but the raindrop pass computes a cursor for every cell whether
-        // or not its column is showing anything — so during the sweep there
-        // are cursors in columns that are still black, and text anchored to
-        // one of them was written by a drop nobody could see. The first
-        // message appeared letter by letter with nothing falling through it.
-        let flags = (0..<count).map {
-            Self.halfExceedsHalf(pixels[$0 * 4 + 1])
-                && Self.halfExceedsHalf(pixels[$0 * 4 + 2])
-        }
+        let flags = (0..<count).map { Self.isCursor(pixels, at: $0) }
         return (texture.width, texture.height, flags)
     }
 
@@ -2590,6 +2578,24 @@ final class RainRenderer {
         bits >= 0x3800 && bits < 0x8000
     }
 
+    /// Whether one cell of the raindrop state holds a cursor anybody can see.
+    ///
+    /// G carries the cursor flag and B says whether the column has been
+    /// switched on yet, and **both** are needed. G alone is a ghost: the
+    /// intro sweeps columns into life one at a time, but the raindrop pass
+    /// computes a cursor for every cell whether or not its column is showing
+    /// anything, so during the sweep there are cursors in columns that are
+    /// still black. Text anchored to one of them is written by a drop nobody
+    /// can see — the first message appearing letter by letter with nothing
+    /// falling through it.
+    ///
+    /// One function, used by both readbacks. It was fixed once before, in the
+    /// debug path only, and the live path went on reading G alone: the same
+    /// bug survived its own fix because the rule was written down twice.
+    static func isCursor(_ pixels: [UInt16], at cell: Int) -> Bool {
+        halfExceedsHalf(pixels[cell * 4 + 1]) && halfExceedsHalf(pixels[cell * 4 + 2])
+    }
+
     private func makeCursorReadback() {
         let d = MTLTextureDescriptor.texture2DDescriptor(
             pixelFormat: Self.stateFormat, width: numColumns, height: numRows,
@@ -2610,8 +2616,7 @@ final class RainRenderer {
                               from: MTLRegionMake2D(0, 0, readback.width, readback.height),
                               mipmapLevel: 0)
         }
-        // G carries the cursor flag; see the raindrop pass.
-        let flags = (0..<count).map { Self.halfExceedsHalf(pixels[$0 * 4 + 1]) }
+        let flags = (0..<count).map { Self.isCursor(pixels, at: $0) }
         cursorLock.lock()
         cursorFlagsStorage = flags
         cursorLock.unlock()

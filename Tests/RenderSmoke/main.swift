@@ -106,6 +106,49 @@ for version in ["classic", "3d", "megacity", "neomatrixology", "operator", "nigh
 }
 
 print("")
+print("— what counts as a cursor —")
+//
+// The rule the text director is fed. G is the cursor flag, B says the column
+// has been switched on; both are needed, because during the intro sweep the
+// raindrop pass computes cursors for columns that are still black. A phrase
+// anchored to one of those is written by a drop nobody can see — the first
+// message appearing with no rain falling through it.
+//
+// This is checked as a rule rather than through a rendered frame because it
+// was got wrong in a way a frame check would not catch: it was fixed in the
+// debug readback and left broken in the live one, the two having written the
+// same rule down twice.
+do {
+    let high: UInt16 = 0x3C00   // 1.0
+    let low: UInt16 = 0x0000    // 0.0
+    func pixel(g: UInt16, b: UInt16) -> [UInt16] { [low, g, b, low] }
+
+    checks += 1
+    if RainRenderer.isCursor(pixel(g: high, b: low), at: 0) {
+        failures += 1
+        print("✗ a cursor in a column that is still dark counts as a cursor")
+    } else {
+        print("✓ a cursor in a column that is still dark is not one")
+    }
+
+    checks += 1
+    if RainRenderer.isCursor(pixel(g: high, b: high), at: 0) {
+        print("✓ and a cursor in a column that is lit is")
+    } else {
+        failures += 1
+        print("✗ a real cursor was not recognised")
+    }
+
+    checks += 1
+    if RainRenderer.isCursor(pixel(g: low, b: high), at: 0) {
+        failures += 1
+        print("✗ a lit column with no cursor counts as one")
+    } else {
+        print("✓ and a lit column with no cursor is not one")
+    }
+}
+
+print("")
 print("— intro sweep (regression: uninitialised state textures) —")
 // Early frames are the dangerous ones: that is when a garbage "activated"
 // flag would blow the whole screen out.
