@@ -123,11 +123,22 @@ The glyph artwork derives from fonts by George Douros, Robert Pfeffer and
 Teague Chrystie; the distance fields are encoded with Viktor Chlumsky's
 msdfgen. Full attribution is in [LICENSE](LICENSE).
 
+**Claude Opus 5** wrote nearly all of the code in here. This is a vibe-coded
+project: months of conversation — try that, no, look at it running, that's
+wrong for this reason — with Anthropic's model at the keyboard and me deciding
+what it should be. [docs/NOTES.md](docs/NOTES.md) is the record of how that
+went, including the parts that went badly.
+
 ## Licence
 
 MIT, © 2026 Hugo Pipping, over Rezmason's MIT, © 2018. Both notices travel
 with any copy — they are inside the bundles as well as in the archive. See
 [LICENSE](LICENSE).
+
+Published **as-is**, for free. There are bugs left in it and corners that
+never got polished — it is a screensaver made for the pleasure of making one,
+not a product with a support queue behind it. It runs, it has been used daily
+on the Mac it was built on, and that is the whole of the promise.
 
 An unofficial fan project. Not affiliated with, endorsed by, or connected to
 Warner Bros. or the makers of the films.

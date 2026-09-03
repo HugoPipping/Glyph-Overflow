@@ -5,6 +5,11 @@ Copyright (c) 2026 Hugo Pipping
 This work is a native macOS port of Rezmason's Matrix:
 https://github.com/Rezmason/matrix
 
+Nearly all of the code was written by Claude Opus 5 (Anthropic), directed
+conversationally by the copyright holder. It is given away as-is: expect
+bugs and unpolished corners, and read the warranty disclaimer below as
+meaning exactly what it says.
+
     MIT License
 
     Copyright (c) 2018 Rezmason

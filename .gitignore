@@ -5,3 +5,6 @@ reference/
 
 # Release archives are kept on disk but are too large for the repo.
 releases/
+
+# The agent's own permission list: this machine's paths, nobody else's business.
+.claude/settings.local.json

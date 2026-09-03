@@ -3,6 +3,10 @@
 Digital rain for macOS. Two things are in this folder, and you can use either
 or both.
 
+Free, MIT licensed, and given away as-is — there are bugs left in it and
+corners that never got polished. Nearly all of the code was written by Claude
+Opus 5, directed conversationally.
+
 Requires **macOS 14 or later**. Whichever archive this came from says which
 Macs it runs on: the plain one is Apple Silicon, the one marked `universal`
 runs on Apple Silicon and Intel alike.

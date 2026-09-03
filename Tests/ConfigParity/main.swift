@@ -320,6 +320,17 @@ let intentionalDeviations: [String: (field: String, why: String)] = [
 // MARK: - Run
 
 let referencePath = FileManager.default.currentDirectoryPath + "/reference/js/config.js"
+
+// The reference is a checkout of Rezmason's repo beside this one, and it is
+// gitignored — so in a fresh clone it simply is not there. That is not a
+// failure, it is a test that cannot be run, and `make test` should not go red
+// over a missing optional dependency. Missing checkout skips; a checkout that
+// is present and unreadable still fails, because then something is wrong.
+guard FileManager.default.fileExists(atPath: referencePath) else {
+    print("SKIPPED: no reference checkout at ./reference — "
+          + "git clone https://github.com/Rezmason/matrix reference")
+    exit(0)
+}
 guard let reference = ReferenceConfig(configJSPath: referencePath) else {
     print("FAILED: could not load reference config.js")
     exit(1)
