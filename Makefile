@@ -30,7 +30,7 @@ INSTALLDIR := $(HOME)/Library/Screen Savers
 # 0.58.0 archive with a 0.57.0 app inside it — because the app happened to be
 # built already and the saver did not. The stamp's name carries the version,
 # so a bump means a file that does not exist yet, which rebuilds both bundles.
-VERSION := 0.62.2
+VERSION := 1.0.0
 VERSION_STAMP := $(BUILD)/.version-$(VERSION)
 
 SWIFT_SRC  := $(shell find Sources -name '*.swift')
