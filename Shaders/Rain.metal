@@ -283,7 +283,6 @@ constant float kindBlank = 2.0;
 constant float kindGlyph = 3.0;
 constant float kindClockOffset = 3.0;
 
-static inline bool cellIsWritten(float kind) { return kind > 0.5; }
 static inline bool cellIsClock(float kind) { return kind > 3.5; }
 /// What the cell is, with the clock offset taken back off.
 static inline float cellKind(float kind) {

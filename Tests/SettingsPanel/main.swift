@@ -988,13 +988,25 @@ check("and below the icons, which are Finder's own window",
       "level \(DesktopWallpaper.level.rawValue) vs icons at "
         + "\(Int(CGWindowLevelForKey(.desktopIconWindow)))")
 
+// The windows come back in whatever order AppKit holds them, and the screens
+// in whatever order the system lists them, so the two have to be compared
+// without regard to order. A Set would say that in one word — but CGRect only
+// conforms to Hashable from macOS 15, and this deploys to 14, so a Set of
+// rects is an availability hole on the oldest OS we claim to support (and a
+// hard error the day the Swift 6 language mode is switched on). Sorting into
+// a fixed order needs nothing but Equatable, which CGRect has always had.
+func inReadingOrder(_ frames: [NSRect]) -> [NSRect] {
+    frames.sorted { ($0.minX, $0.minY) < ($1.minX, $1.minY) }
+}
+
 if DesktopWallpaper.start() {
     let wallpaperWindows = NSApp.windows.filter { $0.level == DesktopWallpaper.level }
     check("it is running", DesktopWallpaper.isRunning)
     check("one window per display", wallpaperWindows.count == NSScreen.screens.count,
           "\(wallpaperWindows.count) windows for \(NSScreen.screens.count) screens")
     check("each covers its whole display",
-          Set(wallpaperWindows.map(\.frame)) == Set(NSScreen.screens.map(\.frame)),
+          inReadingOrder(wallpaperWindows.map(\.frame))
+              == inReadingOrder(NSScreen.screens.map(\.frame)),
           "frames \(wallpaperWindows.map(\.frame))")
     check("the mouse goes straight through to the desktop",
           wallpaperWindows.allSatisfy(\.ignoresMouseEvents))

@@ -88,7 +88,6 @@ final class LayersWindow: NSObject, NSWindowDelegate {
 
         var y: CGFloat = 760 - 44
         let labelX: CGFloat = 20
-        let labelWidth: CGFloat = 160
         let controlX: CGFloat = 190
 
         @discardableResult
