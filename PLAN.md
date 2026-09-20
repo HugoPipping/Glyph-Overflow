@@ -3,7 +3,7 @@
 A standalone, offline macOS screensaver: a **full, faithful native port** of
 [Rezmason's Matrix](https://github.com/Rezmason/matrix) (MIT, © 2018 Rezmason).
 
-**Target:** macOS 14+, Apple Silicon (a universal build is published too). Swift + Metal. No network access at runtime.
+**Target:** macOS 11+ (compiles that far back; only ever run on 27), Apple Silicon (a universal build is published too). Swift + Metal. No network access at runtime.
 
 ---
 

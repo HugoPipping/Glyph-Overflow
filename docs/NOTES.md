@@ -11,7 +11,7 @@ milestones.
 
 ## Requirements
 
-- macOS 14+ (developed on macOS 26 Tahoe)
+- macOS 11+ in principle, macOS 27 in practice (see the note on the floor below)
 - Xcode with the Metal Toolchain component:
   ```bash
   xcodebuild -downloadComponent MetalToolchain
@@ -19,6 +19,34 @@ milestones.
 
 There is no `.xcodeproj` — the `Makefile` drives `swiftc` and the Metal compiler
 directly. That keeps the build to one readable file.
+
+### Where the floor actually is
+
+`DEPLOY := 14.0` sat in the Makefile from the first week of the port and was
+never examined; 14 was simply the version of the day. When Xcode 26.6 arrived
+it warned that a `Set<CGRect>` in the settings-panel tests needed macOS 15,
+which raised the obvious question — is 14 even the right number?
+
+The compiler can answer it. Typecheck every source file at descending
+targets and the first thing to break is `GlyphSetWindow`'s open panel at
+10.15: `allowedContentTypes` and `UTType.image` are both macOS 11. At 11, 12,
+13 and 14 the whole tree, app target included, compiles with no errors at
+all. So the floor the code really has is **11.0**, three versions below what
+was being claimed.
+
+One thing nearly hid it. The shaders were compiled `-std=metal3.0`, and a
+Metal 3 library needs macOS 13 to load — so an `LSMinimumSystemVersion` of 11
+would have shipped a bundle whose metallib could not open on the very systems
+it invited. `Rain.metal` turns out to use nothing newer than 2.3 and compiles
+clean there, so the standard came down to `macos-metal2.3` to match. The
+frame it renders is byte-for-byte identical to the 3.0 one — same MD5 on a
+capture at the same timestamp — so nothing about the picture changed.
+
+Worth being clear about what this is: a compile-time claim. Nothing older
+than the build machine has ever been run, and there are no `#available`
+guards anywhere in the codebase, so the compiler's availability checking is
+the only thing standing between old systems and a crash. It says 11 works.
+Only macOS 27 is actually known to.
 
 ## Building a release
 

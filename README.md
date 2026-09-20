@@ -16,7 +16,13 @@ it can change again.
 
 ## Install
 
-Requires **macOS 14 or later**. Two archives are published:
+Requires **macOS 11 or later** — in theory. That is the oldest version the
+code can be built against: every API in it exists on Big Sur, and the
+compiler agrees. It has only ever been *run* on macOS 27, which is the one
+Mac it was made on. Anything older is an honest claim rather than a tested
+one, so if it fails on yours, that is worth an issue.
+
+Two archives are published:
 
 | Download | For |
 |---|---|

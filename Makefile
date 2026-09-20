@@ -17,7 +17,18 @@ NAME      := GlyphOverflow
 # the build path stays space-free and the pretty name is applied on the way out.
 # Same approach as APPNAME below.
 SAVERNAME := Glyph Overflow
-DEPLOY    := 14.0
+# The oldest macOS this is allowed to claim.
+#
+# 14.0 was inherited from the start of the port and never examined. The
+# compiler is the one that actually knows: typechecking every source file at
+# descending targets, the first thing to break is GlyphSetWindow's open panel
+# at 10.15 — `allowedContentTypes` and `UTType.image` are macOS 11. Everything
+# else in here is older than that, so 11.0 is the floor the code really has.
+#
+# This is a claim, not a measurement. Nothing below the machine it is built on
+# has ever been run; see the note in README.md, which says so plainly rather
+# than implying a test that never happened.
+DEPLOY    := 11.0
 BUILD     := build
 BUNDLE    := $(BUILD)/$(NAME).saver
 INSTALLDIR := $(HOME)/Library/Screen Savers
@@ -66,7 +77,10 @@ all: $(BUNDLE)
 
 $(BUILD)/air/%.air: Shaders/%.metal
 	@mkdir -p $(BUILD)/air
-	xcrun -sdk macosx metal -O -std=metal3.0 -c $< -o $@
+# metal3.0 would need macOS 13 to load, which would put the floor above what
+# the Swift code needs. The shader uses nothing newer than 2.3 — it compiles
+# clean there — so the standard follows DEPLOY down rather than holding it up.
+	xcrun -sdk macosx metal -O -std=macos-metal2.3 -c $< -o $@
 
 $(BUILD)/default.metallib: $(AIR)
 	@mkdir -p $(BUILD)

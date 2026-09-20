@@ -7,9 +7,14 @@ Free, MIT licensed, and given away as-is — there are bugs left in it and
 corners that never got polished. Nearly all of the code was written by Claude
 Opus 5, directed conversationally.
 
-Requires **macOS 14 or later**. Whichever archive this came from says which
-Macs it runs on: the plain one is Apple Silicon, the one marked `universal`
-runs on Apple Silicon and Intel alike.
+Requires **macOS 11 or later**, with a caveat worth stating plainly: 11 is
+the oldest version the code compiles against, not a version anybody has run
+it on. It is built and used on macOS 27, and that is the only setup it is
+known to work on. Older ones should work and have never been tried.
+
+Whichever archive this came from says which Macs it runs on: the plain one is
+Apple Silicon, the one marked `universal` runs on Apple Silicon and Intel
+alike.
 
 ---
 
