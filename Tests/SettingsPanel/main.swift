@@ -79,8 +79,9 @@ check("three popups", popups.count == 3,
 // moved to the 3D window, plus four the original had all along and nobody had
 // put a control on — film grain, glow size, head brightness and render scale —
 // less the ripple speed, which went to the Ripples window with the rest of the
-// ripple settings when there came to be six of them.
-check("fourteen sliders", sliders.count == 14, "found \(sliders.count)")
+// ripple settings when there came to be six of them. Sixteen since the main
+// rain's own colour arrived from deep-matrix: Main rain colour, and its hue.
+check("sixteen sliders", sliders.count == 16, "found \(sliders.count)")
 check("an editable value field for every slider", valueFields.count == sliders.count,
       "\(valueFields.count) fields for \(sliders.count) sliders")
 // Every slider in every other window carries one of these. This page had none

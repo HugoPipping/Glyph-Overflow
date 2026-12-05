@@ -60,7 +60,7 @@ Not in scope: Agent Hunter / the lab, Christmas, Aqua Code, the One (poke), the 
 - Hugo's Mac mini: clone at `~/Claude/Glyph Overflow/Glyph-Overflow`; the web fork beside it at
   `~/Claude/Glyph Overflow/deep-matrix-reference` (branch deep-matrix, reference only, never pushed).
   Rezmason's original for ConfigParity at `Glyph-Overflow/reference` (gitignored).
-- **Phase 1, the colour system: written.** Not yet built (Xcode's licence/Metal toolchain pending).
+- **Phase 1, the colour system: done.** Built and tested on Hugo's Mac (Xcode via DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer; xcode-select still points at the CLT). Tint off: captures byte-identical to before. Baseline `make test` was all green; GridText's "heights of their own" clock check is random and fails now and then on both.
 
 ### Phase 1: how the tint is built here
 - `Rain.metal`: `rainFragment`'s body is `rainLight()`; `rainTintFragment` draws light and tint at
@@ -94,5 +94,4 @@ Not in scope: Agent Hunter / the lab, Christmas, Aqua Code, the One (poke), the 
   yet. The dive (chosen glyph's colour) and Agent Hunter will.
 
 ## Next step
-Build (`make`, `make test` baseline was not possible before the code went in: Xcode arrived
-later), capture frames with each colour on, `make run-app`, commit, push, test. Then phase 2.
+Phase 1 pushed (e3f0ac9, test fix after). Next: phase 2, the look tweaks.
