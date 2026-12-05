@@ -256,14 +256,17 @@ struct MatrixConfig {
     /// A sheet in front, usually large and out of focus.
     var frontLayer = false
 
-    var layer1Scale: Double = 1.7
-    var layer1Brightness: Double = 0.55
-    var layer1FallSpeed: Double = 0.6
-    var layer1Drops: Double = 1.3
+    // deep-matrix's defaults (Hugo, 30 Oct): the middle sheet at three times
+    // the columns, dimmer, slower and sparser; the back sheet at six. They
+    // were 1.7, 0.55, 0.6 and 1.3, and 2.8.
+    var layer1Scale: Double = 3
+    var layer1Brightness: Double = 0.47
+    var layer1FallSpeed: Double = 0.41
+    var layer1Drops: Double = 1.42
     var layer1CycleSpeed: Double = 0.7
     var layer1Blur: Double = 0
 
-    var layer2Scale: Double = 2.8
+    var layer2Scale: Double = 6
     var layer2Brightness: Double = 0.32
     var layer2FallSpeed: Double = 0.38
     var layer2Drops: Double = 1.6
@@ -276,6 +279,14 @@ struct MatrixConfig {
     var frontDrops: Double = 2.2
     var frontCycleSpeed: Double = 1.2
     var frontBlur: Double = 0.6
+
+    /// How much the nearer layers' glyphs cover the rain behind them, once
+    /// there is a sheet behind: a lit glyph's strokes wholly, a fading one
+    /// less. 0 adds every layer's light together, the film's own look. From
+    /// deep-matrix, where Hugo made it 1, opaque, the default.
+    var glyphOpacity: Double = 1
+    /// The same for the sheet in front (`layer0` on the web), on its own.
+    var layer0Opacity: Double = 0.6
 
     /// True when anything beyond the main sheet is being drawn.
     var hasExtraLayers: Bool { layer1On || layer2On || frontLayer }
@@ -633,6 +644,11 @@ struct MatrixConfig {
     //   space is what makes CRT filters look muddy rather than dim; see the
     //   note above the picture blur, which makes the same argument at length.
 
+    /// Film grain over the finished picture, 0 to 1. Off means no pass at all.
+    var filmGrain: Double = 0
+    /// How big a grain is, in screen pixels.
+    var filmGrainSize: Double = 1.5
+
     /// Show the whole effect. Off means the pass is not even encoded.
     var crt = false
     /// Scales every part of the effect at once, for taste without ten edits.
@@ -666,6 +682,12 @@ struct MatrixConfig {
     /// scanline and the gap above stays black; a bright one blooms across the
     /// gap until the scanlines all but disappear.
     var crtBeamBloom: Double = 0.5
+    /// The tube on its side: the scanlines run down the screen, as on some of
+    /// the film's monitors, and the mask, jitter, roll and static turn with them.
+    var crtVertical = false
+    /// Ribbed glass, 0 to 1: each scanline a little cylinder lens, drawing the
+    /// picture in toward its middle with a glint along each ridge.
+    var crtLens: Double = 0
 
     /// "none" · "aperture" · "slot" · "dot" — the phosphor layout.
     ///
@@ -729,6 +751,11 @@ struct MatrixConfig {
     var crtNoiseSize: Double = 2
     /// Losing horizontal sync: whole scanlines start late, 0 to 1.
     var crtJitter: Double = 0
+    /// How tall a band of lines that start late together is, in pixels.
+    ///
+    /// Apart from the scanlines, so a fine fraying and coarse lines can be had
+    /// at once. One frays every row on its own; higher tears in thicker strips.
+    var crtJitterHeight: Double = 1
     /// The three guns landing in slightly different places, 0 to 1.
     ///
     /// Worth knowing before turning it up: the default palette is monochrome

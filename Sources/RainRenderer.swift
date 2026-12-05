@@ -63,11 +63,10 @@ struct RainUniforms {
     var legibilityPad: Float = 0
 
     var layerBrightness: Float = 1
-    /// Was `layerBlur`, and then briefly the depth-of-field pass's yardstick.
-    /// Neither reaches the shader now: a sheet's blur is done to the whole
-    /// sheet afterwards, in `encodeBlurredSheet`, and the per-glyph blur of the
-    /// volumetric mode is applied inside the cell as it always was.
-    var layerPad1: Float = 0
+    /// How much this sheet's glyphs cover what is behind them rather than
+    /// adding to it (deep-matrix's `glyphOpacity`). 0 adds, as the film's own
+    /// rain does. The slot was `layerBlur` once, then a pad.
+    var glyphOpacity: Float = 0
     var pad2: Float = 0
     var pad3: Float = 0
 
@@ -167,6 +166,9 @@ struct CRTUniformsSwift {
     /// fixed step each frame; a float count of seconds would lose its footing
     /// after a few hours of a screensaver being left on.
     var frameIndex: UInt32 = 0
+    var jitterHeight: Float = 1
+    var vertical: Int32 = 0
+    var lens: Float = 0
 }
 
 /// Must match `struct MirrorUniforms` in Rain.metal.
@@ -372,6 +374,9 @@ final class RainRenderer {
         let isMain: Bool
         /// The sheet's own colour, hue and how much (see `Tint`).
         let tint: SIMD4<Float>
+        /// How much its glyphs cover what is behind them; 0 adds its light to
+        /// it. Drawn with the "over" blend when above 0.
+        var opacity: Float = 0
 
         // Ping-ponged state, indexed by tick parity.
         var intro: [MTLTexture] = []
@@ -502,6 +507,11 @@ final class RainRenderer {
     /// The rain drawn into its light and its tint at once, and the colouring
     /// passes that read the tint. Built only while `tintOn`.
     private let rainTintPipeline: MTLRenderPipelineState?
+    /// The same, drawn over what is behind rather than added to it, for a
+    /// sheet whose glyphs cover (see `RainLayer.opacity`).
+    private let rainCoverPipeline: MTLRenderPipelineState
+    private let rainTintCoverPipeline: MTLRenderPipelineState?
+    private let sheetCompositeCoverPipeline: MTLRenderPipelineState
     private let tintHighPassPipeline: MTLRenderPipelineState?
     private let paletteTintPipeline: MTLRenderPipelineState?
     private let backgroundTintPipeline: MTLRenderPipelineState?
@@ -530,6 +540,12 @@ final class RainRenderer {
     /// encoded at all — an effect nobody asked for should cost nothing.
     private let crtPipeline: MTLRenderPipelineState?
     private let crtGlowPipeline: MTLRenderPipelineState?
+    /// Film grain, the last pass of all. Nil, and never encoded, at 0.
+    private let grainPipeline: MTLRenderPipelineState?
+    /// What everything else draws into while the grain is on.
+    private var grainSource: MTLTexture?
+    /// The grain's own clock, in frames of the rain, so it holds still at 0.
+    private var grainFrame: Double = 0
     /// The finished image, before the tube gets hold of it. Without the CRT
     /// pass the colour pass writes straight to the drawable, as it always has.
     private var crtSource: MTLTexture?
@@ -874,6 +890,7 @@ final class RainRenderer {
         // Pipelines.
         func pipeline(_ vertexName: String, _ fragmentName: String,
                       format: MTLPixelFormat, additiveBlend: Bool = false,
+                      overBlend: Bool = false,
                       tintAttachment: Bool = false) -> MTLRenderPipelineState? {
             guard let vf = library.makeFunction(name: vertexName),
                   let ff = library.makeFunction(name: fragmentName) else {
@@ -894,19 +911,22 @@ final class RainRenderer {
                 d.colorAttachments[0].destinationRGBBlendFactor = .one
                 d.colorAttachments[0].destinationAlphaBlendFactor = .one
             }
-            if tintAttachment {
-                // The tint, beside the light and blended the same way, so it
-                // is added up exactly as the light is.
-                d.colorAttachments[1].pixelFormat = format
-                if additiveBlend {
-                    d.colorAttachments[1].isBlendingEnabled = true
-                    d.colorAttachments[1].rgbBlendOperation = .add
-                    d.colorAttachments[1].alphaBlendOperation = .add
-                    d.colorAttachments[1].sourceRGBBlendFactor = .one
-                    d.colorAttachments[1].sourceAlphaBlendFactor = .one
-                    d.colorAttachments[1].destinationRGBBlendFactor = .one
-                    d.colorAttachments[1].destinationAlphaBlendFactor = .one
-                }
+            // The tint, beside the light and blended the same way, so it is
+            // added up — or covered — exactly as the light is.
+            let attachments = tintAttachment ? [0, 1] : [0]
+            for i in attachments {
+                let a = d.colorAttachments[i]!
+                a.pixelFormat = format
+                guard additiveBlend || overBlend else { continue }
+                a.isBlendingEnabled = true
+                a.rgbBlendOperation = .add
+                a.alphaBlendOperation = .add
+                a.sourceRGBBlendFactor = .one
+                a.sourceAlphaBlendFactor = .one
+                // Over: what is drawn hides what is there by its alpha, its
+                // cover. The light is already multiplied by it.
+                a.destinationRGBBlendFactor = overBlend ? .oneMinusSourceAlpha : .one
+                a.destinationAlphaBlendFactor = overBlend ? .oneMinusSourceAlpha : .one
             }
             return try? device.makeRenderPipelineState(descriptor: d)
         }
@@ -946,7 +966,11 @@ final class RainRenderer {
               let p19 = pipeline("counterVertex", "counterFragment",
                                  format: Self.screenFormat, additiveBlend: true),
               let p20 = pipeline("screenVertex", "clickWaveFragment",
-                                 format: Self.screenFormat)
+                                 format: Self.screenFormat),
+              let p21 = pipeline("rainVertex", "rainFragment",
+                                 format: Self.outputFormat, overBlend: true),
+              let p22 = pipeline("screenVertex", "sheetCompositeCoverFragment",
+                                 format: Self.outputFormat, overBlend: true)
         else {
             RainRenderer.fail("pipeline creation failed"); return nil
         }
@@ -959,6 +983,8 @@ final class RainRenderer {
         sheetBlurPipeline = p17; sheetCompositePipeline = p18
         counterPipeline = p19
         wavePipeline = p20
+        rainCoverPipeline = p21
+        sheetCompositeCoverPipeline = p22
 
         // The colour system's pipelines, only when something asks for a
         // colour and the palette is what colours the rain (the stripes, the
@@ -969,6 +995,9 @@ final class RainRenderer {
             rainTintPipeline = pipeline("rainVertex", "rainTintFragment",
                                         format: Self.outputFormat, additiveBlend: true,
                                         tintAttachment: true)
+            rainTintCoverPipeline = pipeline("rainVertex", "rainTintFragment",
+                                             format: Self.outputFormat, overBlend: true,
+                                             tintAttachment: true)
             tintHighPassPipeline = pipeline("screenVertex", "bloomTintHighPassFragment",
                                             format: Self.outputFormat)
             paletteTintPipeline = pipeline("screenVertex", "paletteTintFragment",
@@ -977,11 +1006,13 @@ final class RainRenderer {
                                               format: Self.screenFormat)
         } else {
             rainTintPipeline = nil
+            rainTintCoverPipeline = nil
             tintHighPassPipeline = nil
             paletteTintPipeline = nil
             backgroundTintPipeline = nil
         }
-        tintOn = rainTintPipeline != nil && tintHighPassPipeline != nil
+        tintOn = rainTintPipeline != nil && rainTintCoverPipeline != nil
+            && tintHighPassPipeline != nil
             && paletteTintPipeline != nil && backgroundTintPipeline != nil
         if config.anyLayerTint && endEffectNow == .palette && !tintOn {
             RainRenderer.fail("the colour system could not be built; showing the palette's colours")
@@ -1001,6 +1032,14 @@ final class RainRenderer {
         } else {
             crtPipeline = nil
             crtGlowPipeline = nil
+        }
+        if config.filmGrain > 0 {
+            grainPipeline = pipeline("screenVertex", "grainFragment", format: Self.screenFormat)
+            if grainPipeline == nil {
+                RainRenderer.fail("the film grain could not be built; showing the picture without it")
+            }
+        } else {
+            grainPipeline = nil
         }
 
         // No depth buffer, deliberately.
@@ -1101,7 +1140,23 @@ final class RainRenderer {
                                                     hue: config.layer0TintHue)))
         }
 
+        // Which sheets cover what is behind them (deep-matrix's opacity). The
+        // main rain and the sheets behind cover by Opacity once there is a
+        // sheet behind to cover; the sheet in front by its own, always.
+        let covers = !config.volumetric && (config.layer1On || config.layer2On)
+        let opacity = covers ? RainRenderer.unit(config.glyphOpacity) : 0
+        for layer in built { layer.opacity = opacity }
+        if config.frontLayer, let front = built.last, !front.isMain {
+            front.opacity = RainRenderer.unit(config.layer0Opacity)
+        }
+
         layers = built
+    }
+
+    /// A setting's share, clamped to 0–1 where it is used: the boxes take
+    /// anything, and a NaN is nothing.
+    private static func unit(_ value: Double) -> Float {
+        value.isFinite ? Float(max(0, min(1, value))) : 0
     }
 
     private func makeStateTextures() -> Bool {
@@ -1698,6 +1753,7 @@ final class RainRenderer {
         // the half-size target, which is what `sheetTargets` are.
         let cellPixels = Double(sheetTargets.first?.width ?? 1) / Double(max(1, layer.columns))
         encodeBlurredPass(radius: Double(layer.blur) * RainRenderer.sheetBlurCells * cellPixels,
+                          covers: layer.opacity > 0,
                           into: output, commandBuffer: commandBuffer) { encoder in
             draw(layer, encoder)
         }
@@ -1724,6 +1780,7 @@ final class RainRenderer {
     /// full-size pass — and if it ever shows, the answer is to draw a band at
     /// full size when its radius is small.
     private func encodeBlurredPass(radius blurRadius: Double,
+                                   covers: Bool = false,
                                    into output: MTLTexture,
                                    commandBuffer: MTLCommandBuffer,
                                    draw: (MTLRenderCommandEncoder) -> Void) {
@@ -1734,8 +1791,12 @@ final class RainRenderer {
         let tint: (source: MTLTexture, scratch: MTLTexture, into: MTLTexture,
                    pipeline: MTLRenderPipelineState)? =
             sheetTintTargets.count == 2 && tintOn && rainTint != nil
-                && rainTintPipeline != nil
-            ? (sheetTintTargets[0], sheetTintTargets[1], rainTint!, rainTintPipeline!) : nil
+                && rainTintPipeline != nil && rainTintCoverPipeline != nil
+            ? (sheetTintTargets[0], sheetTintTargets[1], rainTint!,
+               covers ? rainTintCoverPipeline! : rainTintPipeline!) : nil
+        // A sheet whose glyphs cover is laid over the rain by its own blurred
+        // cover; one that does not is added to it.
+        let composite = covers ? sheetCompositeCoverPipeline : sheetCompositePipeline
 
         // Sharp, at half size.
         let pass = MTLRenderPassDescriptor()
@@ -1750,7 +1811,8 @@ final class RainRenderer {
             pass.colorAttachments[1].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
         }
         if let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: pass) {
-            encoder.setRenderPipelineState(tint?.pipeline ?? rainPipeline)
+            encoder.setRenderPipelineState(tint?.pipeline
+                                           ?? (covers ? rainCoverPipeline : rainPipeline))
             draw(encoder)
             encoder.endEncoding()
         }
@@ -1773,7 +1835,7 @@ final class RainRenderer {
                    commandBuffer: commandBuffer)
 
         // And in it goes, scaled back up by the sampler on the way.
-        screenPass(sheetCompositePipeline, target: output, textures: [source], load: .load,
+        screenPass(composite, target: output, textures: [source], load: .load,
                    uniforms: nil, uniformsLength: 0, commandBuffer: commandBuffer)
 
         if let tint {
@@ -1785,7 +1847,7 @@ final class RainRenderer {
                        load: .dontCare, uniforms: &down,
                        uniformsLength: MemoryLayout<SheetBlurUniformsSwift>.stride,
                        commandBuffer: commandBuffer)
-            screenPass(sheetCompositePipeline, target: tint.into, textures: [tint.source],
+            screenPass(composite, target: tint.into, textures: [tint.source],
                        load: .load, uniforms: nil, uniformsLength: 0,
                        commandBuffer: commandBuffer)
         }
@@ -1922,6 +1984,7 @@ final class RainRenderer {
         u.cycleSpeed = Float(config.cycleSpeed) * layer.cycleSpeedScale
         u.raindropLength = Float(config.raindropLength) * layer.dropLengthScale
         u.layerBrightness = layer.brightness
+        u.glyphOpacity = layer.opacity
         if !layer.isMain {
             // Faux 3D is flat sheets; the volumetric machinery belongs to the
             // main one, and asking for layers switches it off anyway.
@@ -1935,9 +1998,13 @@ final class RainRenderer {
     private var uniformsForFrame = RainUniforms()
 
     /// Renders one frame into `target`.
-    private func encode(into target: MTLTexture,
+    private func encode(into finalTarget: MTLTexture,
                         commandBuffer: MTLCommandBuffer,
                         time: Float) {
+        // With film grain on, everything below draws into a buffer of its own
+        // and the grain is laid over it on the way to the screen.
+        let grainInto = grainTarget(like: finalTarget)
+        let target = grainInto ?? finalTarget
         uniforms.time = time
         uniforms.tick = Float(tick)
         paletteUniforms.time = time
@@ -2099,25 +2166,46 @@ final class RainRenderer {
         // the far end for no reason.
         let sharpBand = (lo: -1.0, hi: config.nearBlurFrom, fade: fade)
 
-        // Every sharp sheet into the same buffer. One encoder rather than one
-        // pass each: the blending is additive, so there is nothing to resolve
-        // between them — and for the same reason the order they arrive in does
-        // not matter, which is what lets the blurred ones be pulled out and
-        // added back afterwards.
-        if let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: rainPass) {
-            encoder.setRenderPipelineState(tint != nil ? rainTintPipeline! : rainPipeline)
-            for layer in layers where layer.blur <= 0 {
+        // Every sheet, furthest first. Sharp ones that follow each other share
+        // an encoder; a blurred one is drawn, blurred and laid in on its own.
+        //
+        // The order matters now. It used not to — the blending was additive,
+        // so the blurred sheets were pulled out and added back afterwards —
+        // but a sheet whose glyphs cover (deep-matrix's opacity) hides only
+        // what has been drawn before it, so the stack is drawn back to front.
+        var sharp: MTLRenderCommandEncoder?
+        var cleared = false
+        func openSharp() -> MTLRenderCommandEncoder? {
+            if let sharp { return sharp }
+            for i in tint != nil ? [0, 1] : [0] {
+                rainPass.colorAttachments[i].loadAction = cleared ? .load : .clear
+            }
+            cleared = true
+            sharp = commandBuffer.makeRenderCommandEncoder(descriptor: rainPass)
+            return sharp
+        }
+        for layer in layers {
+            if layer.blur <= 0 {
+                guard let encoder = openSharp() else { continue }
+                let covers = layer.opacity > 0
+                encoder.setRenderPipelineState(tint != nil
+                    ? (covers ? rainTintCoverPipeline! : rainTintPipeline!)
+                    : (covers ? rainCoverPipeline : rainPipeline))
                 draw(layer, into: encoder,
                      slice: nearBlurActive && layer.isMain ? sharpBand : nil)
+            } else {
+                // Cleared first, if nothing has been, so it lands on black.
+                if !cleared { _ = openSharp() }
+                sharp?.endEncoding()
+                sharp = nil
+                encodeBlurredSheet(layer, into: output, commandBuffer: commandBuffer) {
+                    draw($0, into: $1)
+                }
             }
-            encoder.endEncoding()
         }
-
-        for layer in layers where layer.blur > 0 {
-            encodeBlurredSheet(layer, into: output, commandBuffer: commandBuffer) {
-                draw($0, into: $1)
-            }
-        }
+        if !cleared { _ = openSharp() }
+        sharp?.endEncoding()
+        sharp = nil
 
         if !bands.isEmpty, let main = layers.first(where: { $0.isMain }) {
             // Measured against the target the blur happens in, which is half
@@ -2287,8 +2375,49 @@ final class RainRenderer {
             encodeCRT(into: target, commandBuffer: commandBuffer, time: time, showing: showing)
         }
 
+        // --- the film it was shot on ---
+        if let grainInto {
+            encodeGrain(from: grainInto, into: finalTarget, commandBuffer: commandBuffer)
+        }
+
         lastFrameTime = time
         tick += 1
+    }
+
+    // MARK: - Film grain
+
+    /// The buffer the picture is drawn into while the grain is on, or nil.
+    private func grainTarget(like target: MTLTexture) -> MTLTexture? {
+        guard grainPipeline != nil else { return nil }
+        if let existing = grainSource, existing.width == target.width,
+           existing.height == target.height {
+            return existing
+        }
+        grainSource = makeRenderTarget(width: target.width, height: target.height,
+                                       format: Self.screenFormat)
+        return grainSource
+    }
+
+    private func encodeGrain(from source: MTLTexture, into target: MTLTexture,
+                             commandBuffer: MTLCommandBuffer) {
+        guard let grainPipeline else { return }
+        // A whole new grain each frame of the rain's clock: it runs at the
+        // animation speed, as the web's does, and holds still at 0.
+        grainFrame += max(0, config.animationSpeed)
+        var u = SIMD3<Float>(Float(max(0, config.filmGrain)),
+                             Float(max(0.5, config.filmGrainSize)),
+                             Float((floor(grainFrame) * 7.31).truncatingRemainder(dividingBy: 1000)))
+        let pass = MTLRenderPassDescriptor()
+        pass.colorAttachments[0].texture = target
+        pass.colorAttachments[0].loadAction = .dontCare
+        pass.colorAttachments[0].storeAction = .store
+        guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: pass) else { return }
+        encoder.setRenderPipelineState(grainPipeline)
+        // Three floats, packed as the shader's struct has them.
+        withUnsafeBytes(of: &u) { encoder.setFragmentBytes($0.baseAddress!, length: 12, index: 0) }
+        encoder.setFragmentTexture(source, index: 0)
+        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+        encoder.endEncoding()
     }
 
     // MARK: - The screen itself
@@ -2526,6 +2655,10 @@ final class RainRenderer {
         u.noiseSize = Float(c.crtNoiseSize)
         u.frameIndex = UInt32(truncatingIfNeeded: tick)
         u.jitter = Float(c.crtJitter) * faults
+        u.jitterHeight = Float(max(1, c.crtJitterHeight))
+        u.vertical = c.crtVertical ? 1 : 0
+        // Glass in front of the raster, so it goes with the lines.
+        u.lens = Float(max(0, c.crtLens)) * raster
         u.rgbShift = Float(c.crtRGBShift) * faults
         u.ambient = Float(c.crtAmbient) * faults
         return u

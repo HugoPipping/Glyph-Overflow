@@ -83,12 +83,10 @@ struct RainUniforms {
     float legibilityPad;   // keeps the scalar count even; see RainUniforms.swift
 
     float layerBrightness;  // this sheet of rain, relative to the main one
-    // How far out of focus a sheet is no longer travels here: it is done to
-    // the whole sheet after the fact, so only Swift needs to know it.
-    // Was `layerBlur`, and then briefly the depth-of-field pass's yardstick.
-    // Neither reaches the shader now: a sheet's blur is done to the whole sheet
-    // afterwards, and the per-glyph blur is back inside the cell.
-    float _layerPad1;
+    // How much this sheet's glyphs cover what is behind them, rather than
+    // adding to it: deep-matrix's glyphOpacity. 0 adds every layer's light,
+    // as the film's own rain does. (The slot was layerBlur once, then a pad.)
+    float glyphOpacity;
     float _pad2;
     float _pad3;
 
@@ -917,11 +915,25 @@ static inline float4 rainLight(RainVaryings in,
         return float4(debug, 1.0);
     }
 
+    // How much of what is behind this glyph it covers, carried in alpha for
+    // the "over" blend (from deep-matrix): its strokes hide what is there and
+    // the space between them stays clear. Wholly while it can be clearly seen,
+    // however dim its layer — measured after the contrast, since a fading
+    // glyph goes dark well before its drop does — and see-through only in the
+    // last of its fading. 0 with the opacity off, which the additive blend
+    // ignores anyway.
+    float cover = 0.0;
+    if (u.glyphOpacity > 0.0) {
+        float shows = saturate(max(brightness.r, brightness.g)
+                               / max(u.layerBrightness, 1e-4));
+        cover = u.glyphOpacity * symbol.r * smoothstep(0.0, 0.4, shows);
+    }
+
     // The share last, after `getBrightness` has done its thresholds and curves.
     // Splitting a column's light between two passes only works if the split is
     // of the *light* — halving something on its way into a threshold would
     // change what the threshold does, and the two halves would not add back up.
-    return float4(brightness.rg * symbol.r, brightness.b * symbol.g, 0.0) * in.share;
+    return float4(brightness.rg * symbol.r, brightness.b * symbol.g, cover) * in.share;
 }
 
 fragment float4 rainFragment(RainVaryings in [[stage_in]],
@@ -996,7 +1008,8 @@ fragment RainTintOut rainTintFragment(RainVaryings in [[stage_in]],
     out.light = rainLight(in, u, raindropState, symbolState, effectState, glyphMSDF,
                           glintMSDF, baseTexture, glintTexture, messageMSDF, clockMSDF,
                           effect);
-    out.tint = float4(cellTint(effect, t) * (out.light.r + out.light.g), 0.0);
+    // The light's own cover, so the tint is covered exactly as the light is.
+    out.tint = float4(cellTint(effect, t) * (out.light.r + out.light.g), out.light.a);
     return out;
 }
 
@@ -1154,8 +1167,13 @@ struct HighPassUniforms {
 
 /// What the high pass keeps of one channel. Shared with the tint's high pass,
 /// which has to keep of the tint exactly what this keeps of the light.
+///
+/// Eased in below the threshold rather than cut there (deep-matrix's bloom):
+/// with a hard cut, a whole screen of glow crossing the threshold switched the
+/// bloom off everywhere in one frame.
 static inline float highPassed(float x, float threshold) {
-    return x < threshold ? 0.0 : x;
+    if (threshold <= 0.0) { return x; }
+    return x * smoothstep(0.0, threshold, x);
 }
 
 fragment float4 bloomHighPassFragment(ScreenVaryings in [[stage_in]],
@@ -1568,6 +1586,13 @@ fragment float4 sheetCompositeFragment(ScreenVaryings in [[stage_in]],
     return float4(tex.sample(linearSampler, in.uv).rgb, 0.0);
 }
 
+/// Lays a finished sheet over the rain, its glyphs covering what is behind
+/// them by their own (blurred) cover, as a sharp sheet's do.
+fragment float4 sheetCompositeCoverFragment(ScreenVaryings in [[stage_in]],
+                                            texture2d<float> tex [[texture(0)]]) {
+    return tex.sample(linearSampler, in.uv);
+}
+
 // MARK: - Background picture
 //
 // Not in the original. The `image` effect there multiplies a picture *by* the
@@ -1798,7 +1823,18 @@ struct CRTUniforms {
     float rgbShift;
     float ambient;
     uint frameIndex;        // whole frames; see the static, below
+    float jitterHeight;     // pixels: how tall a band that starts late together is
+    int vertical;           // 1: the tube on its side, lines running down the screen
+    float lens;             // ribbed glass, 0…1
 };
+
+/// The screen's x and y in the tube's own frame, and back: swapped when it is
+/// on its side. Everything along or across the lines turns with them — the
+/// mask, jitter, roll, static and lensing — while the curve, corners and
+/// vignette look as before, because they are symmetric in the swap.
+static inline float2 tubeFrame(float2 v, int vertical) {
+    return vertical != 0 ? v.yx : v;
+}
 
 /// Phosphor persistence.
 ///
@@ -1888,12 +1924,20 @@ fragment float4 crtFragment(ScreenVaryings in [[stage_in]],
     // proportion brings them back inside it. Without it the corners fall off
     // the image and go black, which is the more convincing look and the reason
     // both are offered.
-    float2 p = in.uv;
+    //
+    // Worked out in the tube's own frame, where its lines run along x; `readAt`
+    // turns a point on the face back into a texture read. Turned on its side
+    // only when asked, so the usual tube runs exactly as it always has.
+    const int vertical = u.vertical;
+    float2 size = tubeFrame(u.outputSize, vertical);
+    float2 bulge = tubeFrame(u.warp, vertical);
+    float2 pixel = tubeFrame(in.position.xy, vertical);
+    float2 p = tubeFrame(in.uv, vertical);
     if (u.fill > 0.5) {
-        float zoom = 1.0 / (1.0 + max(u.warp.x, u.warp.y));
+        float zoom = 1.0 / (1.0 + max(bulge.x, bulge.y));
         p = (p - 0.5) * zoom + 0.5;
     }
-    float2 uv = crtWarp(p, u.warp);
+    float2 uv = crtWarp(p, bulge);
 
     // Off the face of the tube: the surround, not the picture.
     float2 edge = abs(uv - 0.5) * 2.0;
@@ -1904,7 +1948,7 @@ fragment float4 crtFragment(ScreenVaryings in [[stage_in]],
     float2 inner = max(edge - (1.0 - radius), 0.0);
     float cornerCut = length(inner / max(radius, 0.0001));
 
-    float2 texel = 1.0 / max(u.outputSize, float2(1.0));
+    float2 texel = 1.0 / max(size, float2(1.0));
     float softness = max(texel.x, texel.y) * 2.0;
     float onScreen = (1.0 - smoothstep(1.0 - softness, 1.0 + softness, outside))
                    * (1.0 - smoothstep(1.0 - softness * 2.0, 1.0, cornerCut));
@@ -1916,7 +1960,9 @@ fragment float4 crtFragment(ScreenVaryings in [[stage_in]],
     // than changing it after the fact. Whole scanlines shift together, because
     // that is what losing horizontal sync does — the line starts late.
     float2 sampleUV = uv;
-    float rasterLine = floor(uv.y * u.outputSize.y / max(u.scanSpacing, 1.0));
+    // Bands this many pixels tall start late together: one is every row on its
+    // own, a fine fraying. Apart from the scanlines, so both can be had at once.
+    float rasterLine = floor(uv.y * size.y / max(u.jitterHeight, 1.0));
     if (u.jitter > 0.0) {
         float wander = randTime(float2(rasterLine, rasterLine * 0.37), u.time) - 0.5;
         // Squared, so most lines barely move and the occasional one tears well
@@ -1924,21 +1970,46 @@ fragment float4 crtFragment(ScreenVaryings in [[stage_in]],
         sampleUV.x += wander * abs(wander) * u.jitter * 0.16;
     }
 
+    // Where the raster's lines are. Measured from a pixel's middle, not its
+    // edge: fragment positions sit on half pixels, so at exactly 2 px apart
+    // every pixel would fall halfway between a line's middle and its gap and
+    // all come out the same grey. Now a line's middle lands on a pixel at any
+    // whole spacing.
+    float line = uv.y * size.y - 0.5;
+
+    // --- lensing: ribbed glass, a cylinder lens along each line ---
+    //
+    // Each band's picture is drawn in toward its middle and pinched at its
+    // edges by a share of the band's own height, so it is faint on fine lines
+    // and plain on coarse ones. Red and blue bend a little more and less than
+    // green, and each ridge catches a glint on its upper shoulder.
+    float bend = 0.0;
+    float ridge = 0.0;
+    if (u.lens > 0.0) {
+        float spacing = max(u.scanSpacing, 1.0);
+        float phase = fract(line / spacing) - 0.5;
+        bend = -sin(2.0 * M_PI_F * phase) / (2.0 * M_PI_F) * spacing * u.lens * 0.9 / size.y;
+        ridge = pow(max(0.0, cos(2.0 * M_PI_F * (phase + 0.15))), 8.0) * 0.18 * u.lens;
+    }
+    float2 read = tubeFrame(sampleUV + float2(0.0, bend), vertical);
+
     // --- the image, with its afterglow ---
     float3 current;
-    if (u.rgbShift > 0.0) {
+    if (u.rgbShift > 0.0 || u.lens > 0.0) {
         // The three guns landing in slightly different places. On a monochrome
         // palette this makes coloured fringes rather than the misconvergence it
         // is imitating, which is why it is off unless asked for.
         float spread = u.rgbShift * 0.006;
         current = float3(
-            decodeSRGB(tex.sample(linearSampler, sampleUV + float2(spread, 0)).rgb).r,
-            decodeSRGB(tex.sample(linearSampler, sampleUV).rgb).g,
-            decodeSRGB(tex.sample(linearSampler, sampleUV - float2(spread, 0)).rgb).b);
+            decodeSRGB(tex.sample(linearSampler,
+                tubeFrame(sampleUV + float2(spread, bend * 1.12), vertical)).rgb).r,
+            decodeSRGB(tex.sample(linearSampler, read).rgb).g,
+            decodeSRGB(tex.sample(linearSampler,
+                tubeFrame(sampleUV + float2(-spread, bend * 0.88), vertical)).rgb).b);
     } else {
-        current = decodeSRGB(tex.sample(linearSampler, sampleUV).rgb);
+        current = decodeSRGB(tex.sample(linearSampler, read).rgb);
     }
-    float3 trail = glowTex.sample(linearSampler, sampleUV).rgb;
+    float3 trail = glowTex.sample(linearSampler, read).rgb;
     // Only the part of the trail that the current frame does not already
     // account for gets the glow's own colour. With a white tint this is exactly
     // `trail`, so following the palette costs nothing.
@@ -1953,7 +2024,6 @@ fragment float4 crtFragment(ScreenVaryings in [[stage_in]],
     // separates a tube from a picture of stripes laid over the image: a dim
     // line sits thin inside its scanline and the gap above stays black, while a
     // bright one blooms across the gap until the raster all but disappears.
-    float line = uv.y * u.outputSize.y;
     float offCentre = abs(fract(line / max(u.scanSpacing, 1.0)) - 0.5) * 2.0;
     float luma = dot(color, float3(0.2126, 0.7152, 0.0722));
     float width = mix(0.32, 3.0, saturate(luma) * u.beamBloom + (1.0 - u.beamBloom) * 0.25);
@@ -1967,8 +2037,10 @@ fragment float4 crtFragment(ScreenVaryings in [[stage_in]],
     // --- the phosphor mask ---
     //
     // On real pixels, and paid back at its own exact mean.
-    color *= crtMask(in.position.xy, u.maskKind, u.maskPitch, u.maskStrength);
+    color *= crtMask(pixel, u.maskKind, u.maskPitch, u.maskStrength);
     color *= crtMaskGain(u.maskKind, u.maskStrength);
+    // The glint multiplies, so black stays black.
+    color *= 1.0 + ridge;
 
     // --- the glass and the room ---
     float fromCentre = length((uv - 0.5) * 2.0);
@@ -2054,7 +2126,7 @@ fragment float4 crtFragment(ScreenVaryings in [[stage_in]],
 
         // One texel per grain, aimed at the texel's centre so the tile lands on
         // whole texels however far across the screen the grain is.
-        float2 tileUV = (floor(in.position.xy / cell) + 0.5) / 64.0;
+        float2 tileUV = (floor(pixel / cell) + 0.5) / 64.0;
         float value = noiseTile.sample(tileSampler, tileUV).r;
         float n01 = fract(value + float(u.frameIndex) * 0.6180339887498949);
 
@@ -2095,4 +2167,49 @@ fragment float4 crtFragment(ScreenVaryings in [[stage_in]],
     }
 
     return float4(encodeSRGB(max(color, 0.0)), 1.0);
+}
+
+// MARK: - Film grain
+
+struct GrainUniforms {
+    float amount;
+    float grainSize;   // screen pixels
+    float seed;        // a whole new grain each frame of the rain's clock
+};
+
+static inline float grainHash(float2 p) {
+    p = fract(p * float2(443.897, 441.423));
+    p += dot(p, p.yx + 19.19);
+    return fract((p.x + p.y) * p.x);
+}
+
+/// Value noise: random values on a lattice a grain apart, blended smoothly, so
+/// a grain has a soft edge rather than a square one.
+static inline float grainNoise(float2 p, float seed) {
+    float2 cell = floor(p);
+    float2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float a = grainHash(cell + seed);
+    float b = grainHash(cell + float2(1, 0) + seed);
+    float c = grainHash(cell + float2(0, 1) + seed);
+    float d = grainHash(cell + float2(1, 1) + seed);
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+
+/// Grain over the finished picture: soft-edged and monochrome, strongest in the
+/// mid-tones and faint over black, so the dark between the drops stays dark.
+/// The last thing drawn, over the tube as well, because it is on the film.
+fragment float4 grainFragment(ScreenVaryings in [[stage_in]],
+                              constant GrainUniforms &u [[buffer(0)]],
+                              texture2d<float> tex [[texture(0)]]) {
+    float3 color = tex.sample(linearSampler, in.uv).rgb;
+    // Two octaves, summed and centred on zero, for a less regular grain
+    float2 p = in.position.xy / max(u.grainSize, 0.5);
+    float n = (grainNoise(p, u.seed) + grainNoise(p * 2.03 + 17.0, u.seed) * 0.5) / 1.5 - 0.5;
+    float luma = dot(color, float3(0.2126, 0.7152, 0.0722));
+    // Most where the picture is mid-lit; a little over black, so it still reads as film
+    float weight = mix(0.3, 1.0, saturate(luma * 4.0)) * (1.0 - 0.5 * saturate(luma - 0.5));
+    // Value noise clusters near its middle, so it is stretched back out to read as grain
+    color += n * 2.5 * u.amount * 0.6 * weight;
+    return float4(max(color, 0.0), 1.0);
 }

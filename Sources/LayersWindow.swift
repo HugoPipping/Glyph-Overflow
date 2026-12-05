@@ -110,6 +110,21 @@ final class LayersWindow: NSObject, NSWindowDelegate {
             return field
         }
 
+        /// A slider on the same row as a switch, to its right.
+        func beside(_ title: String, key: String, tip: String) {
+            let x = controlX + 260
+            let name = NSTextField(labelWithString: title)
+            name.alignment = .right
+            name.frame = NSRect(x: x, y: y, width: 90, height: 20)
+            content.addSubview(name)
+            let control = ValueSlider(key: key, min: 0, max: 1, decimals: 2)
+                { [weak self] key, text in self?.sliderChanged(key, text) }
+            control.rowLabel = name
+            control.toolTip = tip
+            control.place(in: content, x: x + 98, y: y, width: 300)
+            rows.append(Row(key: key, control: control, columnsLabel: nil))
+        }
+
         let blurb = NSTextField(wrappingLabelWithString:
             "Flat sheets of rain behind and in front of the main one, each at its own "
             + "scale, brightness and speed. Sizes are multiples of the main column count, "
@@ -133,6 +148,11 @@ final class LayersWindow: NSObject, NSWindowDelegate {
         allCheck.toolTip = "Off draws none of them. Switching it back on brings back "
             + "whichever sheets were up before."
         content.addSubview(allCheck)
+        // Opacity for the whole stack, on the switch's own row.
+        let opacityTip = "How much the nearer layers' glyphs cover the rain behind them: a "
+            + "lit glyph's strokes wholly, a fading one less. 0 adds every layer's light "
+            + "together, as the film's own rain does."
+        beside("Opacity", key: "glyphOpacity", tip: opacityTip)
         y -= 38
 
         func sectionCheck(_ title: String, _ name: String, _ tip: String) -> NSButton {
@@ -215,6 +235,11 @@ final class LayersWindow: NSObject, NSWindowDelegate {
         func sheet(_ title: String, prefix: String, sizeKey: String, inFront: Bool,
                    check name: String, tip: String) -> NSButton {
             let check = sectionCheck(title, name, tip)
+            if inFront {
+                beside("Opacity", key: "layer0Opacity",
+                       tip: "How much its glyphs hide what's behind them. 0: their light adds "
+                          + "to it; 1: they cover it.")
+            }
             y -= 26
             // A sheet behind reaches twelve, where the knob is doing the work
             // a dense backdrop wants at a modest main grid; the box goes to
@@ -297,7 +322,9 @@ final class LayersWindow: NSObject, NSWindowDelegate {
             // doing anything — but it stays adjustable, so a stack can be set
             // up and then revealed rather than switched on and then fixed.
             var inUse: Bool
-            if row.key.hasPrefix("layer1") { inUse = config.layer1On }
+            if row.key == "glyphOpacity" { inUse = config.layer1On || config.layer2On }
+            else if row.key == "layer0Opacity" { inUse = config.frontLayer }
+            else if row.key.hasPrefix("layer1") { inUse = config.layer1On }
             else if row.key.hasPrefix("layer2") { inUse = config.layer2On }
             else { inUse = config.frontLayer }
             // A colour reaches the picture only through the palette, and a hue
@@ -341,6 +368,8 @@ final class LayersWindow: NSObject, NSWindowDelegate {
         case "frontDrops": return config.frontDrops
         case "frontCycleSpeed": return config.frontCycleSpeed
         case "frontBlur": return config.frontBlur
+        case "glyphOpacity": return config.glyphOpacity
+        case "layer0Opacity": return config.layer0Opacity
         case "layer0Tint": return config.layer0Tint
         case "layer0TintHue": return config.layer0TintHue
         case "layer1Tint": return config.layer1Tint

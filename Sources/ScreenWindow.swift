@@ -63,6 +63,11 @@ final class ScreenWindow: NSObject, NSWindowDelegate {
     private var noiseSlider: ValueSlider!
     private var noiseSizeSlider: ValueSlider!
     private var jitterSlider: ValueSlider!
+    private var jitterHeightSlider: ValueSlider!
+    private var verticalCheck: NSButton!
+    private var lensSlider: ValueSlider!
+    private var grainSlider: ValueSlider!
+    private var grainSizeSlider: ValueSlider!
     private var shiftSlider: ValueSlider!
     private var ambientSlider: ValueSlider!
 
@@ -100,7 +105,7 @@ final class ScreenWindow: NSObject, NSWindowDelegate {
             "crtMask": "none", "crtMaskStrength": "0.5", "crtBrightness": "1.05",
             "crtAfterglow": "0.8", "crtAfterglowColor": "0.25,1,0.35",
             "crtFlicker": "0.35", "crtRoll": "0", "crtRollSpeed": "0.2",
-            "crtNoise": "0.1", "crtNoiseSize": "2", "crtJitter": "0",
+            "crtNoise": "0.1", "crtNoiseSize": "2", "crtJitter": "0", "crtJitterHeight": "1",
             "crtRGBShift": "0", "crtAmbient": "0.35",
         ]),
         ("film monitor", [
@@ -110,7 +115,7 @@ final class ScreenWindow: NSObject, NSWindowDelegate {
             "crtMask": "aperture", "crtMaskPitch": "3", "crtMaskStrength": "0.35",
             "crtBrightness": "1", "crtAfterglow": "0.2", "crtAfterglowColor": "",
             "crtFlicker": "0.12", "crtRoll": "0", "crtRollSpeed": "0.2",
-            "crtNoise": "0", "crtNoiseSize": "2", "crtJitter": "0",
+            "crtNoise": "0", "crtNoiseSize": "2", "crtJitter": "0", "crtJitterHeight": "1",
             "crtRGBShift": "0", "crtAmbient": "0.15",
         ]),
         ("consumer TV", [
@@ -120,7 +125,8 @@ final class ScreenWindow: NSObject, NSWindowDelegate {
             "crtMask": "slot", "crtMaskPitch": "6", "crtMaskStrength": "0.5",
             "crtBrightness": "1.15", "crtAfterglow": "0.4", "crtAfterglowColor": "",
             "crtFlicker": "0.3", "crtRoll": "0.25", "crtRollSpeed": "0.12",
-            "crtNoise": "0.12", "crtNoiseSize": "2.5", "crtJitter": "0.05", "crtRGBShift": "0.15",
+            "crtNoise": "0.12", "crtNoiseSize": "2.5", "crtJitter": "0.05", "crtJitterHeight": "1",
+            "crtRGBShift": "0.15",
             "crtAmbient": "0.3",
         ]),
         ("bad reception", [
@@ -130,8 +136,21 @@ final class ScreenWindow: NSObject, NSWindowDelegate {
             "crtMask": "slot", "crtMaskPitch": "6", "crtMaskStrength": "0.6",
             "crtBrightness": "1.2", "crtAfterglow": "0.5", "crtAfterglowColor": "",
             "crtFlicker": "0.8", "crtRoll": "0.8", "crtRollSpeed": "0.35",
-            "crtNoise": "0.35", "crtNoiseSize": "3", "crtJitter": "0.15", "crtRGBShift": "0.3",
+            "crtNoise": "0.35", "crtNoiseSize": "3", "crtJitter": "0.15", "crtJitterHeight": "1",
+            "crtRGBShift": "0.3",
             "crtAmbient": "0.45",
+        ]),
+        // A quiet one, from the web, where it is the tube as it comes: fine
+        // lines two pixels apart, a deep vignette and a touch of fringing.
+        ("Adrian's CRT", [
+            "crtCurvature": "0.08", "crtFillScreen": "true", "crtCorner": "0",
+            "crtVignette": "1", "crtBezel": "1",
+            "crtScanlineSpacing": "2", "crtScanlineStrength": "0.55", "crtBeamBloom": "0.08",
+            "crtMask": "none", "crtMaskStrength": "0.5", "crtBrightness": "1.79",
+            "crtAfterglow": "0.1", "crtAfterglowColor": "",
+            "crtFlicker": "0", "crtRoll": "0", "crtRollSpeed": "0.2",
+            "crtNoise": "0", "crtNoiseSize": "2", "crtJitter": "0.01", "crtJitterHeight": "2",
+            "crtRGBShift": "0.1", "crtAmbient": "0",
         ]),
     ]
     static let pickAPreset = "(choose a look)"
@@ -153,7 +172,7 @@ final class ScreenWindow: NSObject, NSWindowDelegate {
         // Two columns. One was taller than the screen it would be configured
         // on by the time the faults were added.
         window = EditableSheetWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 1080, height: 672),
+            contentRect: NSRect(x: 0, y: 0, width: 1080, height: 760),
             styleMask: [.titled, .closable], backing: .buffered, defer: false)
         window.title = "Screen"
         super.init()
@@ -179,7 +198,7 @@ final class ScreenWindow: NSObject, NSWindowDelegate {
     }
 
     private func build() {
-        form = FormLayout(width: 1080, height: 672, target: self,
+        form = FormLayout(width: 1080, height: 760, target: self,
                           action: #selector(changed(_:))) { [weak self] key, text in
             self?.sliderChanged(key, text)
         }
@@ -191,7 +210,7 @@ final class ScreenWindow: NSObject, NSWindowDelegate {
         showCheck.toolTip = "Off costs nothing: the pass is not even encoded."
         presetPopup = form.popup("Look", [ScreenWindow.pickAPreset], "crtPresetPopup")
         presetPopup.toolTip = "Sets every control here at once, as a place to start from. "
-            + "The four at the top are built in; anything you save yourself is listed below "
+            + "The five at the top are built in; anything you save yourself is listed below "
             + "them."
         let made = form.buttons([(title: "Save as…", identifier: "crtSaveButton"),
                                  (title: "Delete", identifier: "crtDeleteButton")])
@@ -200,7 +219,7 @@ final class ScreenWindow: NSObject, NSWindowDelegate {
         saveButton.toolTip = "Saves every setting in this window under a name of your own. "
             + "Only these settings, so the look can be dropped onto any rain."
         deleteButton.toolTip = "Removes the look chosen above. Only your own can be removed; "
-            + "the four built in ones stay."
+            + "the five built in ones stay."
         strengthSlider = form.slider("Strength", "crtStrength", min: 0, max: 1)
         strengthSlider.toolTip = "Scales the whole effect, so it can be taken down without "
             + "ten separate edits. Brightness and the mask's pitch are left alone \u{2014} "
@@ -238,6 +257,15 @@ final class ScreenWindow: NSObject, NSWindowDelegate {
         beamSlider.toolTip = "How far a bright line spills across the gap above it. This is "
             + "most of what separates a tube from a picture of stripes: a dim line stays "
             + "thin, a bright one blooms until the raster all but disappears."
+        verticalCheck = right.check("Vertical lines", "crtVerticalCheck")
+        verticalCheck.toolTip = "Turns the tube on its side, so the scanlines run down the "
+            + "screen, as on some of the monitors in the film. The mask, jitter, rolling bar "
+            + "and static turn with them."
+        lensSlider = right.slider("Lensing", "crtLens", min: 0, max: 1)
+        lensSlider.toolTip = "Each scanline acts as a little cylinder of glass: the picture "
+            + "is drawn in toward its middle and pinched at its edges, with a glint along "
+            + "each ridge and a touch of colour fringing. It grows with the lines, so it is "
+            + "faint at a fine spacing and plain on coarse ones. 0 none."
         maskPopup = right.popup("Phosphor mask", ScreenWindow.masks, "crtMaskPopup")
         maskPopup.toolTip = "Aperture grille is Sony's vertical stripe, and the only one of "
             + "the three that survives a 1080p display. Slot is a television's staggered "
@@ -271,6 +299,19 @@ final class ScreenWindow: NSObject, NSWindowDelegate {
         rollSpeedSlider = form.slider("Bar speed", "crtRollSpeed", min: 0.01, max: 2)
         rollSpeedSlider.toolTip = "Screen heights per second."
 
+        // Not the tube's: the film it was shot on. Here because this is the
+        // window for what the picture is seen through, and it works with the
+        // tube off as well as on.
+        form.gap()
+        form.heading("Film")
+        grainSlider = form.slider("Film grain", "filmGrain", min: 0, max: 1)
+        grainSlider.toolTip = "Grain over the whole picture, like old film, with or without "
+            + "the tube. Strongest in the mid-tones, faint over black. It moves at the "
+            + "animation speed. 0 none, and costs nothing."
+        grainSizeSlider = form.slider("Grain (px)", "filmGrainSize", min: 0.5, max: 8,
+                                      decimals: 1)
+        grainSizeSlider.toolTip = "How big the grains are, in screen pixels."
+
         right.gap()
         faultsCheck = right.heading("Faults in the signal", check: "on", "crtFaultsCheck")
         right.note("Not what a working tube does — what a tired one, or a poor cable, "
@@ -286,6 +327,11 @@ final class ScreenWindow: NSObject, NSWindowDelegate {
         jitterSlider.toolTip = "Losing horizontal hold: whole scanlines start late. Most "
             + "lines barely move and the occasional one tears well clear of the rest, "
             + "because a wobble on every line evenly reads as blur rather than as tearing."
+        jitterHeightSlider = right.slider("Band (px)", "crtJitterHeight", min: 1, max: 16,
+                                          decimals: 0)
+        jitterHeightSlider.toolTip = "How many pixel rows shake together. 1 frays each row on "
+            + "its own; higher tears in thicker strips. Apart from the scanlines, so both can "
+            + "be had at once."
         shiftSlider = right.slider("Colour fringing", "crtRGBShift", min: 0, max: 1)
         shiftSlider.toolTip = "The three guns landing in slightly different places. Worth "
             + "knowing: the default palette is monochrome green, and splitting the channels "
@@ -367,6 +413,11 @@ final class ScreenWindow: NSObject, NSWindowDelegate {
         noiseSlider.value = config.crtNoise
         noiseSizeSlider.value = config.crtNoiseSize
         jitterSlider.value = config.crtJitter
+        jitterHeightSlider.value = config.crtJitterHeight
+        grainSlider.value = config.filmGrain
+        grainSizeSlider.value = config.filmGrainSize
+        verticalCheck.state = config.crtVertical ? .on : .off
+        lensSlider.value = config.crtLens
         shiftSlider.value = config.crtRGBShift
         ambientSlider.value = config.crtAmbient
 
@@ -395,9 +446,10 @@ final class ScreenWindow: NSObject, NSWindowDelegate {
         form.inUse(fillCheck, tube && config.crtCurvature > 0)
 
         let raster = on && config.crtRaster
-        for slider in [spacingSlider, scanSlider, beamSlider, brightnessSlider] {
+        for slider in [spacingSlider, scanSlider, beamSlider, brightnessSlider, lensSlider] {
             slider?.isInUse = raster
         }
+        form.inUse(verticalCheck, raster)
         form.inUse(maskPopup, raster)
         let masked = raster && config.crtMask != "none"
         pitchSlider.isInUse = masked
@@ -412,6 +464,8 @@ final class ScreenWindow: NSObject, NSWindowDelegate {
             slider?.isInUse = faults
         }
         noiseSizeSlider.isInUse = faults && config.crtNoise > 0
+        jitterHeightSlider.isInUse = faults && config.crtJitter > 0
+        grainSizeSlider.isInUse = config.filmGrain > 0
 
         // The one row two groups share.
         form.inUse(tintPopup, (phosphor && config.crtAfterglow > 0)
@@ -480,6 +534,8 @@ final class ScreenWindow: NSObject, NSWindowDelegate {
             settings.set("crtPhosphor", phosphorCheck.state == .on ? nil : "false")
         case faultsCheck:
             settings.set("crtFaults", faultsCheck.state == .on ? nil : "false")
+        case verticalCheck:
+            settings.set("crtVertical", verticalCheck.state == .on ? "true" : nil)
         case fillCheck:
             // The default is on, so it is the *off* case that has to be stored.
             settings.set("crtFillScreen", fillCheck.state == .on ? nil : "false")

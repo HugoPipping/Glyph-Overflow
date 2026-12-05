@@ -60,7 +60,7 @@ Not in scope: Agent Hunter / the lab, Christmas, Aqua Code, the One (poke), the 
 - Hugo's Mac mini: clone at `~/Claude/Glyph Overflow/Glyph-Overflow`; the web fork beside it at
   `~/Claude/Glyph Overflow/deep-matrix-reference` (branch deep-matrix, reference only, never pushed).
   Rezmason's original for ConfigParity at `Glyph-Overflow/reference` (gitignored).
-- **Phase 1, the colour system: done.** Built and tested on Hugo's Mac (Xcode via DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer; xcode-select still points at the CLT). Tint off: captures byte-identical to before. Baseline `make test` was all green; GridText's "heights of their own" clock check is random and fails now and then on both.
+- **Phase 1, the colour system: done.** Built and tested on Hugo's Mac (Xcode via DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer; xcode-select still points at the CLT). Tint off: captures byte-identical to before. Baseline `make test` was all green. GridText's "at heights of their own" check failed once on this branch and passed five reruns here and three on the untouched baseline: it is random, not caused by the port.
 
 ### Phase 1: how the tint is built here
 - `Rain.metal`: `rainFragment`'s body is `rainLight()`; `rainTintFragment` draws light and tint at
@@ -86,6 +86,32 @@ Not in scope: Agent Hunter / the lab, Christmas, Aqua Code, the One (poke), the 
 - Tests: ConfigParity has a deep-matrix section (its config.js run in JavaScriptCore, christmas
   module inlined) for the tint keys; SettingsPanel counts 24 faux 3D sliders and checks their keys.
 
+- **Phase 2, part 1: done** (cover, sheet defaults, bloom ease-in, CRT additions, film grain).
+  Part 2, rings and waves of their own (a790004), next.
+
+### Phase 2: what is built here
+- Cover: `glyphOpacity` (1) is how much a faux 3D sheet's glyphs cover what is behind them;
+  `layer0Opacity` (0.6) the same for the sheet in front. Only with the faux 3D sheets on and not
+  volumetric (`covers` in `makeLayers`); 0 adds as before. `rainLight` returns the cover in alpha
+  (`glyphOpacity × symbol × smoothstep(0, 0.4, how lit)`), drawn with an "over" blend
+  (`rainCoverPipeline`, `rainTintCoverPipeline`, `sheetCompositeCoverPipeline`). Layers are now
+  drawn back to front; consecutive sharp ones share an encoder.
+- Sheet defaults as on the web (3aaa1f8): layer1 scale 3, brightness 0.47, fall 0.41, drops 1.42;
+  layer2 scale 6. Faux 3D window: "Opacity" beside the section switch, the front sheet's beside
+  its "In front" check (26 sliders).
+- Bloom high pass eases in below its threshold (`highPassed`: `x * smoothstep(0, t, x)`).
+- CRT (the web's tube came from here, so these are ports back): `crtJitterHeight` (band of rows
+  that start late together, 1; was the scanline spacing), `crtVertical` (the tube on its side:
+  `tubeFrame` swaps x/y for size, warp, pixel and uv; reads swap back), `crtLens` (ribbed glass,
+  0), scanlines measured from a pixel's middle (2 px lines show). Adrian's CRT is a built-in look
+  in the Screen window; Glyph Overflow's own CRT defaults are unchanged (the web's became Adrian's).
+  The dive parts of the web's CRT (rasterZoom/Share, painted lines) wait for phase 3.
+- Film grain: `filmGrain` (0), `filmGrainSize` (1.5): `grainFragment`, the last pass of all (the
+  picture draws into `grainSource` while it is on). Controls in the Screen window under "Film";
+  the main page's old "Film grain" (ditherMagnitude) is called "Dither", as on the web.
+- Deferred to phase 3: the sheets at their own rate in pictures of their own (b7f0ff1), since on
+  the web it serves the dive.
+
 ## Decisions
 - Tint amount and hue are clamped where used, not parsed (Hugo's rule); the web clamps as it
   parses, so ConfigParity marks out-of-range as a deliberate deviation (same picture).
@@ -94,4 +120,6 @@ Not in scope: Agent Hunter / the lab, Christmas, Aqua Code, the One (poke), the 
   yet. The dive (chosen glyph's colour) and Agent Hunter will.
 
 ## Next step
-Phase 1 pushed (e3f0ac9, test fix after). Next: phase 2, the look tweaks.
+Phase 2 part 1 pushed. Next: rings and waves of their own (a790004), with the old keys migrated
+(clickRipples, clickRippleStyle, clickRippleSpeed, clickRipplesAtPointer, autoRippleEvery,
+clickWaveStrength, clickWaveTravels → ring*/wave*), then phase 3, the dive.

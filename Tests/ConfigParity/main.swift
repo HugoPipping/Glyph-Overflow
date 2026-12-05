@@ -479,6 +479,14 @@ let deepMatrixFields: [(String, (MatrixConfig) -> Double)] = [
     ("layer0Tint", { $0.layer0Tint }), ("layer0TintHue", { $0.layer0TintHue }),
     ("layer1Tint", { $0.layer1Tint }), ("layer1TintHue", { $0.layer1TintHue }),
     ("layer2Tint", { $0.layer2Tint }), ("layer2TintHue", { $0.layer2TintHue }),
+    ("glyphOpacity", { $0.glyphOpacity }), ("layer0Opacity", { $0.layer0Opacity }),
+    // The sheets' defaults, which are deep-matrix's now (30 Oct)
+    ("layer1Scale", { $0.layer1Scale }), ("layer1Brightness", { $0.layer1Brightness }),
+    ("layer1FallSpeed", { $0.layer1FallSpeed }), ("layer1Drops", { $0.layer1Drops }),
+    ("layer1CycleSpeed", { $0.layer1CycleSpeed }),
+    ("layer2Scale", { $0.layer2Scale }), ("layer2Brightness", { $0.layer2Brightness }),
+    ("layer2FallSpeed", { $0.layer2FallSpeed }), ("layer2Drops", { $0.layer2Drops }),
+    ("layer2CycleSpeed", { $0.layer2CycleSpeed }),
 ]
 
 let deepMatrixCases: [(String, String)] = [
@@ -487,6 +495,9 @@ let deepMatrixCases: [(String, String)] = [
     ("every sheet coloured", "layer0=true&layer1=true&layer2=true&layer0Tint=0.5"
         + "&layer0TintHue=300&layer1Tint=1&layer1TintHue=240&layer2Tint=0.25&layer2TintHue=0"),
     ("garbage ignored", "mainTint=abc&mainTintHue=xyz"),
+    ("sheets that add their light", "layer1=true&glyphOpacity=0&layer0Opacity=0.25"),
+    ("sheets of their own size", "layer1=true&layer2=true&layer1Scale=2&layer2Scale=9"
+        + "&layer1Brightness=0.3&layer2FallSpeed=0.2&layer1Drops=2"),
     ("out of range", "mainTint=3&mainTintHue=400"),
 ]
 

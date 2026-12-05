@@ -147,13 +147,12 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
                    tip: "The bright glyph at the front of each drop, against the trail "
                       + "behind it. Its colour is the cursor well below."),
         // `ditherMagnitude` is the original's own: per-pixel dimming, there to
-        // hide the banding in the palette's gradients. At anything past a tenth
-        // it is plainly film grain, which is what the label says it is.
-        SliderSpec(key: "ditherMagnitude", title: "Film grain", min: 0, max: 1, decimals: 2,
+        // hide the banding in the palette's gradients. Called Dither, as on the
+        // web, now that real film grain has a control of its own.
+        SliderSpec(key: "ditherMagnitude", title: "Dither", min: 0, max: 1, decimals: 2,
                    read: { $0.ditherMagnitude }, group: "Light",
-                   tip: "Fine noise over the whole picture. It is there to hide the "
-                      + "banding in a smooth palette, and past a tenth it reads as grain. "
-                      + "Not the tube's static, which is in the Screen window."),
+                   tip: "Fine noise that hides the banding in a smooth palette. "
+                      + "Film grain proper, and the tube's static, are in the Screen window."),
 
         SliderSpec(key: "resolution", title: "Render scale", min: 0.25, max: 2, decimals: 2,
                    read: { $0.resolution }, group: "Drawing",

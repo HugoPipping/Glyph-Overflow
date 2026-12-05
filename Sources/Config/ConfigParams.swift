@@ -301,6 +301,10 @@ enum ConfigParams {
             ("layer1TintHue", { c, v in c.layer1TintHue = v }),
             ("layer2Tint", { c, v in c.layer2Tint = v }),
             ("layer2TintHue", { c, v in c.layer2TintHue = v }),
+            // How much glyphs cover what is behind them; clamped to 0–1 where
+            // the renderer uses it.
+            ("glyphOpacity", { c, v in c.glyphOpacity = v }),
+            ("layer0Opacity", { c, v in c.layer0Opacity = v }),
         ] as [(String, (inout MatrixConfig, Double) -> Void)] {
             t[name] = number(name, apply)
         }
@@ -460,6 +464,13 @@ enum ConfigParams {
         t["crtNoise"] = number("crtNoise", lo: 0, hi: 1) { c, v in c.crtNoise = v }
         t["crtNoiseSize"] = number("crtNoiseSize", lo: 1, hi: 8) { c, v in c.crtNoiseSize = v }
         t["crtJitter"] = number("crtJitter", lo: 0, hi: 1) { c, v in c.crtJitter = v }
+        // Below a pixel a band has no height to divide by; nothing else breaks.
+        t["crtJitterHeight"] = number("crtJitterHeight", lo: 1) { c, v in c.crtJitterHeight = v }
+        t["crtVertical"] = flag("crtVertical") { c, v in c.crtVertical = v }
+        t["crtLens"] = number("crtLens", lo: 0) { c, v in c.crtLens = v }
+        t["filmGrain"] = number("filmGrain", lo: 0) { c, v in c.filmGrain = v }
+        // A grain under half a pixel is finer than the screen can show.
+        t["filmGrainSize"] = number("filmGrainSize", lo: 0.5) { c, v in c.filmGrainSize = v }
         t["crtRGBShift"] = number("crtRGBShift", lo: 0, hi: 1) { c, v in c.crtRGBShift = v }
         t["crtAmbient"] = number("crtAmbient", lo: 0, hi: 1) { c, v in c.crtAmbient = v }
 
@@ -693,6 +704,7 @@ enum ConfigParams {
         // deep-matrix's, which rezmason.github.io does not know
         "mainTint", "mainTintHue", "layer0Tint", "layer0TintHue",
         "layer1Tint", "layer1TintHue", "layer2Tint", "layer2TintHue",
+        "glyphOpacity", "layer0Opacity",
         "crt", "crtStrength", "crtCurvature", "crtFillScreen", "crtCorner",
         "crtVignette", "crtBezel",
         "crtScanlineSpacing", "crtScanlineStrength", "crtBeamBloom",
@@ -700,6 +712,7 @@ enum ConfigParams {
         "crtAfterglow", "crtAfterglowColor", "crtAfterglowHSL",
         "crtFlicker", "crtRoll", "crtRollSpeed",
         "crtNoise", "crtNoiseSize", "crtJitter", "crtRGBShift", "crtAmbient",
+        "crtJitterHeight", "crtVertical", "crtLens", "filmGrain", "filmGrainSize",
         "crtTube", "crtRaster", "crtPhosphor", "crtFaults",
         "crtFadeIn", "crtFadeInAt", "crtFadeOut", "crtFadeOutAt",
     ]

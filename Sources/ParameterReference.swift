@@ -811,21 +811,21 @@ enum ParameterReference {
                   summary: "That sheet's size, as a multiple of the main column count. "
                          + "Over 1 is smaller glyphs, under 1 is bigger.",
                   values: "0.2 to 5",
-                  defaultValue: "1.7 · 2.8 · 0.45",
+                  defaultValue: "3 · 6 · 0.45",
                   example: "layer1=true&layer1Scale=6"),
             Entry(name: "layer1Brightness", aliases: ["layer2Brightness", "frontBrightness"],
                   summary: "How bright that sheet is, against the main one.",
-                  values: "0.02 to 1.5", defaultValue: "0.55 · 0.32 · 0.5",
+                  values: "0.02 to 1.5", defaultValue: "0.47 · 0.32 · 0.5",
                   example: "layer1=true&layer1Brightness=0.2"),
             Entry(name: "layer1FallSpeed", aliases: ["layer2FallSpeed", "frontFallSpeed"],
                   summary: "How fast it falls, as a multiple of the main fall speed. "
                          + "Slower reads as further away.",
-                  values: "0.05 to 3", defaultValue: "0.6 · 0.38 · 1.5",
+                  values: "0.05 to 3", defaultValue: "0.41 · 0.38 · 1.5",
                   example: "layer1=true&layer1FallSpeed=0.25"),
             Entry(name: "layer1Drops", aliases: ["layer2Drops", "frontDrops"],
                   summary: "Spacing between raindrops. Higher is sparser, which keeps a "
                          + "distant sheet from reading as a second wall of noise.",
-                  values: "0.2 to 5", defaultValue: "1.3 · 1.6 · 2.2",
+                  values: "0.2 to 5", defaultValue: "1.42 · 1.6 · 2.2",
                   example: "layer1=true&layer1Drops=3"),
             Entry(name: "layer1CycleSpeed", aliases: ["layer2CycleSpeed", "frontCycleSpeed"],
                   summary: "How often its glyphs change symbol.",
@@ -838,6 +838,20 @@ enum ParameterReference {
                   note: "Past 1 is a smear rather than a sheet out of focus. Type it in "
                       + "the box beside the slider, which takes what it is given.",
                   example: "layer1=true&layer1Blur=2"),
+
+            Entry(name: "glyphOpacity",
+                  summary: "How much the nearer layers' glyphs cover the rain behind them, "
+                         + "once there is a sheet behind: a lit glyph's strokes wholly, a "
+                         + "fading one less. 0 adds every layer's light together, the film's "
+                         + "own look.",
+                  values: "0 to 1", defaultValue: "1",
+                  note: "From the deep-matrix fork, as are the sheets' defaults.",
+                  example: "layer1=true&glyphOpacity=0"),
+            Entry(name: "layer0Opacity",
+                  summary: "The same for the sheet in front: how much its glyphs hide what "
+                         + "is behind them.",
+                  values: "0 to 1", defaultValue: "0.6",
+                  example: "frontLayer=true&layer0Opacity=1"),
 
             Entry(name: "mainTint", aliases: ["layer0Tint", "layer1Tint", "layer2Tint"],
                   summary: "A colour of the layer's own: how much of its light is turned to "
@@ -942,6 +956,20 @@ enum ParameterReference {
                          + "whatever the display is.",
                   values: "1 to 16", defaultValue: "4",
                   example: "crt=true&crtScanlineSpacing=8"),
+            Entry(name: "crtVertical",
+                  summary: "Turns the tube on its side, so the scanlines run down the "
+                         + "screen, as on some of the film's monitors. The mask, jitter, "
+                         + "rolling bar, static and lensing turn with them.",
+                  values: "true or false", defaultValue: "false",
+                  example: "crt=true&crtVertical=true&crtScanlineSpacing=6"),
+            Entry(name: "crtLens",
+                  summary: "Ribbed glass: each scanline a little cylinder lens, drawing the "
+                         + "picture in toward its middle and pinching it at its edges, with "
+                         + "a glint along each ridge and red and blue bent a little more "
+                         + "and less than green. Measured in the lines' own height, so it is "
+                         + "faint on fine lines and plain on coarse ones.",
+                  values: "0 to 1", defaultValue: "0",
+                  example: "crt=true&crtScanlineSpacing=10&crtLens=1"),
             Entry(name: "crtScanlineStrength",
                   summary: "How dark the gaps between scanlines go.",
                   values: "0 to 1", defaultValue: "0.55",
@@ -1028,6 +1056,13 @@ enum ParameterReference {
                          + "than as tearing.",
                   values: "0 to 1", defaultValue: "0",
                   example: "crt=true&crtJitter=0.4"),
+            Entry(name: "crtJitterHeight",
+                  summary: "How many pixel rows start late together under sync jitter. 1 "
+                         + "frays every row on its own; higher tears in thicker strips. "
+                         + "Apart from the scanlines, so a fine fraying and coarse lines "
+                         + "can be had at once.",
+                  values: "1 or more, in pixels", defaultValue: "1",
+                  example: "crt=true&crtJitter=0.2&crtJitterHeight=6"),
             Entry(name: "crtRGBShift",
                   summary: "The three guns landing in slightly different places. Worth "
                          + "knowing before turning it up: the default palette is monochrome "
@@ -1058,6 +1093,16 @@ enum ParameterReference {
                          + "gradients otherwise show.",
                   values: "0 to 1", defaultValue: "0.05",
                   example: "ditherMagnitude=0.4"),
+            Entry(name: "filmGrain",
+                  summary: "Film grain over the finished picture, tube and all: soft-edged "
+                         + "and monochrome, strongest in the mid-tones and faint over black. "
+                         + "It moves at the animation speed. 0 is off and costs nothing.",
+                  values: "0 or more; 1 is heavy", defaultValue: "0",
+                  example: "filmGrain=0.4"),
+            Entry(name: "filmGrainSize",
+                  summary: "How big a grain is, in screen pixels.",
+                  values: "0.5 or more", defaultValue: "1.5",
+                  example: "filmGrain=0.5&filmGrainSize=3"),
             Entry(name: "cursorIntensity",
                   summary: "Brightness of the leading glyph at the bottom of each streak.",
                   values: "any number above 0", defaultValue: "2",

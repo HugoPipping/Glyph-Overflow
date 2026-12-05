@@ -829,9 +829,10 @@ Settings.shared.queryString = layersBefore
 let layersWindow = LayersWindow()
 if let layersContent = layersWindow.window.contentView {
     let layerControls = allControls(layersContent)
-    // Six for how each sheet falls and looks, and two for its own colour.
+    // Six for how each sheet falls and looks, two for its own colour, and
+    // two for how much the nearer glyphs cover what lies behind.
     check("the faux 3D window has a row of controls per sheet",
-          layerControls.filter { $0 is NSSlider }.count == 24,
+          layerControls.filter { $0 is NSSlider }.count == 26,
           "\(layerControls.filter { $0 is NSSlider }.count) sliders")
     // Spelled as on deep-matrix, so a link from the web gives the same look:
     // the sheet in front is layer0 there, frontLayer here.
