@@ -502,6 +502,12 @@ let deepMatrixFields: [(String, (MatrixConfig) -> Double)] = [
     ("waveEvery", { $0.waveEvery }), ("waveSpeed", { $0.waveSpeed }),
     ("waveStrength", { $0.waveStrength }), ("waveTravels", { $0.waveTravels ? 1 : 0 }),
     ("waveWidth", { $0.waveWidth }),
+    // The dive (Phase 3)
+    ("dive", { $0.dive ? 1 : 0 }), ("diveAuto", { $0.diveAuto ? 1 : 0 }),
+    ("diveAutoMin", { $0.diveAutoMin }), ("diveAutoMax", { $0.diveAutoMax }),
+    ("diveSpeed", { $0.diveSpeed }), ("diveColumns", { $0.diveColumns }),
+    ("diveSlow", { $0.diveSlow }), ("diveFlash", { $0.diveFlash }),
+    ("diveHold", { $0.diveHold }), ("diveFloor", { $0.diveFloor }),
 ]
 
 let deepMatrixCases: [(String, String)] = [
@@ -527,6 +533,9 @@ let deepMatrixCases: [(String, String)] = [
     ("an old link's both", "clickRippleStyle=both&autoRippleEvery=4&clickRippleSpeed=2"),
     ("an old link beside a new name", "clickRipples=true&clickRippleStyle=both"
         + "&waveOnClick=false"),
+    ("a dive", "dive=true&diveSpeed=0.5&diveColumns=12&diveSlow=0.3&diveFlash=0.5"
+        + "&diveHold=0.4&diveFloor=0.1"),
+    ("an auto-dive", "dive=true&diveAuto=true&diveAutoMin=0.5&diveAutoMax=0.9"),
     ("out of range", "mainTint=3&mainTintHue=400"),
 ]
 

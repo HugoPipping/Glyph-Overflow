@@ -87,7 +87,9 @@ struct RainUniforms {
     // adding to it: deep-matrix's glyphOpacity. 0 adds every layer's light,
     // as the film's own rain does. (The slot was layerBlur once, then a pad.)
     float glyphOpacity;
-    float _pad2;
+    // This rain's seed, as the offset its column hashes take (the dive's: each
+    // rain has its own). 0 is the rain as ever.
+    float columnSeed;
     float _pad3;
 
     float2 slantVec;
@@ -215,10 +217,24 @@ fragment float4 introFragment(ComputeVaryings in [[stage_in]],
 // The heart of the effect. Glyphs in a column light together and are brighter
 // toward the bottom; fract() truncates the lit region into discrete drops.
 
+/// The glyph a dive is flying into (must match `DiveCellUniformsSwift`): its
+/// cell (row 0 at the top), how low its drop may fade (below 0: no floor), and
+/// whether it stops changing. Nothing is held when its cell is negative.
+struct DiveCellUniforms {
+    float2 heldCell;
+    float heldFloor;
+    float heldFreeze;
+};
+
+static inline bool isHeldCell(float2 fragCoord, constant DiveCellUniforms &d) {
+    return d.heldCell.x >= 0.0 && all(floor(fragCoord) == d.heldCell);
+}
+
 static inline float getRainBrightness(float simTime, float2 glyphPos,
                                       constant RainUniforms &u) {
-    float columnTimeOffset = randomFloat(float2(glyphPos.x, 0.0)) * 1000.0;
-    float columnSpeedOffset = randomFloat(float2(glyphPos.x + 0.1, 0.0)) * 0.5 + 0.5;
+    float x = glyphPos.x + u.columnSeed;
+    float columnTimeOffset = randomFloat(float2(x, 0.0)) * 1000.0;
+    float columnSpeedOffset = randomFloat(float2(x + 0.1, 0.0)) * 0.5 + 0.5;
     if (u.loops != 0) {
         columnSpeedOffset = 0.5;
     }
@@ -232,6 +248,7 @@ static inline float getRainBrightness(float simTime, float2 glyphPos,
 
 fragment float4 raindropFragment(ComputeVaryings in [[stage_in]],
                                  constant RainUniforms &u [[buffer(0)]],
+                                 constant DiveCellUniforms &held [[buffer(1)]],
                                  texture2d<float> previousState [[texture(0)]],
                                  texture2d<float> introState [[texture(1)]]) {
     GridCoords g = gridCoords(in.position, u);
@@ -255,6 +272,10 @@ fragment float4 raindropFragment(ComputeVaryings in [[stage_in]],
     // Blend with the previous frame so glyphs wink on and off organically.
     if (!isFirstFrame) {
         brightness = mix(previous.r, brightness, u.brightnessDecay);
+    }
+    // The glyph a dive is flying into fades no lower than Hold lets it.
+    if (held.heldFloor >= 0.0 && isHeldCell(g.fragCoord, held)) {
+        brightness = max(brightness, held.heldFloor);
     }
 
     return float4(brightness, cursor ? 1.0 : 0.0, activated ? 1.0 : 0.0, introProgress);
@@ -315,6 +336,7 @@ static inline float pickGlyph(float r, texture2d<float> table) {
 // A: how strongly this cell has been written into
 fragment float4 symbolFragment(ComputeVaryings in [[stage_in]],
                                constant RainUniforms &u [[buffer(0)]],
+                               constant DiveCellUniforms &held [[buffer(1)]],
                                texture2d<float> previousState [[texture(0)]],
                                texture2d<float> raindropState [[texture(1)]],
                                texture2d<float> glyphIndices [[texture(2)]],
@@ -322,6 +344,8 @@ fragment float4 symbolFragment(ComputeVaryings in [[stage_in]],
     GridCoords g = gridCoords(in.position, u);
     float simTime = u.time * u.animationSpeed;
     bool isFirstFrame = u.tick <= 1.0;
+    // Each rain its own glyphs: the seed moves every hash below (0, none).
+    g.screenPos += u.columnSeed;
 
     float4 previous = previousState.sample(stateSampler, g.texUV);
     float4 raindrop = raindropState.sample(stateSampler, g.texUV);
@@ -357,7 +381,9 @@ fragment float4 symbolFragment(ComputeVaryings in [[stage_in]],
     float age = previousAge;
     float symbol = previousSymbol;
 
-    if (fmod(u.tick, u.cycleFrameSkip) == 0.0) {
+    // The glyph a dive is flying into stops changing (Freeze).
+    bool frozen = held.heldFreeze > 0.5 && isHeldCell(g.fragCoord, held) && !isFirstFrame;
+    if (!frozen && fmod(u.tick, u.cycleFrameSkip) == 0.0) {
         age += cycleSpeed * u.cycleFrameSkip;
         if (age >= 1.0) {
             symbol = pickGlyph(randomFloat(g.screenPos + simTime), glyphIndices);
@@ -793,6 +819,109 @@ static inline float2 getSymbol(float2 uv, float index,
     }
     return symbol;
 }
+
+// MARK: - The dive (deep-matrix's rainPass.dive.glsl)
+//
+// How a sheet of rain is seen while a dive zooms it, and what the glyphs show
+// once they open. Must match `DiveDrawUniformsSwift`. With `on` at 0 none of it
+// applies and the rain is drawn as ever.
+
+struct DiveDrawUniforms {
+    float2 centre;      // state uv the screen's centre looks at, unzoomed: c
+    float2 aim;         // where the aim is on the screen, in state uv: a
+    float2 home;        // the screen's centre in state uv, unzoomed: h
+    float2 pick;        // the chosen glyph's cell (row 0 at the top); -1 none
+    float2 worldSize;   // the world behind the glyph, as drawn, in pixels
+    float scale;        // state uv per unzoomed state uv: s (uv = c + (getUV - h - a) s)
+    float on;
+    float portal;       // the main rain mid-dive: its glyphs open onto rain
+    float open;
+    float bright;
+    float fill;         // how much of their own light the other glyphs keep
+    float chosenFill;   // and the chosen one
+    float flash;
+    float floorLight;   // how dark the rain seen in a glyph may go
+    float cellPx;       // this sheet's cell on the screen, in pixels
+    float glyphColumns; // columns of the rain inside a glyph, across it
+    float seed;         // the main rain's seed, for the rains in its glyphs
+    float shape;        // glyphs too small to read drawn as their average
+    float workedTime;   // the clock of the rains worked out here
+};
+
+static inline bool diveInGrid(float2 uv) {
+    return all(uv >= 0.0) && all(uv < 1.0);
+}
+
+// Seeds are whole numbers below 2^24, exact in floats.
+static inline float diveMod(float x, float y) {
+    float r = x - floor(x / y) * y;
+    if (r < 0.0) r += y;
+    if (r >= y) r -= y;
+    return r;
+}
+static inline float diveSeedOf(float seed, float2 cell) {
+    float a = diveMod(seed * 171.0 + diveMod(cell.x, 1000.0) * 7.0 + 1.0, 30269.0);
+    float b = diveMod(a * 172.0 + diveMod(cell.y, 1000.0) * 13.0 + 3.0, 30307.0);
+    return diveMod(b * 170.0 + 5.0, 30323.0);
+}
+static inline float diveRainAt(float row, float offset, float speed, float t,
+                               constant RainUniforms &u) {
+    float rainTime = (row * 0.01 + offset + t * u.fallSpeed * speed) / u.raindropLength;
+    if (u.loops == 0) rainTime = wobble(rainTime);
+    return 1.0 - fract(rainTime);
+}
+/// A rain worked out on the spot: its light at a cell, R the glyphs', G a
+/// head's. Rows count up, as the raindrop pass's do.
+static inline float3 diveLit(float t, float2 cell, float seed, constant RainUniforms &u) {
+    float s = seed / 30323.0 * 731.17;
+    float offset = randomFloat(float2(cell.x, s)) * 1000.0;
+    float speed = u.loops != 0 ? 0.5 : randomFloat(float2(cell.x + 0.1, s)) * 0.5 + 0.5;
+    float b = diveRainAt(cell.y, offset, speed, t, u);
+    bool cursor = u.isolateCursor != 0 && b > diveRainAt(cell.y - 1.0, offset, speed, t, u);
+    float base = b * u.baseContrast + u.baseBrightness;
+    if (u.brightnessOverride > 0.0 && base > u.brightnessThreshold && !cursor) {
+        base = u.brightnessOverride;
+    }
+    return float3(cursor ? float2(0.0, base) : float2(base, 0.0), 0.0);
+}
+static inline float diveSymbol(float t, float2 cell, float seed, constant RainUniforms &u,
+                               texture2d<float> table) {
+    float s = seed / 30323.0;
+    float phase = t * u.cycleSpeed * 60.0 + randomFloat(cell + float2(s * 97.3, 0.37));
+    return pickGlyph(randomFloat(cell + float2(fract(floor(phase) * 0.0137) * 113.0 + s * 53.1,
+                                               s * 211.7)), table);
+}
+/// A glyph's strokes at a point of its cell, sharp at the cell's size.
+static inline float diveStroke(float2 inCell, float index, float cellPx,
+                               constant RainUniforms &u, texture2d<float> glyphMSDF) {
+    float crop = clamp(1.0 - u.glyphEdgeCrop, 0.0, 1.0);
+    float2 uv = (u.glyphTransform * (inCell - 0.5)) * crop + 0.5;
+    float2 cell = getSymbolUV(index, u.glyphTextureGridSize);
+    float2 atlasStep = float2(crop / max(cellPx, 1e-3)) / u.glyphTextureGridSize;
+    return sampleGlyphCoverage(glyphMSDF, uv, cell, u.glyphTextureGridSize, u.glyphMSDFSize,
+                               u.msdfPxRange, atlasStep);
+}
+// How bright a glyph too small to make out looks, all told.
+#define DIVE_AVERAGE 0.3
+static inline float diveShape(float stroke, float cellPx) {
+    return mix(DIVE_AVERAGE, stroke, smoothstep(2.0, 6.0, cellPx));
+}
+/// The rain inside any glyph but the chosen one, glued to it.
+static inline float3 diveWorkedRain(float2 q, float cellPx, float seed,
+                                    constant RainUniforms &u, constant DiveDrawUniforms &d,
+                                    texture2d<float> glyphMSDF, texture2d<float> table) {
+    float2 cell = floor(q);
+    // (Rows down here, up in the rain's sums.)
+    float2 litCell = float2(cell.x, -cell.y);
+    float3 lit = diveLit(d.workedTime, litCell, seed, u);
+    float shape = DIVE_AVERAGE;
+    if (cellPx > 1.5) {
+        shape = diveShape(diveStroke(q - cell, diveSymbol(d.workedTime, cell, seed, u, table),
+                                     cellPx, u, glyphMSDF), cellPx);
+    }
+    return lit * shape;
+}
+
 static inline float3 getBrightness(float4 raindrop, float4 effect,
                                    float emphasis, bool writtenCursor, bool fromClock,
                                    float quadDepth, float2 uv,
@@ -879,13 +1008,43 @@ static inline float4 rainLight(RainVaryings in,
                                texture2d<float> glintTexture,
                                texture2d<float> messageMSDF,
                                texture2d<float> clockMSDF,
-                               thread float4 &effectOut) {
+                               constant DiveDrawUniforms &d,
+                               texture2d<float> glyphIndices,
+                               texture2d<float> diveWorld,
+                               texture2d<float> diveWorldTint,
+                               thread float4 &effectOut,
+                               thread float &worldLight,
+                               thread float3 &worldTint) {
     float2 uv = getUV(in.uv, u);
+    worldLight = 0.0;
+    worldTint = float3(0.0);
 
     bool vol = u.volumetric != 0;
-    float4 raindropData = vol ? in.raindrop : raindropState.sample(stateSampler, uv);
-    float4 symbolData   = vol ? in.symbol   : symbolState.sample(stateSampler, uv);
-    float4 effectData   = vol ? in.effect   : effectState.sample(stateSampler, uv);
+    bool diving = d.on > 0.5 && !vol;
+    if (diving) {
+        uv = d.centre + (uv - d.home - d.aim) * d.scale;
+    }
+    float4 raindropData, symbolData, effectData;
+    if (vol) {
+        raindropData = in.raindrop;
+        symbolData = in.symbol;
+        effectData = in.effect;
+    } else if (diving && !diveInGrid(uv)) {
+        // Past the grid's edges, which the dive can bring onto the screen: the
+        // rain worked out as the raindrop pass would, so its columns carry on.
+        float2 cell = floor(uv * float2(u.numColumns, u.numRows));
+        float2 glyphPos = float2(cell.x + 0.5, u.numRows - (cell.y + 0.5));
+        float simTime = u.time * u.animationSpeed;
+        float b = getRainBrightness(simTime, glyphPos, u);
+        float below = getRainBrightness(simTime, glyphPos + float2(0.0, -1.0), u);
+        raindropData = float4(b, b > below ? 1.0 : 0.0, 1.0, 1.0);
+        symbolData = float4(diveSymbol(simTime, cell, u.columnSeed, u, glyphIndices), 0.0, 0.0, 0.0);
+        effectData = float4(1.0, 0.0, 0.0, 0.0);
+    } else {
+        raindropData = raindropState.sample(stateSampler, uv);
+        symbolData = symbolState.sample(stateSampler, uv);
+        effectData = effectState.sample(stateSampler, uv);
+    }
     effectOut = effectData;
 
     float emphasis = symbolData.a;
@@ -905,6 +1064,11 @@ static inline float4 rainLight(RainVaryings in,
     // about a third of a cell that shows as a grid of soft squares.
     float2 symbol = getSymbol(uv, symbolData.r, u, glyphMSDF, glintMSDF,
                               messageMSDF, clockMSDF, kind);
+    // A zoomed-out sheet's glyphs too small to read: their average, not a
+    // speckle.
+    if (diving && d.shape > 0.5) {
+        symbol.r = diveShape(symbol.r, d.cellPx);
+    }
 
     if (u.showDebugView != 0) {
         float3 debug = float3(
@@ -929,11 +1093,55 @@ static inline float4 rainLight(RainVaryings in,
         cover = u.glyphOpacity * symbol.r * smoothstep(0.0, 0.4, shows);
     }
 
+    float3 color = float3(brightness.rg * symbol.r, brightness.b * symbol.g);
+    if (diving && d.portal > 0.5) {
+        // The glyphs open: the chosen one onto the world behind it, already
+        // drawn; the rest each onto a rain of its own, glued to it. What is
+        // inside shows only through the strokes, never darker than the floor,
+        // brightening to full as the glyph nears.
+        float2 grid = uv * float2(u.numColumns, u.numRows);
+        float2 cell = floor(grid);
+        bool chosen = all(cell == d.pick);
+        float shows = saturate(brightness.r + brightness.g);
+        float3 own = color;
+        if (d.open > 0.0) {
+            float3 seen = float3(0.0);
+            if (symbol.r > 0.0) {
+                float window = mix(max(smoothstep(0.0, 0.35, shows), d.floorLight), 1.0, d.bright);
+                float3 inside;
+                if (chosen) {
+                    float2 at = in.position.xy / max(d.worldSize, float2(1.0));
+                    inside = diveWorld.sample(linearSampler, at).rgb;
+                    float through = d.open * symbol.r * window;
+                    worldLight = through * (inside.r + inside.g);
+                    worldTint = through * diveWorldTint.sample(linearSampler, at).rgb;
+                } else {
+                    float2 home = d.home * float2(u.numColumns, u.numColumns);
+                    inside = diveWorkedRain(home + (grid - cell - 0.5) * d.glyphColumns,
+                                            d.cellPx / d.glyphColumns,
+                                            diveSeedOf(d.seed, cell), u, d, glyphMSDF,
+                                            glyphIndices);
+                }
+                seen = symbol.r * window * inside;
+            }
+            float kept = chosen ? d.chosenFill : d.fill;
+            color = mix(own, seen + own * kept, d.open);
+            cover = symbol.r * max(d.open, cover);
+        }
+        // The glyph just picked lights up like a drop's head, for a moment.
+        if (d.flash > 0.0 && chosen) {
+            float lit = symbol.r * d.flash;
+            color.r = max(color.r, min(1.0, lit));
+            color.g += 0.8 * lit;
+            cover = max(cover, min(1.0, lit));
+        }
+    }
+
     // The share last, after `getBrightness` has done its thresholds and curves.
     // Splitting a column's light between two passes only works if the split is
     // of the *light* — halving something on its way into a threshold would
     // change what the threshold does, and the two halves would not add back up.
-    return float4(brightness.rg * symbol.r, brightness.b * symbol.g, cover) * in.share;
+    return float4(color, cover) * in.share;
 }
 
 fragment float4 rainFragment(RainVaryings in [[stage_in]],
@@ -946,10 +1154,17 @@ fragment float4 rainFragment(RainVaryings in [[stage_in]],
                              texture2d<float> baseTexture [[texture(5)]],
                              texture2d<float> glintTexture [[texture(6)]],
                              texture2d<float> messageMSDF [[texture(7)]],
-                             texture2d<float> clockMSDF [[texture(8)]]) {
+                             texture2d<float> clockMSDF [[texture(8)]],
+                             texture2d<float> glyphIndices [[texture(9)]],
+                             texture2d<float> diveWorld [[texture(10)]],
+                             texture2d<float> diveWorldTint [[texture(11)]],
+                             constant DiveDrawUniforms &d [[buffer(2)]]) {
     float4 effect;
+    float worldLight;
+    float3 worldTint;
     return rainLight(in, u, raindropState, symbolState, effectState, glyphMSDF, glintMSDF,
-                     baseTexture, glintTexture, messageMSDF, clockMSDF, effect);
+                     baseTexture, glintTexture, messageMSDF, clockMSDF, d, glyphIndices,
+                     diveWorld, diveWorldTint, effect, worldLight, worldTint);
 }
 
 // MARK: - The tint
@@ -1002,14 +1217,23 @@ fragment RainTintOut rainTintFragment(RainVaryings in [[stage_in]],
                                       texture2d<float> baseTexture [[texture(5)]],
                                       texture2d<float> glintTexture [[texture(6)]],
                                       texture2d<float> messageMSDF [[texture(7)]],
-                                      texture2d<float> clockMSDF [[texture(8)]]) {
+                                      texture2d<float> clockMSDF [[texture(8)]],
+                                      texture2d<float> glyphIndices [[texture(9)]],
+                                      texture2d<float> diveWorld [[texture(10)]],
+                                      texture2d<float> diveWorldTint [[texture(11)]],
+                                      constant DiveDrawUniforms &d [[buffer(2)]]) {
     float4 effect;
+    float worldLight;
+    float3 worldTint;
     RainTintOut out;
     out.light = rainLight(in, u, raindropState, symbolState, effectState, glyphMSDF,
                           glintMSDF, baseTexture, glintTexture, messageMSDF, clockMSDF,
-                          effect);
+                          d, glyphIndices, diveWorld, diveWorldTint,
+                          effect, worldLight, worldTint);
     // The light's own cover, so the tint is covered exactly as the light is.
-    out.tint = float4(cellTint(effect, t) * (out.light.r + out.light.g), out.light.a);
+    // The world seen through a chosen glyph keeps its own colour.
+    out.tint = float4(cellTint(effect, t) * max(0.0, out.light.r + out.light.g - worldLight)
+                      + worldTint, out.light.a);
     return out;
 }
 

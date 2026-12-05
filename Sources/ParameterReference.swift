@@ -325,6 +325,57 @@ enum ParameterReference {
                   values: "any number above 0", defaultValue: "0.11",
                   example: "waveOnClick=true&waveWidth=0.3"),
 
+            Entry(name: "dive",
+                  summary: "Click a glyph to fly into it: its strokes open onto a rain of its own behind it, the camera goes through, and that rain becomes the screen. Click another part way in to turn toward it.",
+                  values: "true or false", defaultValue: "false",
+                  note: "From deep-matrix. Flat rain only: not in 3D or polar. The installed screensaver never sees a click, so there it needs diveAuto.",
+                  example: "dive=true"),
+
+            Entry(name: "diveAuto",
+                  summary: "Dive on its own, again and again, into well-lit glyphs near the middle, carrying straight on into the next.",
+                  values: "true or false", defaultValue: "false",
+                  example: "dive=true&diveAuto=true"),
+
+            Entry(name: "diveAutoMin",
+                  summary: "How bright a glyph the auto-dive picks, at least, as a share of the brightest it sees.",
+                  values: "0 to 1", defaultValue: "0.3",
+                  example: "dive=true&diveAuto=true&diveAutoMin=0.6"),
+
+            Entry(name: "diveAutoMax",
+                  summary: "And at most.",
+                  values: "0 to 1", defaultValue: "0.75",
+                  example: "dive=true&diveAuto=true&diveAutoMax=1"),
+
+            Entry(name: "diveSpeed",
+                  summary: "How fast a click flies in, and the auto-dive goes. At 1 a dive takes four seconds.",
+                  values: "0.05 or more", defaultValue: "0.2",
+                  example: "dive=true&diveSpeed=0.5"),
+
+            Entry(name: "diveColumns",
+                  summary: "Columns of the rain behind a glyph across it when the dive begins, and so how far behind the glyph that rain lies.",
+                  values: "2 or more", defaultValue: "40",
+                  example: "dive=true&diveColumns=12"),
+
+            Entry(name: "diveSlow",
+                  summary: "How much the rain dived out of slows as its glyphs grow: 0 not at all, 1 to a stop.",
+                  values: "0 to 1", defaultValue: "0.75",
+                  example: "dive=true&diveSlow=0"),
+
+            Entry(name: "diveFlash",
+                  summary: "How brightly the picked glyph lights up, for a moment, as the dive starts, so a click is seen to have been caught.",
+                  values: "0 or more; 0 is no flash", defaultValue: "1",
+                  example: "dive=true&diveFlash=0"),
+
+            Entry(name: "diveHold",
+                  summary: "How low the chosen glyph may fade while it is flown into, as a share of its brightness when picked: 1 not at all, 0 as the rain.",
+                  values: "0 to 1", defaultValue: "1",
+                  example: "dive=true&diveHold=0.5"),
+
+            Entry(name: "diveFloor",
+                  summary: "How dark the rain seen through a glyph's strokes may go as the glyph fades.",
+                  values: "0 to 1", defaultValue: "0.35",
+                  example: "dive=true&diveFloor=0"),
+
             Entry(name: "skipBlankGlyphs",
                   summary: "Two of the fonts contain a blank cell, which the rain would "
                          + "otherwise draw as an occasional hole.",

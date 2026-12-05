@@ -253,7 +253,41 @@ struct MatrixConfig {
     /// Whether anything can set a wave off, with the section switched on.
     var wavesPlay: Bool { wavesOn && (waveOnClick || waveEvery > 0) }
     /// Whether a click on the rain belongs to the rain.
-    var clicksPlay: Bool { (ripplesOn && ringOnClick) || (wavesOn && waveOnClick) }
+    var clicksPlay: Bool {
+        (ripplesOn && ringOnClick) || (wavesOn && waveOnClick) || diveWorks
+    }
+
+    // MARK: The dive
+    //
+    // deep-matrix's: click a glyph and fly into it, out into a rain of its
+    // own behind it, until that rain is the screen. Spelled as on the web.
+
+    /// Click (or tap) a glyph to fly into it. The installed screensaver never
+    /// sees a click, so there it needs `diveAuto`.
+    var dive = false
+    /// Dive on its own, again and again, into well-lit glyphs near the middle.
+    var diveAuto = false
+    /// How bright a glyph the auto-dive picks, at least, against the brightest.
+    var diveAutoMin: Double = 0.3
+    /// And at most.
+    var diveAutoMax: Double = 0.75
+    /// How fast a click flies in and the auto-dive goes: at 1, four seconds.
+    var diveSpeed: Double = 0.2
+    /// Columns of the rain behind a glyph across it when the dive begins, and
+    /// so how far behind the glyph that rain lies.
+    var diveColumns: Double = 40
+    /// How much the rain dived out of slows as its glyphs grow, 1 to a stop.
+    var diveSlow: Double = 0.75
+    /// How brightly the picked glyph lights up, for a moment, as the dive starts.
+    var diveFlash: Double = 1
+    /// How low the chosen glyph may fade, as a share of its brightness when
+    /// picked: 1 not at all, 0 as the rain.
+    var diveHold: Double = 1
+    /// How dark the rain seen inside a glyph may go as the glyph fades.
+    var diveFloor: Double = 0.35
+
+    /// Whether this rain can be dived into at all: flat rain only.
+    var diveWorks: Bool { dive && !volumetric && !isPolar }
 
     // MARK: Faux 3D
     //

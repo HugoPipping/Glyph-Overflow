@@ -66,8 +66,22 @@ if let outputPath = argValue("--capture"), !CommandLine.arguments.contains("--se
     let clickAt = (argValue("--click") ?? "").split(separator: ",").compactMap { Float($0) }
     let clickAgo = Float(argValue("--clickAgo") ?? "") ?? 0.4
 
+    // --dive 0.5,0.5 --diveAgo 1.5 clicks a glyph to dive into that long
+    // before the frame, as --click does for a ripple.
+    let diveAt = (argValue("--dive") ?? "").split(separator: ",").compactMap { Float($0) }
+    let diveAgo = Float(argValue("--diveAgo") ?? "") ?? 1.5
+
     var rendered: CGImage?
-    if wantAtlas {
+    if diveAt.count == 2, time > diveAgo {
+        let before = max(2, Int(Float(warmup) * (time - diveAgo) / time))
+        _ = renderer.renderOffscreen(width: width, height: height,
+                                     time: time - diveAgo, warmupFrames: before)
+        renderer.diveTap(at: SIMD2(diveAt[0], diveAt[1]),
+                         viewSize: CGSize(width: width, height: height))
+        rendered = renderer.renderOffscreen(width: width, height: height, time: time,
+                                            warmupFrames: max(2, warmup - before),
+                                            from: time - diveAgo)
+    } else if wantAtlas {
         rendered = renderer.renderAtlas(width: width, height: height, glint: wantGlint)
     } else if clickAt.count == 2, time > clickAgo {
         _ = renderer.renderOffscreen(width: width, height: height,

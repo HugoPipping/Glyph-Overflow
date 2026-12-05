@@ -229,6 +229,8 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
              "ringOnClick", "ringAtPointer", "ringEvery", "ringShape", "ringSpeed",
              "ringWidth", "waveOnClick", "waveAtPointer", "waveEvery", "waveSpeed",
              "waveStrength", "waveTravels", "waveWidth",
+             "dive", "diveAuto", "diveAutoMin", "diveAutoMax", "diveSpeed", "diveColumns",
+             "diveSlow", "diveFlash", "diveHold", "diveFloor",
              "background", "paletteFromBackground", "url",
              "cursorRGB", "cursorColor", "cursorHSL",
              "glintRGB", "glintColor", "glintHSL",
@@ -656,6 +658,9 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
         windowButton("Ripples…", "ripplesButton", #selector(showRipples(_:)),
                      "Rings and waves through the rain, on a click or on their own",
                      column: 0, row: 3)
+        windowButton("Dive…", "diveButton", #selector(showDive(_:)),
+                     "Fly into a glyph, out into a rain of its own",
+                     column: 1, row: 3)
 
         // Four rows now.
         y -= 104
@@ -828,6 +833,10 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
 
     @objc private func showRipples(_ sender: Any) {
         RipplesWindow.show()
+    }
+
+    @objc private func showDive(_ sender: Any) {
+        DiveWindow.show()
     }
 
     @objc private func chooseBackgroundImage(_ sender: Any) {

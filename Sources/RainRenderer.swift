@@ -67,7 +67,9 @@ struct RainUniforms {
     /// adding to it (deep-matrix's `glyphOpacity`). 0 adds, as the film's own
     /// rain does. The slot was `layerBlur` once, then a pad.
     var glyphOpacity: Float = 0
-    var pad2: Float = 0
+    /// This rain's seed, as the offset its column hashes take: the dive gives
+    /// each rain its own. 0 is the rain as ever. (Once a pad.)
+    var columnSeed: Float = 0
     var pad3: Float = 0
 
     var slantVec = SIMD2<Float>(1, 0)
@@ -96,6 +98,38 @@ struct RainUniforms {
     var wordUsesCursorColor: UInt32 = 0
     var clockUsesCursorColor: UInt32 = 0
     var pad1: UInt32 = 0
+}
+
+/// Must match `struct DiveCellUniforms` in Rain.metal: the glyph a dive is
+/// flying into, held for the raindrop and symbol passes.
+struct DiveCellUniformsSwift {
+    var heldCell = SIMD2<Float>(-1, -1)
+    var heldFloor: Float = -1
+    var heldFreeze: Float = 0
+}
+
+/// Must match `struct DiveDrawUniforms` in Rain.metal. All zero is "no dive",
+/// the rain drawn as ever.
+struct DiveDrawUniformsSwift {
+    var centre = SIMD2<Float>(0, 0)
+    var aim = SIMD2<Float>(0, 0)
+    var home = SIMD2<Float>(0, 0)
+    var pick = SIMD2<Float>(-1, -1)
+    var worldSize = SIMD2<Float>(1, 1)
+    var scale: Float = 1
+    var on: Float = 0
+    var portal: Float = 0
+    var open: Float = 0
+    var bright: Float = 0
+    var fill: Float = 1
+    var chosenFill: Float = 0
+    var flash: Float = 0
+    var floorLight: Float = 0.35
+    var cellPx: Float = 10
+    var glyphColumns: Float = 40
+    var seed: Float = 0
+    var shape: Float = 0
+    var workedTime: Float = 0
 }
 
 /// Must match `struct HighPassUniforms` in Rain.metal.
@@ -373,6 +407,12 @@ final class RainRenderer {
         /// Only the main sheet carries the clock and any words: a message
         /// repeated at three scales at once is noise, not a message.
         let isMain: Bool
+        /// The rain behind the glyph a dive is flying into (the web's B): the
+        /// main rain's size, drawn only into the world the glyph opens onto.
+        var isInner = false
+        /// The sheet behind (2), the middle (1) or in front (0), for how fast
+        /// it grows in a dive; nil for the main rain.
+        var sheet: Int?
         /// The sheet's own colour, hue and how much (see `Tint`).
         let tint: SIMD4<Float>
         /// How much its glyphs cover what is behind them; 0 adds its light to
@@ -606,7 +646,12 @@ final class RainRenderer {
 
     // MARK: - Setup
 
-    init?(layer: CAMetalLayer?, config: MatrixConfig) {
+    /// The dive under way, kept by whoever made this renderer so it carries
+    /// on when a setting change makes a new one (see `DiveView`).
+    let dive: DiveView
+
+    init?(layer: CAMetalLayer?, config: MatrixConfig, dive: DiveView? = nil) {
+        self.dive = dive ?? DiveView()
         // Catch struct-layout drift before it becomes a rendering mystery.
         let stride = MemoryLayout<RainUniforms>.stride
         guard stride == 304 else {
@@ -1064,6 +1109,7 @@ final class RainRenderer {
         makeCursorReadback()
         configureUniforms()
         configureCamera(aspect: 1)
+        configureDive()
     }
 
     /// Builds the projection and model transform for volumetric mode.
@@ -1112,6 +1158,7 @@ final class RainRenderer {
                                    blur: Float(config.layer2Blur),
                                    tint: Tint.layer(amount: config.layer2Tint,
                                                     hue: config.layer2TintHue)))
+            built.last?.sheet = 2
         }
         if config.layer1On {
             let (columns, rows) = scaled(config.layer1Scale)
@@ -1123,6 +1170,7 @@ final class RainRenderer {
                                    blur: Float(config.layer1Blur),
                                    tint: Tint.layer(amount: config.layer1Tint,
                                                     hue: config.layer1TintHue)))
+            built.last?.sheet = 1
         }
 
         built.append(RainLayer(columns: numColumns, rows: numRows, isMain: true,
@@ -1139,6 +1187,7 @@ final class RainRenderer {
                                    blur: Float(config.frontBlur),
                                    tint: Tint.layer(amount: config.layer0Tint,
                                                     hue: config.layer0TintHue)))
+            built.last?.sheet = 0
         }
 
         // Which sheets cover what is behind them (deep-matrix's opacity). The
@@ -1152,7 +1201,43 @@ final class RainRenderer {
         }
 
         layers = built
+
+        // The rain behind the glyph a dive flies into, when there can be one.
+        if config.diveWorks {
+            let inner = RainLayer(columns: numColumns, rows: numRows,
+                                  tint: Tint.layer(amount: config.mainTint,
+                                                   hue: config.mainTintHue))
+            inner.isInner = true
+            innerLayer = inner
+        } else {
+            innerLayer = nil
+        }
     }
+
+    /// The rain behind the glyph a dive is flying into; nil without the dive.
+    private var innerLayer: RainLayer?
+    /// The dive as this frame sees it (`DiveView.frame`).
+    private var diveFrame = DiveView.Frame()
+    /// The glyph held still and lit while it is dived into, for the main
+    /// rain's raindrop and symbol passes.
+    private var diveHeld = DiveCellUniformsSwift()
+    /// B dealt afresh this frame.
+    private var reseedInner = false
+    /// The world behind the chosen glyph, drawn before the main rain, which
+    /// shows it through the glyph's strokes; and its tint, with the tint on.
+    private var diveWorld: MTLTexture?
+    private var diveWorldTint: MTLTexture?
+    /// The main rain's cells, read back for the dive to pick from.
+    private var diveReadRaindrop: MTLTexture?
+    private var diveReadSymbol: MTLTexture?
+    private let diveCellsLock = NSLock()
+    private var diveCellsLatest: DiveView.Cells?
+    private var lastDiveTime: Float?
+    /// The rain's own clock this frame, unshifted, for the rains worked out
+    /// inside the glyphs.
+    private var diveClock: Float = 0
+    /// Every sheet whose state is worked out each frame.
+    private var steppedLayers: [RainLayer] { layers + (innerLayer.map { [$0] } ?? []) }
 
     /// A setting's share, clamped to 0–1 where it is used: the boxes take
     /// anything, and a NaN is nothing.
@@ -1174,7 +1259,7 @@ final class RainRenderer {
             }
             return out
         }
-        for layer in layers {
+        for layer in steppedLayers {
             guard let i = pair(width: layer.columns, height: 1),
                   let r = pair(width: layer.columns, height: layer.rows),
                   let s = pair(width: layer.columns, height: layer.rows),
@@ -1199,7 +1284,7 @@ final class RainRenderer {
         // Only visible with skipIntro=false, which is why it survived until
         // the intro sweep was actually looked at.
         guard let commandBuffer = queue.makeCommandBuffer() else { return false }
-        for texture in layers.flatMap({ $0.intro + $0.raindrop + $0.symbol + $0.effect }) {
+        for texture in steppedLayers.flatMap({ $0.intro + $0.raindrop + $0.symbol + $0.effect }) {
             let pass = MTLRenderPassDescriptor()
             pass.colorAttachments[0].texture = texture
             pass.colorAttachments[0].loadAction = .clear
@@ -2003,6 +2088,7 @@ final class RainRenderer {
             u.volumetric = 0
             u.quadSize = SIMD2(1, 1)
         }
+        diveAdjust(&u, for: layer)
         return u
     }
 
@@ -2022,6 +2108,8 @@ final class RainRenderer {
         paletteUniforms.time = time
         currentSimTime = time * Float(config.animationSpeed)
         advanceAutoRipples(simTime: currentSimTime)
+        diveClock = time
+        stepDive(time: time, width: target.width, height: target.height)
 
         // Aspect handling, from the original's setSize.
         let aspect = Float(target.width) / Float(max(1, target.height))
@@ -2036,20 +2124,28 @@ final class RainRenderer {
         updateWrittenText(time: time, aspect: aspect)
         var ripples = clickRippleUniforms()
 
-        for layer in layers {
+        let diveSteps = config.diveWorks
+        for layer in diveSteps ? steppedLayers : layers {
             uniforms = layerUniforms(layer)
+            var held = diveCells(for: layer)
+            let heldLength = MemoryLayout<DiveCellUniformsSwift>.stride
             runComputePass(introPipeline, target: layer.intro[front],
                            inputs: [layer.intro[back]], commandBuffer: commandBuffer)
             runComputePass(raindropPipeline, target: layer.raindrop[front],
                            inputs: [layer.raindrop[back], layer.intro[front]],
-                           commandBuffer: commandBuffer)
+                           commandBuffer: commandBuffer,
+                           extraUniforms: &held, extraLength: heldLength)
             // Only the main sheet is written into; the others get a blank
             // grid, so a word does not appear three times at three sizes.
             runComputePass(symbolPipeline, target: layer.symbol[front],
                            inputs: [layer.symbol[back], layer.raindrop[front], glyphIndexTexture,
                                     layer.isMain ? (writtenTextTexture ?? blackTexture)
                                                  : blackTexture],
-                           commandBuffer: commandBuffer)
+                           commandBuffer: commandBuffer,
+                           extraUniforms: &held, extraLength: heldLength)
+            // Ripples run on the screen's clock, not a dive's slowed one.
+            uniforms.time = uniformsForFrame.time
+            uniforms.tick = uniformsForFrame.tick
             runComputePass(effectPipeline, target: layer.effect[front],
                            inputs: [layer.effect[back]], commandBuffer: commandBuffer,
                            extraUniforms: &ripples,
@@ -2062,6 +2158,9 @@ final class RainRenderer {
             // it to finish, every frame, which is exactly the stall worth
             // avoiding. A sixtieth of a second late is not visible, and it is
             // the simulation's own state rather than a prediction of it.
+            if layer.isMain, diveSteps {
+                readDiveCells(layer, front: front, commandBuffer: commandBuffer)
+            }
             if layer.isMain, let readback = cursorReadback {
                 if let blit = commandBuffer.makeBlitCommandEncoder() {
                     blit.copy(from: layer.raindrop[front], sourceSlice: 0, sourceLevel: 0,
@@ -2099,7 +2198,8 @@ final class RainRenderer {
         }
 
         func draw(_ layer: RainLayer, into encoder: MTLRenderCommandEncoder,
-                  slice: (lo: Double, hi: Double, fade: Double)? = nil) {
+                  slice: (lo: Double, hi: Double, fade: Double)? = nil,
+                  readsWorld: Bool = true) {
             var u = layerUniforms(layer)
             if let slice {
                 u.sliceLo = Float(slice.lo)
@@ -2135,6 +2235,16 @@ final class RainRenderer {
             encoder.setFragmentTexture(glintTexture, index: 6)
             encoder.setFragmentTexture(messageMSDF, index: 7)
             encoder.setFragmentTexture(clockMSDF, index: 8)
+            // The dive: how this sheet is seen, and the world behind the
+            // chosen glyph (never while it is being drawn into).
+            var dd = diveDraw(for: layer)
+            encoder.setFragmentBytes(&dd, length: MemoryLayout<DiveDrawUniformsSwift>.stride,
+                                     index: 2)
+            encoder.setFragmentTexture(glyphIndexTexture, index: 9)
+            encoder.setFragmentTexture(readsWorld ? (diveWorld ?? blackTexture) : blackTexture,
+                                       index: 10)
+            encoder.setFragmentTexture(readsWorld ? (diveWorldTint ?? blackTexture) : blackTexture,
+                                       index: 11)
 
             let quads = layer.isMain ? numQuadRows * numQuadColumns : 1
             encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: quads * 6)
@@ -2185,6 +2295,36 @@ final class RainRenderer {
         // so the blurred sheets were pulled out and added back afterwards —
         // but a sheet whose glyphs cover (deep-matrix's opacity) hides only
         // what has been drawn before it, so the stack is drawn back to front.
+        // The dive's world: B drawn first into a picture of its own, which
+        // the main rain shows through the chosen glyph's strokes. Once
+        // through, there is nothing else, and B is drawn straight in instead.
+        let diving = config.diveWorks && diveFrame.active
+        let through = diving && diveFrame.through
+        if diving, !through, let inner = innerLayer,
+           let world = ensureDiveWorld(width: rainWidth, height: rainHeight) {
+            let pass = MTLRenderPassDescriptor()
+            pass.colorAttachments[0].texture = world
+            pass.colorAttachments[0].loadAction = .clear
+            pass.colorAttachments[0].storeAction = .store
+            pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)
+            if let worldTint = diveWorldTint {
+                pass.colorAttachments[1].texture = worldTint
+                pass.colorAttachments[1].loadAction = .clear
+                pass.colorAttachments[1].storeAction = .store
+                pass.colorAttachments[1].clearColor = MTLClearColor(red: 0, green: 0, blue: 0,
+                                                                    alpha: 0)
+            }
+            if let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: pass) {
+                encoder.setRenderPipelineState(diveWorldTint != nil ? rainTintPipeline!
+                                                                    : rainPipeline)
+                draw(inner, into: encoder, readsWorld: false)
+                encoder.endEncoding()
+            }
+        }
+        // Through the glyph, B is the screen; the main rain and its sheets
+        // are behind the camera.
+        let drawn: [RainLayer] = through ? (innerLayer.map { [$0] } ?? []) : layers
+
         var sharp: MTLRenderCommandEncoder?
         var cleared = false
         func openSharp() -> MTLRenderCommandEncoder? {
@@ -2196,10 +2336,11 @@ final class RainRenderer {
             sharp = commandBuffer.makeRenderCommandEncoder(descriptor: rainPass)
             return sharp
         }
-        for layer in layers {
+        for layer in drawn {
             if layer.blur <= 0 {
                 guard let encoder = openSharp() else { continue }
-                let covers = layer.opacity > 0
+                // Mid-dive the main rain's open glyphs cover what is behind.
+                let covers = layer.opacity > 0 || (diving && layer.isMain)
                 encoder.setRenderPipelineState(tint != nil
                     ? (covers ? rainTintCoverPipeline! : rainTintPipeline!)
                     : (covers ? rainCoverPipeline : rainPipeline))
@@ -2219,7 +2360,7 @@ final class RainRenderer {
         sharp?.endEncoding()
         sharp = nil
 
-        if !bands.isEmpty, let main = layers.first(where: { $0.isMain }) {
+        if !bands.isEmpty, !through, let main = layers.first(where: { $0.isMain }) {
             // Measured against the target the blur happens in, which is half
             // the rain's size on each side.
             let fullRadius = config.nearBlur * RainRenderer.nearBlurScreenShare
@@ -2987,7 +3128,7 @@ final class RainRenderer {
     }
 
     func renderOffscreen(width: Int, height: Int, time: Float,
-                         warmupFrames: Int = 0) -> CGImage? {
+                         warmupFrames: Int = 0, from start: Float = 0) -> CGImage? {
         let d = MTLTextureDescriptor.texture2DDescriptor(
             pixelFormat: Self.screenFormat, width: width, height: height, mipmapped: false)
         d.usage = [.renderTarget, .shaderRead]
@@ -3004,7 +3145,8 @@ final class RainRenderer {
                 // as fast as the card will make them and the number says so,
                 // which is the truth about this path.
                 measureFrameRate()
-                let t = time * Float(i + 1) / Float(frames)
+                // From `start`, so a second capture carries on from the first.
+                let t = start + (time - start) * Float(i + 1) / Float(frames)
                 encode(into: texture, commandBuffer: warm, time: t)
                 warm.commit()
                 warm.waitUntilCompleted()
@@ -3090,5 +3232,249 @@ final class RainRenderer {
     private static func fail(_ message: String) {
         lastError = message
         NSLog("[GlyphOverflow] %@", message)
+    }
+}
+
+
+// MARK: - The dive
+//
+// The renderer's side of deep-matrix's dive (see `DiveView` for the flight).
+// Two real rains take turns: the main one (A) and the one behind the glyph
+// flown into (B, `innerLayer`), each with its own seed. While the glyph is
+// still to be gone through, B is drawn first into a picture of its own (the
+// world), and the main rain, zoomed, shows it through the chosen glyph's
+// strokes; once through, B is all there is, drawn straight to the screen. On
+// arriving B's state is handed to A — the two layers swap textures — and B is
+// dealt afresh.
+
+extension RainRenderer {
+
+    /// Sets the dive up for this renderer: its settings, its grid and every
+    /// glyph's deepest points.
+    fileprivate func configureDive() {
+        dive.configure(on: config.diveWorks, auto: config.diveAuto, config: config,
+                       columns: numColumns)
+        guard config.diveWorks else { return }
+        let crop = Float(max(0, min(1, 1 - config.glyphEdgeCrop)))
+        let grid = uniforms.glyphTextureGridSize
+        let count = max(1, Int(grid.x) * Int(grid.y))
+        dive.setDepths(GlyphDepth.table(atlas: glyphMSDF, grid: grid, count: count,
+                                        transform: uniforms.glyphTransform, crop: crop))
+        func shared() -> MTLTexture? {
+            let d = MTLTextureDescriptor.texture2DDescriptor(
+                pixelFormat: Self.stateFormat, width: numColumns, height: numRows,
+                mipmapped: false)
+            d.usage = [.shaderRead]
+            d.storageMode = .shared
+            return device.makeTexture(descriptor: d)
+        }
+        diveReadRaindrop = shared()
+        diveReadSymbol = shared()
+    }
+
+    /// A click, where the shaders measure it: a share of the view across, and
+    /// up from the bottom. Picks the glyph there to dive into.
+    func diveTap(at position: SIMD2<Float>, viewSize: CGSize) {
+        guard config.diveWorks else { return }
+        let w = Double(viewSize.width), h = Double(viewSize.height)
+        let b = max(w, h, 1)
+        let at = SIMD2(0.5 + (Double(position.x) - 0.5) * w / b,
+                       0.5 + (0.5 - Double(position.y)) * h / b)
+        dive.tap(at: at)
+    }
+
+    /// Whether a click on the rain belongs to the dive.
+    var divesOnClick: Bool { config.diveWorks }
+
+    /// Moves the dive on a frame, before the rain is worked out.
+    fileprivate func stepDive(time: Float, width: Int, height: Int) {
+        guard config.diveWorks else {
+            diveFrame = DiveView.Frame()
+            diveHeld = DiveCellUniformsSwift()
+            return
+        }
+        let elapsed = Double(max(0, time - (lastDiveTime ?? time)))
+        lastDiveTime = time
+        dive.setGeometry(width: Double(width), height: Double(height),
+                         scale: Double(layer?.contentsScale ?? 1))
+        if dive.wantsCells {
+            diveCellsLock.lock()
+            let cells = diveCellsLatest
+            diveCellsLock.unlock()
+            if let cells { dive.takeCells(cells) }
+        }
+        dive.step(dt: min(elapsed, 0.1), elapsed: elapsed)
+        if dive.takeArrive(), let inner = innerLayer {
+            // B's rain becomes the screen's: the two swap their state.
+            let main = mainLayer
+            swap(&main.intro, &inner.intro)
+            swap(&main.raindrop, &inner.raindrop)
+            swap(&main.symbol, &inner.symbol)
+            swap(&main.effect, &inner.effect)
+        }
+        reseedInner = dive.takeReseedB()
+        diveFrame = dive.frame()
+        var held = DiveCellUniformsSwift()
+        if diveFrame.heldCell.x >= 0 {
+            held.heldCell = SIMD2(Float(diveFrame.heldCell.x), Float(diveFrame.heldCell.y))
+            held.heldFloor = diveFrame.heldFloor
+            held.heldFreeze = diveFrame.heldFreeze ? 1 : 0
+        }
+        diveHeld = held
+    }
+
+    /// What a sheet's state passes hold still for the dive: only the main
+    /// rain's glyph dived into.
+    private func diveCells(for layer: RainLayer) -> DiveCellUniformsSwift {
+        layer.isMain ? diveHeld : DiveCellUniformsSwift()
+    }
+
+    /// Adjusts a sheet's uniforms for the dive: each rain its seed, the main
+    /// one slowed as its glyphs grow, B with no intro, and the sheets fading
+    /// as they are flown past and back in on arriving.
+    private func diveAdjust(_ u: inout RainUniforms, for layer: RainLayer) {
+        guard config.diveWorks else { return }
+        let f = diveFrame
+        if layer.isMain {
+            u.columnSeed = DiveView.seedOffset(f.seedA)
+            u.time -= Float(f.shiftA) * 1
+            u.cycleSpeed *= Float(f.rateA)
+        } else if layer.isInner {
+            u.columnSeed = DiveView.seedOffset(f.seedB)
+            u.skipIntro = 1
+            if reseedInner { u.tick = 0 }
+        } else if let sheet = layer.sheet {
+            if sheet == 0 {
+                // The front sheet is flown past as its glyphs outgrow the screen.
+                let z = f.active ? pow(f.za, f.powers.z) : 1
+                let big = Double(max(outputWidth, outputHeight, 1))
+                let small = Double(max(1, min(outputWidth, outputHeight)))
+                let cellPx = big / Double(layer.columns) * z
+                let t = max(0, min(1, (cellPx / small - 0.6) / 0.9))
+                u.layerBrightness *= Float((1 - t * t * (3 - 2 * t)) * f.nearIn)
+            } else {
+                u.layerBrightness *= Float(f.sheetsIn)
+            }
+        }
+    }
+
+    /// How a sheet is seen this frame of the dive.
+    private func diveDraw(for layer: RainLayer) -> DiveDrawUniformsSwift {
+        var d = DiveDrawUniformsSwift()
+        let f = diveFrame
+        guard config.diveWorks, f.active || layer.isInner else { return d }
+        let n = Double(numColumns)
+        func uv(_ v: SIMD2<Double>) -> SIMD2<Float> { SIMD2(Float(v.x / n), Float(v.y / n)) }
+        d.on = 1
+        d.home = uv(f.home)
+        d.worldSize = SIMD2(Float(max(1, outputWidth)), Float(max(1, outputHeight)))
+        d.floorLight = Float(f.floor)
+        d.glyphColumns = Float(f.columns)
+        d.seed = Float(f.seedA % 30000)
+        d.workedTime = diveClock * Float(config.animationSpeed)
+        let scale = Double(max(outputWidth, outputHeight, 1)) / n
+        if layer.isInner {
+            d.centre = d.home
+            d.aim = uv(f.aimOnScreen)
+            d.scale = Float(1 / f.zb)
+            d.cellPx = Float(scale * f.zb)
+            d.shape = 1
+        } else if layer.isMain {
+            d.centre = uv(f.centre)
+            d.aim = .zero
+            d.scale = Float(1 / f.za)
+            d.cellPx = Float(scale * f.za)
+            d.portal = f.through ? 0 : 1
+            d.open = Float(f.open)
+            d.bright = Float(f.bright)
+            d.fill = Float(f.fill)
+            d.chosenFill = Float(f.chosenFill)
+            d.flash = Float(f.flash)
+            d.pick = SIMD2(Float(f.pick.x), Float(f.pick.y))
+        } else {
+            // A faux 3D sheet grows as a power of the main rain's zoom: the
+            // middle one slower, the back one slower still, the front faster.
+            let power = layer.sheet == 2 ? f.powers.y : layer.sheet == 1 ? f.powers.x : f.powers.z
+            let z = pow(f.za, power)
+            d.centre = uv(f.aim)
+            d.aim = uv(f.aimOnScreen)
+            d.scale = Float(1 / z)
+            d.cellPx = Float(Double(max(outputWidth, outputHeight, 1))
+                             / Double(layer.columns) * z)
+            d.shape = 1
+        }
+        return d
+    }
+
+    /// The world behind the chosen glyph, the size of the rain's picture.
+    fileprivate func ensureDiveWorld(width: Int, height: Int) -> MTLTexture? {
+        if let world = diveWorld, world.width == width, world.height == height,
+           (diveWorldTint != nil) == tintOn {
+            return world
+        }
+        diveWorld = makeRenderTarget(width: width, height: height, format: Self.outputFormat)
+        diveWorldTint = tintOn ? makeRenderTarget(width: width, height: height,
+                                                  format: Self.outputFormat) : nil
+        return diveWorld
+    }
+
+    /// Copies the main rain's cells out, for the dive to pick from a frame on.
+    private func readDiveCells(_ layer: RainLayer, front: Int,
+                                   commandBuffer: MTLCommandBuffer) {
+        guard let raindrop = diveReadRaindrop, let symbol = diveReadSymbol,
+              let blit = commandBuffer.makeBlitCommandEncoder() else { return }
+        let size = MTLSize(width: min(layer.columns, raindrop.width),
+                           height: min(layer.rows, raindrop.height), depth: 1)
+        for (from, to) in [(layer.raindrop[front], raindrop), (layer.symbol[front], symbol)] {
+            blit.copy(from: from, sourceSlice: 0, sourceLevel: 0,
+                      sourceOrigin: MTLOrigin(x: 0, y: 0, z: 0), sourceSize: size,
+                      to: to, destinationSlice: 0, destinationLevel: 0,
+                      destinationOrigin: MTLOrigin(x: 0, y: 0, z: 0))
+        }
+        blit.endEncoding()
+        let contrast = uniforms.baseContrast, brightness = uniforms.baseBrightness
+        let override = uniforms.brightnessOverride, threshold = uniforms.brightnessThreshold
+        commandBuffer.addCompletedHandler { [weak self] _ in
+            guard let self else { return }
+            let cells = Self.diveCells(raindrop: raindrop, symbol: symbol, contrast: contrast,
+                                       brightness: brightness, override: override,
+                                       threshold: threshold)
+            self.diveCellsLock.lock()
+            self.diveCellsLatest = cells
+            self.diveCellsLock.unlock()
+        }
+    }
+
+    /// The cells as the dive reads them: how lit each is as shown, its raw
+    /// drop, its glyph and its kind.
+    fileprivate static func diveCells(raindrop: MTLTexture, symbol: MTLTexture,
+                                      contrast: Float, brightness: Float, override: Float,
+                                      threshold: Float) -> DiveView.Cells {
+        let w = raindrop.width, h = raindrop.height
+        func read(_ t: MTLTexture) -> [Float16] {
+            var pixels = [Float16](repeating: 0, count: w * h * 4)
+            pixels.withUnsafeMutableBytes { raw in
+                t.getBytes(raw.baseAddress!, bytesPerRow: w * 4 * MemoryLayout<Float16>.size,
+                           from: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0)
+            }
+            return pixels
+        }
+        let r = read(raindrop), s = read(symbol)
+        var lit = [Float](repeating: 0, count: w * h)
+        var raw = [Float](repeating: 0, count: w * h)
+        var index = [Int](repeating: 0, count: w * h)
+        var kind = [Int](repeating: 0, count: w * h)
+        for i in 0..<(w * h) {
+            let drop = Float(r[i * 4])
+            let cursor = Float(r[i * 4 + 1]) > 0.5
+            let on = Float(r[i * 4 + 2]) > 0.5
+            var base = drop * contrast + brightness
+            if override > 0, base > threshold, !cursor { base = override }
+            lit[i] = on ? max(0, min(1, base)) : 0
+            raw[i] = drop
+            index[i] = Int(Float(s[i * 4]).rounded())
+            kind[i] = Int(Float(s[i * 4 + 2]).rounded())
+        }
+        return DiveView.Cells(columns: w, rows: h, lit: lit, raw: raw, index: index, kind: kind)
     }
 }

@@ -221,6 +221,20 @@ enum ConfigParams {
         t["waveTravels"] = flag("waveTravels") { c, v in c.waveTravels = v }
         t["waveWidth"] = number("waveWidth") { c, v in c.waveWidth = v }
 
+        // The dive, spelled as on the web (deep-matrix). Only what would break
+        // the flight is held: a speed of nothing never arrives, and fewer than
+        // two columns behind a glyph leaves no room to fly.
+        t["dive"] = flag("dive") { c, v in c.dive = v }
+        t["diveAuto"] = flag("diveAuto") { c, v in c.diveAuto = v }
+        t["diveAutoMin"] = number("diveAutoMin") { c, v in c.diveAutoMin = v }
+        t["diveAutoMax"] = number("diveAutoMax") { c, v in c.diveAutoMax = v }
+        t["diveSpeed"] = number("diveSpeed", lo: 0.05) { c, v in c.diveSpeed = v }
+        t["diveColumns"] = number("diveColumns", lo: 2) { c, v in c.diveColumns = v }
+        t["diveSlow"] = number("diveSlow") { c, v in c.diveSlow = v }
+        t["diveFlash"] = number("diveFlash", lo: 0) { c, v in c.diveFlash = v }
+        t["diveHold"] = number("diveHold") { c, v in c.diveHold = v }
+        t["diveFloor"] = number("diveFloor") { c, v in c.diveFloor = v }
+
         // Faux 3D layers. Not in the original.
         // The old count, kept for every link and preset that carries it: one
         // means the near sheet, two means both. The panel writes the two flags
@@ -715,6 +729,8 @@ enum ConfigParams {
         "ringOnClick", "ringAtPointer", "ringEvery", "ringShape", "ringSpeed", "ringWidth",
         "waveOnClick", "waveAtPointer", "waveEvery", "waveSpeed", "waveStrength",
         "waveTravels", "waveWidth",
+        "dive", "diveAuto", "diveAutoMin", "diveAutoMax", "diveSpeed", "diveColumns",
+        "diveSlow", "diveFlash", "diveHold", "diveFloor",
         "introWritesMessage",
         "fpsCounter", "fpsCorner", "fpsInset", "fpsSize",
         "clock", "clockStyle", "clock24", "clockSeconds", "clockDate", "clockSize",

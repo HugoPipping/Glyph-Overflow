@@ -111,11 +111,15 @@ public final class GlyphOverflowView: ScreenSaverView {
     /// Almost everything depends on configuration at construction time — grid
     /// size, glyph atlas, palette ramp, which effect pass runs — so a settings
     /// change means a new renderer rather than a mutation.
+    /// The dive under way, kept here so it carries on when a setting change
+    /// makes a new renderer.
+    private let dive = DiveView()
+
     private func rebuildRenderer() {
         let query = Settings.shared.queryString
         let config = Settings.shared.effectiveConfig
 
-        renderer = RainRenderer(layer: metalLayer, config: config)
+        renderer = RainRenderer(layer: metalLayer, config: config, dive: dive)
         configuredQuery = query
 
         if renderer == nil {
@@ -338,8 +342,10 @@ public final class GlyphOverflowView: ScreenSaverView {
         // The shaders measure y from the bottom, and so does an AppKit view,
         // so this needs no flip — one of the few places in this port where the
         // two conventions agree.
-        renderer?.addClickRipple(at: SIMD2(Float(point.x / bounds.width),
-                                           Float(point.y / bounds.height)))
+        let position = SIMD2(Float(point.x / bounds.width), Float(point.y / bounds.height))
+        renderer?.addClickRipple(at: position)
+        // And the glyph clicked is dived into, with the dive on.
+        renderer?.diveTap(at: position, viewSize: bounds.size)
     }
 
     // MARK: - Settings
