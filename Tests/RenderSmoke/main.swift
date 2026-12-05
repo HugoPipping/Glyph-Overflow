@@ -1,6 +1,7 @@
 import AppKit
 import CoreGraphics
 import ImageIO
+import simd
 
 // Renders every version and a few awkward configurations offscreen, then
 // checks the pixels are plausible.
@@ -2855,6 +2856,101 @@ if let covering = renderFrame(sheets), let adding = renderFrame(sheets + "&glyph
 } else {
     failures += 1
     print("✗ glyphOpacity changed nothing, or covering added light")
+}
+
+// MARK: The dive
+
+print("")
+print("— the dive —")
+
+/// Steps the rain to three seconds, clicks a glyph to dive into if asked, and
+/// carries on for `after` seconds, every frame stepped the same way.
+func diveFrame(_ link: String, click: SIMD2<Float>? = nil, after: Float) -> CGImage? {
+    let config = ConfigParams.build(link: link).config
+    guard let renderer = RainRenderer(layer: nil, config: config) else { return nil }
+    _ = renderer.renderOffscreen(width: 320, height: 200, time: 3, warmupFrames: 180)
+    if let click { renderer.diveTap(at: click, viewSize: CGSize(width: 320, height: 200)) }
+    return renderer.renderOffscreen(width: 320, height: 200, time: 3 + after,
+                                    warmupFrames: max(2, Int(after * 60)), from: 3)
+}
+
+let diveBase = "numColumns=40&skipIntro=true"
+
+// Switched on and never used, the dive leaves the rain exactly as it was.
+checks += 1
+if let plain = diveFrame(diveBase, after: 1), let armed = diveFrame(diveBase + "&dive=true", after: 1),
+   let same = rms(plain, armed), same == 0 {
+    print(String(format: "✓ %-34@ rms %.4f", "the dive unused changes nothing" as NSString, same))
+} else {
+    failures += 1
+    print("✗ switching the dive on changed the rain before any dive")
+}
+
+// A click flies into the glyph clicked: the picture zooms.
+checks += 1
+let clicked = SIMD2<Float>(0.5, 0.5)
+if let still = diveFrame(diveBase + "&dive=true&diveSpeed=1", after: 1.5),
+   let flown = diveFrame(diveBase + "&dive=true&diveSpeed=1", click: clicked, after: 1.5),
+   let apart = rms(still, flown), apart > 0.03 {
+    print(String(format: "✓ %-34@ rms %.4f", "a click dives into a glyph" as NSString, apart))
+} else {
+    failures += 1
+    print("✗ a click with the dive on did not change the picture")
+}
+
+// With the dive off, a click is only a click.
+checks += 1
+if let still = diveFrame(diveBase, after: 1.5),
+   let clickedOff = diveFrame(diveBase, click: clicked, after: 1.5),
+   let same = rms(still, clickedOff), same == 0 {
+    print(String(format: "✓ %-34@ rms %.4f", "no dive without the dive on" as NSString, same))
+} else {
+    failures += 1
+    print("✗ a click dived with the dive off")
+}
+
+// The auto-dive goes on its own.
+checks += 1
+if let still = diveFrame(diveBase + "&dive=true&diveSpeed=1", after: 2.5),
+   let auto = diveFrame(diveBase + "&dive=true&diveSpeed=1&diveAuto=true", after: 2.5),
+   let apart = rms(still, auto), apart > 0.03 {
+    print(String(format: "✓ %-34@ rms %.4f", "the auto-dive dives on its own" as NSString, apart))
+} else {
+    failures += 1
+    print("✗ the auto-dive did not dive")
+}
+
+// Through the glyph and arrived: the screen is rain again, as bright as rain,
+// not black and not a smear of the world drawn too small.
+checks += 1
+if let plain = diveFrame(diveBase, after: 6),
+   let arrived = diveFrame(diveBase + "&dive=true&diveSpeed=1", click: clicked, after: 6),
+   let rain = meanBrightness(plain, x: 0.0...1.0, y: 0.0...1.0),
+   let there = meanBrightness(arrived, x: 0.0...1.0, y: 0.0...1.0),
+   rain > 0, there > rain * 0.6, there < rain * 1.6 {
+    print(String(format: "✓ %-34@ mean %.3f against %.3f", "arrived, the rain is rain again" as NSString,
+                 there, rain))
+} else {
+    failures += 1
+    print("✗ after a dive the screen was not rain again")
+}
+
+// Where to fly into a glyph: a square's deepest point is its middle, half a
+// cell from every edge.
+checks += 1
+let square = (0..<(16 * 16)).map { i -> Bool in
+    let x = i % 16, y = i / 16
+    return x >= 2 && x < 14 && y >= 2 && y < 14
+}
+if let shape = GlyphDepth.shape(square, size: 16),
+   abs(shape.depth - 5.5 / 16) < 0.05,
+   simd_distance(shape.nearestPoint(to: SIMD2(0.5, 0.5)), SIMD2(0.5, 0.5)) < 0.1,
+   GlyphDepth.shape([Bool](repeating: false, count: 256), size: 16) == nil {
+    print(String(format: "✓ %-34@ depth %.3f", "a glyph's deepest point is found" as NSString,
+                 shape.depth))
+} else {
+    failures += 1
+    print("✗ the glyph depth table is wrong")
 }
 
 print("")

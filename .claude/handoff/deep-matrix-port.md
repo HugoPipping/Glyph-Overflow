@@ -136,7 +136,36 @@ Not in scope: Agent Hunter / the lab, Christmas, Aqua Code, the One (poke), the 
   checked where rings and waves are set off; the web zeroes them as it builds. Same picture;
   ConfigParity lists it as a deliberate deviation.
 
+## Phase 3a: the dive, as built here
+- `Sources/Dive.swift` (`DiveView`): js/dive.js ported, flat only (no polar warp), **y down**
+  (cells and vUV as the rain's uv and state textures count, row 0 at the top). Has plan/at/blend,
+  camera, pickAt/checkLit/aimInto, choose, arrive (the auto-dive carries on), fly (quintic),
+  slowing, glow fade, flash. Kept by `GlyphOverflowView` and handed to each new renderer, so a
+  setting change does not stop a dive. Not ported: front rain, linger, wash, backing out
+  (unarrive), wheel/pinch zoom, letters/clock as targets, Made of rain, inner sheets, lab.
+- `Sources/GlyphDepth.swift`: glyphDepth.js; the table is read off the glyph atlas on the CPU
+  (shared rgba8 texture), sampled through glyphTransform and the crop as getSymbol does.
+- Renderer (extension at the end of RainRenderer.swift): `innerLayer` is B (main-sized,
+  skipIntro, own seed). Each frame `stepDive` feeds the cells read back the frame before,
+  steps the flight, swaps A/B textures on arriving, and makes `diveFrame`. State passes take
+  `DiveCellUniforms` at buffer 1 (held cell: floor = Hold × raw drop at pick; Freeze). RainUniforms
+  `_pad2` is now `columnSeed` (seedOffset = seed × 101.37; 0 = unchanged rain); the main rain's
+  time is shifted by shiftA and its cycleSpeed × rateA. Draw: `DiveDrawUniforms` at fragment
+  buffer 2, glyph index table at texture 9, world at 10/11. uv = c + (getUV − h − a)·s for every
+  sheet (main: c = centre, s = 1/za; B: c = h, a = aimOnScreen, s = 1/zb; sheets: c = aim,
+  s = za^−power). Not through: B drawn into `diveWorld` first, main drawn with the cover
+  pipeline and opens (chosen glyph onto the world, the rest onto `diveWorkedRain`). Through: B
+  alone. Cells past the grid worked out procedurally.
+- Settings (web names): dive, diveAuto, diveSpeed (lo 0.05), diveColumns (lo 2), diveSlow,
+  diveFlash (lo 0), diveHold, diveFloor, diveAutoMin, diveAutoMax; Dive… window (row 3, right).
+  Others fixed at the web's defaults inside DiveView.Settings (open 0.1, parallax 0.5,
+  centring 0.33, snap 0.2, settle 1, freeze on, freezeSize 0.1, sheetParallax 0.5).
+- Click: mouseDown → `renderer.diveTap` (and rings/waves as before); clicksPlay includes the dive
+  so the full screen view hands clicks over. Preview: `--dive x,y --diveAgo s`.
+- Tests: ConfigParity "a dive", "an auto-dive"; RenderSmoke "the dive" section (unused = rms 0,
+  click zooms, off ignores clicks, auto dives, arrived is rain, glyph depth).
+
 ## Next step
-Phase 2 pushed. Next: phase 3, the dive. Start by reading deep-matrix's
-`.claude/handoff/deep-matrix.md` (why the dive is as it is), then `js/dive.js`,
-`js/regl/rain/dive.js`, `sheetCache.js`, `shaders/glsl/rainPass.dive.glsl` and the dive* keys.
+Phase 3a pushed. Phase 3b, if Hugo wants it: the front rain (diveFront, what the chosen glyph
+shows first), backing out and wheel/pinch zoom, Made of rain, the world's own sheets, polar and
+slant checks, the chosen glyph's colour (tint table entry), CRT raster growing with the dive.
