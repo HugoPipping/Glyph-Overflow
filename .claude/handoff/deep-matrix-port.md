@@ -86,8 +86,8 @@ Not in scope: Agent Hunter / the lab, Christmas, Aqua Code, the One (poke), the 
 - Tests: ConfigParity has a deep-matrix section (its config.js run in JavaScriptCore, christmas
   module inlined) for the tint keys; SettingsPanel counts 24 faux 3D sliders and checks their keys.
 
-- **Phase 2, part 1: done** (cover, sheet defaults, bloom ease-in, CRT additions, film grain).
-  Part 2, rings and waves of their own (a790004), next.
+- **Phase 2: done.** Part 1 (cover, sheet defaults, bloom ease-in, CRT additions, film grain)
+  in 33450bb + fbbbf55; part 2 (rings and waves of their own) after it.
 
 ### Phase 2: what is built here
 - Cover: `glyphOpacity` (1) is how much a faux 3D sheet's glyphs cover what is behind them;
@@ -109,6 +109,16 @@ Not in scope: Agent Hunter / the lab, Christmas, Aqua Code, the One (poke), the 
 - Film grain: `filmGrain` (0), `filmGrainSize` (1.5): `grainFragment`, the last pass of all (the
   picture draws into `grainSource` while it is on). Controls in the Screen window under "Film";
   the main page's old "Film grain" (ditherMagnitude) is called "Dither", as on the web.
+- Rings and waves of their own (a790004): `ripplesOn`/`wavesOn` (section switches; ripplesOn
+  off also silences the version's own ripple), `ringOnClick`, `ringAtPointer`, `ringEvery`,
+  `ringShape` (nil follows the version's), `ringSpeed` (1 = 6 half-screens/s, the old default
+  pace), `ringWidth` (0.2), `waveOnClick`, `waveAtPointer`, `waveEvery`, `waveSpeed`,
+  `waveStrength`, `waveTravels`, `waveWidth` (0.11, the shader's old constant). Renderer keeps
+  `ringClicks` and `waveClicks` apart, one auto timer each. Old names (clickRipples,
+  clickRippleStyle, …) are read by `ConfigParams.upgradeRipples` in `build` and `upgrade`, as
+  the web's `migrateParams` does; ConfigParity runs the web's own migrateParams to check it.
+  Ripples window: two columns, Rings and Waves, each with its switch in the heading.
+  Five slots per kind, as before (the web went to 48 in 361270e; not ported).
 - Deferred to phase 3: the sheets at their own rate in pictures of their own (b7f0ff1), since on
   the web it serves the dive.
 
@@ -119,7 +129,14 @@ Not in scope: Agent Hunter / the lab, Christmas, Aqua Code, the One (poke), the 
 - Per-cell colours: the machinery only (table + effect B/A); nothing in this build writes them
   yet. The dive (chosen glyph's colour) and Agent Hunter will.
 
+## Decisions (phase 2)
+- The CRT's defaults stay Glyph Overflow's own; the web's became Adrian's CRT, which is offered
+  here as a built-in look instead. `crtJitterHeight` defaults to 2, as on the web.
+- A section switch off (ripplesOn/wavesOn) leaves the settings under it as written and is
+  checked where rings and waves are set off; the web zeroes them as it builds. Same picture;
+  ConfigParity lists it as a deliberate deviation.
+
 ## Next step
-Phase 2 part 1 pushed. Next: rings and waves of their own (a790004), with the old keys migrated
-(clickRipples, clickRippleStyle, clickRippleSpeed, clickRipplesAtPointer, autoRippleEvery,
-clickWaveStrength, clickWaveTravels → ring*/wave*), then phase 3, the dive.
+Phase 2 pushed. Next: phase 3, the dive. Start by reading deep-matrix's
+`.claude/handoff/deep-matrix.md` (why the dive is as it is), then `js/dive.js`,
+`js/regl/rain/dive.js`, `sheetCache.js`, `shaders/glsl/rainPass.dive.glsl` and the dive* keys.

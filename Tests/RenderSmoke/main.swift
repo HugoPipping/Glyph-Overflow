@@ -880,7 +880,7 @@ func rippleCentre(_ link: String, clickAt click: SIMD2<Float>?) -> (x: Double, y
 
 // Ripples off: a click must change nothing at all.
 checks += 1
-if rippleCentre("clickRipples=false", clickAt: SIMD2(0.25, 0.75)) == nil {
+if rippleCentre("ringOnClick=false", clickAt: SIMD2(0.25, 0.75)) == nil {
     print("✓ a click does nothing when ripples are off")
 } else {
     failures += 1
@@ -888,7 +888,7 @@ if rippleCentre("clickRipples=false", clickAt: SIMD2(0.25, 0.75)) == nil {
 }
 
 checks += 1
-if let centre = rippleCentre("clickRipples=true", clickAt: SIMD2(0.25, 0.75)) {
+if let centre = rippleCentre("ringOnClick=true", clickAt: SIMD2(0.25, 0.75)) {
     let close = abs(centre.x - 0.25) < 0.12 && abs(centre.y - 0.75) < 0.12
     if close {
         print(String(format: "✓ %-26@ centred on (%.2f, %.2f)",
@@ -908,7 +908,7 @@ if let centre = rippleCentre("clickRipples=true", clickAt: SIMD2(0.25, 0.75)) {
 // several and checks they are neither identical nor off in a corner.
 checks += 1
 let scattered = (0..<4).compactMap { _ in
-    rippleCentre("clickRipples=true&clickRipplesAtPointer=false", clickAt: SIMD2(0.25, 0.75))
+    rippleCentre("ringOnClick=true&ringAtPointer=false", clickAt: SIMD2(0.25, 0.75))
 }
 if scattered.count == 4 {
     let onScreen = scattered.allSatisfy { $0.x > 0.02 && $0.x < 0.98
@@ -934,7 +934,7 @@ if scattered.count == 4 {
 checks += 1
 func ringRadius(_ speed: String) -> Double? {
     let config = ConfigParams.build(
-        link: "clickRipples=true&clickRippleSpeed=\(speed)").config
+        link: "ringOnClick=true&ringSpeed=\(speed)").config
     guard let renderer = RainRenderer(layer: nil, config: config) else { return nil }
     _ = renderer.renderOffscreen(width: 400, height: 400, time: 4, warmupFrames: 120)
     renderer.addClickRipple(at: SIMD2(0.5, 0.5))
@@ -2589,11 +2589,9 @@ func rms(_ a: CGImage, _ b: CGImage,
     return counted == 0 ? nil : (total / Double(counted)).squareRoot()
 }
 
-let quietLink = "numColumns=60&clickRipples=false"
-let waveLink = "numColumns=60&clickRipples=true&clickRipplesAtPointer=true"
-    + "&clickRippleStyle=wave"
-let ringLink = "numColumns=60&clickRipples=true&clickRipplesAtPointer=true"
-    + "&clickRippleStyle=ring"
+let quietLink = "numColumns=60&ringOnClick=false"
+let waveLink = "numColumns=60&waveOnClick=true&waveAtPointer=true"
+let ringLink = "numColumns=60&ringOnClick=true&ringAtPointer=true"
 let clickCentre = SIMD2<Float>(0.5, 0.5)
 
 checks += 1
@@ -2622,34 +2620,34 @@ if let ringed = rippleFrame(ringLink, click: clickCentre),
 // intensity that only worked at 1 would be a switch wearing a slider's clothes.
 checks += 1
 if let plain = rippleFrame(quietLink, click: clickCentre),
-   let half = rippleFrame(waveLink + "&clickWaveStrength=0.4", click: clickCentre),
-   let full = rippleFrame(waveLink + "&clickWaveStrength=1", click: clickCentre),
-   let none = rippleFrame(waveLink + "&clickWaveStrength=0", click: clickCentre),
+   let half = rippleFrame(waveLink + "&waveStrength=0.4", click: clickCentre),
+   let full = rippleFrame(waveLink + "&waveStrength=1", click: clickCentre),
+   let none = rippleFrame(waveLink + "&waveStrength=0", click: clickCentre),
    let softly = rms(plain, half), let hard = rms(plain, full), let off = rms(plain, none),
    softly > 0.004, hard > softly * 1.5, off < 0.002 {
     print(String(format: "✓ %-34@ %.3f at 0.4, %.3f at 1, %.3f at 0",
                  "intensity does what it says" as NSString, softly, hard, off))
 } else {
     failures += 1
-    print("✗ clickWaveStrength does not scale the wave")
+    print("✗ waveStrength does not scale the wave")
 }
 
 // Nobody clicked. This is the only kind the installed screensaver can show.
 checks += 1
 if let plain = rippleFrame(quietLink),
-   let alone = rippleFrame("numColumns=60&clickRippleStyle=wave&autoRippleEvery=0.5"),
+   let alone = rippleFrame("numColumns=60&waveEvery=0.5"),
    let moved = rms(plain, alone), moved > 0.004 {
     print(String(format: "✓ %-34@ rms %.3f", "ripples set themselves off" as NSString, moved))
 } else {
     failures += 1
-    print("✗ autoRippleEvery never fires")
+    print("✗ waveEvery never fires")
 }
 
 // And with nothing to set one off, the pass is not encoded at all: the frame
 // has to match one built with ripples switched off outright.
 checks += 1
 if let plain = rippleFrame(quietLink),
-   let armed = rippleFrame("numColumns=60&clickRipples=true&clickRippleStyle=wave"),
+   let armed = rippleFrame("numColumns=60&waveOnClick=true"),
    let same = rms(plain, armed), same < 0.001 {
     print(String(format: "✓ %-34@ rms %.4f", "and cost nothing until one does" as NSString, same))
 } else {
@@ -2667,7 +2665,7 @@ let farCorner = (x: 0.0...0.16, y: 0.0...0.16)
 
 checks += 1
 if let plain = rippleFrame(quietLink, click: clickCentre),
-   let travelling = rippleFrame(waveLink + "&clickWaveTravels=true", click: clickCentre),
+   let travelling = rippleFrame(waveLink + "&waveTravels=true", click: clickCentre),
    let near = rms(plain, travelling, x: nearClick.x, y: nearClick.y),
    let far = rms(plain, travelling, x: farCorner.x, y: farCorner.y),
    near > 0.01, far < 0.002 {
@@ -2681,7 +2679,7 @@ if let plain = rippleFrame(quietLink, click: clickCentre),
 // And the same moment with the film's maths, which is ringing everywhere.
 checks += 1
 if let plain = rippleFrame(quietLink, click: clickCentre),
-   let faithful = rippleFrame(waveLink + "&clickWaveTravels=false", click: clickCentre),
+   let faithful = rippleFrame(waveLink + "&waveTravels=false", click: clickCentre),
    let far = rms(plain, faithful, x: farCorner.x, y: farCorner.y), far > 0.01 {
     print(String(format: "✓ %-34@ %.3f in the corner", "where the film's rings the lot" as NSString, far))
 } else {
@@ -2694,12 +2692,73 @@ if let plain = rippleFrame(quietLink, click: clickCentre),
 // half seconds on there should be nothing left at all.
 checks += 1
 if let plain = rippleFrame(quietLink, click: clickCentre, at: 12),
-   let done = rippleFrame(waveLink + "&clickWaveTravels=true", click: clickCentre, at: 12),
+   let done = rippleFrame(waveLink + "&waveTravels=true", click: clickCentre, at: 12),
    let left = rms(plain, done), left < 0.001 {
     print(String(format: "✓ %-34@ rms %.4f", "and afterwards it is gone" as NSString, left))
 } else {
     failures += 1
     print("✗ the travelling wave outstays its lifetime")
+}
+
+// Rings and waves each answer to their own settings now; a link written before
+// they were parted still gets what it asked for.
+checks += 1
+if let today = rippleFrame(waveLink, click: clickCentre),
+   let older = rippleFrame("numColumns=60&clickRipples=true&clickRipplesAtPointer=true"
+                           + "&clickRippleStyle=wave", click: clickCentre),
+   // Slow, so it is still on the screen at the moment drawn
+   let ringOnly = rippleFrame(ringLink + "&ringSpeed=0.2&waveOnClick=false", click: clickCentre),
+   let quiet = rippleFrame(quietLink, click: clickCentre),
+   let apart = rms(today, older), let ringed = rms(quiet, ringOnly),
+   apart < 0.002, ringed > 0.002 {
+    print(String(format: "✓ %-34@ rms %.4f from today's names",
+                 "an old link's wave is still a wave" as NSString, apart))
+} else {
+    failures += 1
+    print("✗ an old link's ripples no longer do what they said")
+    if let today = rippleFrame(waveLink, click: clickCentre),
+       let older = rippleFrame("numColumns=60&clickRipples=true&clickRipplesAtPointer=true"
+                               + "&clickRippleStyle=wave", click: clickCentre),
+       let ringOnly = rippleFrame(ringLink + "&ringSpeed=0.2", click: clickCentre),
+       let quiet = rippleFrame(quietLink, click: clickCentre) {
+        print(String(format: "      wave apart %.4f, ring %.4f",
+                     rms(today, older) ?? -1, rms(quiet, ringOnly) ?? -1))
+    }
+}
+
+// A section's switch silences it without touching the settings under it.
+checks += 1
+if let quiet = rippleFrame(quietLink, click: clickCentre),
+   let silenced = rippleFrame(ringLink + "&ripplesOn=false", click: clickCentre),
+   let stilled = rippleFrame(waveLink + "&wavesOn=false", click: clickCentre),
+   let a = rms(quiet, silenced), let b = rms(quiet, stilled), a < 0.001, b < 0.001 {
+    print(String(format: "✓ %-34@ rms %.4f and %.4f",
+                 "each section's switch silences it" as NSString, a, b))
+} else {
+    failures += 1
+    print("✗ ripplesOn or wavesOn left something playing")
+}
+
+// A ring's own width and a wave's own breadth reach the picture.
+checks += 1
+if let thin = rippleFrame(ringLink + "&ringSpeed=0.2&ringWidth=0.05", click: clickCentre),
+   let thick = rippleFrame(ringLink + "&ringSpeed=0.2&ringWidth=0.6", click: clickCentre),
+   let narrow = rippleFrame(waveLink + "&waveWidth=0.05", click: clickCentre),
+   let broad = rippleFrame(waveLink + "&waveWidth=0.4", click: clickCentre),
+   let ringApart = rms(thin, thick), let waveApart = rms(narrow, broad),
+   ringApart > 0.002, waveApart > 0.002 {
+    print(String(format: "✓ %-34@ rms %.4f (rings), %.4f (waves)",
+                 "width and breadth reach the picture" as NSString, ringApart, waveApart))
+} else {
+    failures += 1
+    print("✗ ringWidth or waveWidth changed nothing")
+    if let thin = rippleFrame(ringLink + "&ringSpeed=0.2&ringWidth=0.05", click: clickCentre),
+       let thick = rippleFrame(ringLink + "&ringSpeed=0.2&ringWidth=0.6", click: clickCentre),
+       let narrow = rippleFrame(waveLink + "&waveWidth=0.05", click: clickCentre),
+       let broad = rippleFrame(waveLink + "&waveWidth=0.4", click: clickCentre) {
+        print(String(format: "      rings %.4f, waves %.4f",
+                     rms(thin, thick) ?? -1, rms(narrow, broad) ?? -1))
+    }
 }
 
 // MARK: - From deep-matrix: the tube on its side, lensing, 2 px lines, grain, cover

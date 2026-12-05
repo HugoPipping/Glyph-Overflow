@@ -225,8 +225,10 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
     /// Keys the curated controls own; anything else belongs in "extra".
     private static var handledKeys: Set<String> {
         Set(["version", "volumetric", "skipIntro",
-             "clickRipples", "clickRipplesAtPointer", "clickRippleSpeed",
-             "clickRippleStyle", "clickWaveStrength", "autoRippleEvery",
+             "ripplesOn", "wavesOn",
+             "ringOnClick", "ringAtPointer", "ringEvery", "ringShape", "ringSpeed",
+             "ringWidth", "waveOnClick", "waveAtPointer", "waveEvery", "waveSpeed",
+             "waveStrength", "waveTravels", "waveWidth",
              "background", "paletteFromBackground", "url",
              "cursorRGB", "cursorColor", "cursorHSL",
              "glintRGB", "glintColor", "glintHSL",

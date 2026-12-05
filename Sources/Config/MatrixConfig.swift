@@ -197,25 +197,46 @@ struct MatrixConfig {
     // effect. The screensaver never sees a click — one dismisses it — so this
     // is for the app and the full screen view.
 
-    /// A click sets off a ripple through the rain.
-    var clickRipples = false
-    /// Start it where the pointer is. With this off, each click starts
-    /// somewhere new at random.
-    var clickRipplesAtPointer = true
-    /// Multiplies how fast a click's ring expands. The version's own ripple
-    /// speed still sets the baseline, so 1 means "the same as this version's
-    /// automatic ripples".
-    var clickRippleSpeed: Double = 1
-    /// What a click looks like: `ring` | `wave` | `both`.
-    ///
-    /// `ring` is the expanding hoop of lit cells this app has always drawn, and
-    /// stays the default so nothing saved changes. `wave` is the one the
-    /// original's mirror effect answers a click with — a train of concentric
-    /// rings that nudges the picture as well as brightening it, and reads as
-    /// water. `both` fires them together.
-    var clickRippleStyle = "ring"
-    /// How hard the wave pushes. 1 is the original's own figure.
-    var clickWaveStrength: Double = 1
+    // Rings and waves each have settings of their own, spelled as on the web
+    // (deep-matrix, 27 Oct). They shared one switch, one timer and one speed,
+    // with a style saying which of them played; links and settings written
+    // that way are read into these by `ConfigParams.upgradeRipples`.
+
+    /// The rings' main switch: off silences every ring, and the version's own
+    /// ripples, without changing any setting under it.
+    var ripplesOn = true
+    /// The waves' main switch, the same way.
+    var wavesOn = true
+
+    /// A ring is this app's own: an expanding hoop of lit cells in the rain's
+    /// grid, fading as it goes. A click or tap sets one off.
+    var ringOnClick = false
+    /// Where it was clicked; off, each starts somewhere new at random.
+    var ringAtPointer = true
+    /// Average seconds between rings that set themselves off, with nothing
+    /// clicked; 0 is never. The only kind the installed screensaver can show.
+    /// Jittered a fifth either way, so they do not arrive like a metronome.
+    var ringEvery: Double = 0
+    /// "box" | "circle"; nil follows the version's own ripple, a circle if it
+    /// has none.
+    var ringShape: String?
+    /// How fast the ring spreads: 1 is six half-screens a second, the pace of a
+    /// version's own ripple.
+    var ringSpeed: Double = 1
+    /// How thick the hoop is, as a share of half the screen.
+    var ringWidth: Double = 0.2
+
+    /// A wave is Rezmason's water, lifted out of the mirror effect: a train of
+    /// concentric rings that bends the whole finished picture and brightens it.
+    var waveOnClick = false
+    var waveAtPointer = true
+    /// As `ringEvery`, for waves.
+    var waveEvery: Double = 0
+    /// How fast the front travels outward. 1 is the speed it was drawn at.
+    var waveSpeed: Double = 1
+    /// How hard the wave pushes, the bend and the brightening together. 1 is
+    /// the original's own figure.
+    var waveStrength: Double = 1
     /// Carry the wave in a packet that travels, rather than the film's sinc.
     ///
     /// The original's `sin(t * 40) / t` is not zero anywhere, so the instant a
@@ -223,15 +244,16 @@ struct MatrixConfig {
     /// as the screen being struck rather than a place on it. With this on the
     /// ringing is carried in a window that sits on the wavefront: it starts at
     /// the click, moves outward, weakens as it spreads and then goes entirely.
-    /// Switch it off for the film's own behaviour.
-    var clickWaveTravels = true
-    /// Average seconds between ripples that set themselves off, with no click.
-    ///
-    /// 0 is never. The gap is jittered either side of this so they do not
-    /// arrive like a metronome, and each one lands somewhere new — the same
-    /// spot twice stops being interesting the second time. What they look like
-    /// is `clickRippleStyle`, the same as a click's.
-    var autoRippleEvery: Double = 0
+    var waveTravels = true
+    /// How broad the travelling wave is, as a share of the screen's height.
+    var waveWidth: Double = 0.11
+
+    /// Whether anything can set a ring off, with the section switched on.
+    var ringsPlay: Bool { ripplesOn && (ringOnClick || ringEvery > 0) }
+    /// Whether anything can set a wave off, with the section switched on.
+    var wavesPlay: Bool { wavesOn && (waveOnClick || waveEvery > 0) }
+    /// Whether a click on the rain belongs to the rain.
+    var clicksPlay: Bool { (ripplesOn && ringOnClick) || (wavesOn && waveOnClick) }
 
     // MARK: Faux 3D
     //

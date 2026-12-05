@@ -107,12 +107,12 @@ final class FullScreenPreview: NSObject, NSWindowDelegate {
                 return nil
             }
 
-            // With click ripples on, a single click belongs to the rain and a
+            // With rings or waves on a click, a single click belongs to the rain and a
             // double click leaves — the same gesture that brought the app to
             // full screen in the first place, unless that has been switched
             // off, in which case every click is the rain's and only a key
             // gets out.
-            if Settings.shared.effectiveConfig.clickRipples, event.type == .leftMouseDown {
+            if Settings.shared.effectiveConfig.clicksPlay, event.type == .leftMouseDown {
                 if event.clickCount >= 2, FullScreenPreview.doubleClickExits {
                     self.dismiss()
                     return nil

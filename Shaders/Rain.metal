@@ -1375,7 +1375,7 @@ struct WaveUniforms {
     float speed;
     float travels;      // 0 the film's own, 1 the travelling packet
     float lifetime;     // seconds until a travelling wave is entirely gone
-    float _pad0;
+    float width;        // how broad the travelling packet is (waveWidth)
     float _pad1;
 };
 
@@ -1415,11 +1415,11 @@ fragment float4 clickWaveFragment(ScreenVaryings in [[stage_in]],
         // Nothing before the click, however the times are clamped.
         if (elapsedTime < 0.0) { continue; }
 
-        // A Gaussian window about a tenth of a unit wide, which is a shade
-        // over one period of the ringing either side of the front: three or
-        // four rings travelling together rather than a screenful standing
-        // still.
-        const float width = 0.11;
+        // A Gaussian window about a tenth of a unit wide by default, which is
+        // a shade over one period of the ringing either side of the front:
+        // three or four rings travelling together rather than a screenful
+        // standing still. `waveWidth` sets it, as on the web.
+        float width = max(u.width, 0.005);
         float envelope = exp(-(t * t) / (width * width));
 
         // Weaker the further it has run, the way a real ring is: the same

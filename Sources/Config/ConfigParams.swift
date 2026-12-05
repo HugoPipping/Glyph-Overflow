@@ -200,24 +200,26 @@ enum ConfigParams {
             c.paletteSaturation = v
         }
 
-        // Clicking. Not in the original.
-        t["clickRipples"] = flag("clickRipples") { c, v in c.clickRipples = v }
-        t["clickRipplesAtPointer"] = flag("clickRipplesAtPointer") { c, v in
-            c.clickRipplesAtPointer = v
+        // Rings and waves, each on its own terms, spelled as on the web. Not
+        // in the original. No ranges: nothing here can hurt the renderer,
+        // which holds speeds and widths off zero where it uses them.
+        t["ripplesOn"] = flag("ripplesOn") { c, v in c.ripplesOn = v }
+        t["wavesOn"] = flag("wavesOn") { c, v in c.wavesOn = v }
+        t["ringOnClick"] = flag("ringOnClick") { c, v in c.ringOnClick = v }
+        t["ringAtPointer"] = flag("ringAtPointer") { c, v in c.ringAtPointer = v }
+        t["ringEvery"] = number("ringEvery") { c, v in c.ringEvery = v }
+        t["ringShape"] = text("ringShape") { c, v in
+            c.ringShape = ["box", "circle"].contains(v) ? v : nil
         }
-        t["autoRippleEvery"] = number("autoRippleEvery", lo: 0, hi: 600) { c, v in
-            c.autoRippleEvery = v
-        }
-        t["clickRippleStyle"] = text("clickRippleStyle") { c, v in
-            c.clickRippleStyle = v
-        }
-        t["clickWaveStrength"] = number("clickWaveStrength", lo: 0, hi: 4) { c, v in
-            c.clickWaveStrength = v
-        }
-        t["clickWaveTravels"] = flag("clickWaveTravels") { c, v in c.clickWaveTravels = v }
-        t["clickRippleSpeed"] = number("clickRippleSpeed", lo: 0.05, hi: 10) { c, v in
-            c.clickRippleSpeed = v
-        }
+        t["ringSpeed"] = number("ringSpeed") { c, v in c.ringSpeed = v }
+        t["ringWidth"] = number("ringWidth") { c, v in c.ringWidth = v }
+        t["waveOnClick"] = flag("waveOnClick") { c, v in c.waveOnClick = v }
+        t["waveAtPointer"] = flag("waveAtPointer") { c, v in c.waveAtPointer = v }
+        t["waveEvery"] = number("waveEvery") { c, v in c.waveEvery = v }
+        t["waveSpeed"] = number("waveSpeed") { c, v in c.waveSpeed = v }
+        t["waveStrength"] = number("waveStrength") { c, v in c.waveStrength = v }
+        t["waveTravels"] = flag("waveTravels") { c, v in c.waveTravels = v }
+        t["waveWidth"] = number("waveWidth") { c, v in c.waveWidth = v }
 
         // Faux 3D layers. Not in the original.
         // The old count, kept for every link and preset that carries it: one
@@ -597,7 +599,38 @@ enum ConfigParams {
 
     /// Every name that is a spelling of something with a newer name.
     static var legacyNames: Set<String> {
-        Set(renamed.keys).union(sharedTextNames.keys)
+        Set(renamed.keys).union(sharedTextNames.keys).union(sharedRippleNames)
+    }
+
+    /// Rings and waves once shared one switch, one timer and one speed, with a
+    /// style saying which of them played.
+    static let sharedRippleNames: Set<String> = [
+        "clickRipples", "clickRipplesAtPointer", "clickRippleStyle", "clickRippleSpeed",
+        "autoRippleEvery", "clickWaveStrength", "clickWaveTravels", "clickWaveWidth",
+    ]
+
+    /// Reads those older settings into the rings' and waves' own, as the web
+    /// does (`migrateParams`): each goes to whichever of the two it worked, as
+    /// `clickRippleStyle` said, unless the newer name is there already.
+    static func upgradeRipples(_ params: [String: String]) -> [String: String] {
+        guard params.keys.contains(where: sharedRippleNames.contains) else { return params }
+        var next = params
+        let style = ["ring", "wave", "both"].contains(params["clickRippleStyle"] ?? "")
+            ? params["clickRippleStyle"]! : "ring"
+        func carry(_ from: String, _ to: String) {
+            if let value = params[from], next[to] == nil { next[to] = value }
+        }
+        for side in ["ring", "wave"] where style == "both" || style == side {
+            carry("clickRipples", side + "OnClick")
+            carry("clickRipplesAtPointer", side + "AtPointer")
+            carry("autoRippleEvery", side + "Every")
+            carry("clickRippleSpeed", side + "Speed")
+        }
+        carry("clickWaveStrength", "waveStrength")
+        carry("clickWaveTravels", "waveTravels")
+        carry("clickWaveWidth", "waveWidth")
+        for name in sharedRippleNames { next.removeValue(forKey: name) }
+        return next
     }
 
     /// Rewrites any older name into the modern one it means, and drops it.
@@ -607,7 +640,7 @@ enum ConfigParams {
     /// carrying two spellings of the same thing around for ever. A modern name
     /// already present wins — it is the more specific statement of intent.
     static func upgrade(_ params: [String: String]) -> [String: String] {
-        var upgraded = params
+        var upgraded = upgradeRipples(params)
 
         // Names this build once understood and no longer does. They are swept
         // out rather than left sitting in the configuration: a stored name
@@ -678,9 +711,10 @@ enum ConfigParams {
         "paletteFromBackground", "paletteSaturation",
         "fontFamily", "fontFile", "glyphs", "glyphBold", "glyphLetterSize",
         "effectImage",
-        "clickRipples", "clickRipplesAtPointer", "clickRippleSpeed",
-        "clickRippleStyle", "clickWaveStrength", "clickWaveTravels",
-        "autoRippleEvery",
+        "ripplesOn", "wavesOn",
+        "ringOnClick", "ringAtPointer", "ringEvery", "ringShape", "ringSpeed", "ringWidth",
+        "waveOnClick", "waveAtPointer", "waveEvery", "waveSpeed", "waveStrength",
+        "waveTravels", "waveWidth",
         "introWritesMessage",
         "fpsCounter", "fpsCorner", "fpsInset", "fpsSize",
         "clock", "clockStyle", "clock24", "clockSeconds", "clockDate", "clockSize",
@@ -769,6 +803,8 @@ enum ConfigParams {
 
     static func build(_ params: [String: String]) -> BuildResult {
         var result = BuildResult(config: MatrixConfig())
+        // Older ripple settings, under the names they have now.
+        let params = upgradeRipples(params)
 
         // 1. Sort the incoming parameters.
         var appliers: [(inout MatrixConfig) -> Void] = []

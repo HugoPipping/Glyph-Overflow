@@ -257,7 +257,8 @@ struct WaveUniformsSwift {
     var speed: Float = 1
     var travels: Float = 1
     var lifetime: Float = 5
-    var pad0: Float = 0
+    /// How broad the travelling packet is, as a share of the screen's height.
+    var width: Float = 0.11
     var pad1: Float = 0
 }
 
@@ -1240,8 +1241,9 @@ final class RainRenderer {
         uniforms.forwardSpeed = Float(c.forwardSpeed)
         uniforms.msdfPxRange = 4
 
-        // Ripple type: -1 none, 0 box, 1 circle.
-        switch c.rippleTypeName {
+        // Ripple type: -1 none, 0 box, 1 circle. The rings' main switch
+        // silences the version's own ripples too, as on the web.
+        switch c.ripplesOn ? c.rippleTypeName : nil {
         case "box": uniforms.rippleType = 0
         case "circle": uniforms.rippleType = 1
         default: uniforms.rippleType = -1
@@ -1520,31 +1522,38 @@ final class RainRenderer {
 
     // MARK: - Click ripples
 
-    /// Where and when the last few clicks landed, oldest first.
-    private var clicks: [(position: SIMD2<Float>, time: Float)] = []
+    /// Where and when the last few rings and waves started, oldest first. Kept
+    /// apart, as each is set off on its own terms.
+    private var ringClicks: [(position: SIMD2<Float>, time: Float)] = []
+    private var waveClicks: [(position: SIMD2<Float>, time: Float)] = []
     /// The most recent frame's time, so a click can be stamped with it. The
     /// shader works in simulation time, which is the clock multiplied by
     /// `animationSpeed`, so the stamp has to be taken the same way.
     private var currentSimTime: Float = 0
 
-    /// Records a click, to be drawn as an expanding ring.
+    /// Records a click, as a ring, a wave, or both, as each is set to answer.
     ///
     /// `position` is in screen space with y measured from the bottom, matching
-    /// the `screenPos` the shaders use. Nothing happens when click ripples are
-    /// switched off, so the caller does not have to know the setting.
+    /// the `screenPos` the shaders use. Nothing happens for a kind that is not
+    /// set off by a click, so the caller does not have to know the settings.
     func addClickRipple(at position: SIMD2<Float>) {
-        guard config.clickRipples else { return }
         // Not at the pointer means somewhere new each time. Always the middle
         // would make every click identical, which stops being interesting on
         // the second one. Kept off the very edge so the ring is worth seeing.
-        fire(at: config.clickRipplesAtPointer ? position : RainRenderer.somewhere())
+        if config.ripplesOn, config.ringOnClick {
+            fire(&ringClicks, at: config.ringAtPointer ? position : RainRenderer.somewhere())
+        }
+        if config.wavesOn, config.waveOnClick {
+            fire(&waveClicks, at: config.waveAtPointer ? position : RainRenderer.somewhere())
+        }
     }
 
-    private func fire(at centre: SIMD2<Float>) {
-        clicks.append((centre, currentSimTime))
+    private func fire(_ list: inout [(position: SIMD2<Float>, time: Float)],
+                      at centre: SIMD2<Float>) {
+        list.append((centre, currentSimTime))
         // Five slots, matching the shader. The oldest ring is the faintest, so
         // dropping it is the least noticeable thing to do.
-        if clicks.count > 5 { clicks.removeFirst(clicks.count - 5) }
+        if list.count > 5 { list.removeFirst(list.count - 5) }
     }
 
     /// Off the very edge, so a ring has room to be seen before it leaves.
@@ -1552,52 +1561,55 @@ final class RainRenderer {
         SIMD2(.random(in: 0.15...0.85), .random(in: 0.15...0.85))
     }
 
-    /// When the next ripple sets itself off. Negative means "not scheduled".
-    private var nextAutoRippleAt: Float = -1
+    /// When the next ring and wave set themselves off. Negative means "not
+    /// scheduled".
+    private var nextAutoRingAt: Float = -1
+    private var nextAutoWaveAt: Float = -1
 
-    /// Ripples nobody asked for.
+    /// Rings and waves nobody asked for.
     ///
     /// A click never reaches the installed screensaver — one dismisses it — so
     /// without this the whole feature is for the app and the full screen view
     /// only. Set an interval and the rain answers itself.
-    ///
-    /// The gap is jittered by a fifth either way so they do not arrive like a
-    /// metronome; the average is what was asked for.
     private func advanceAutoRipples(simTime: Float) {
-        let every = Float(config.autoRippleEvery)
-        guard every > 0 else { nextAutoRippleAt = -1; return }
+        advance(&nextAutoRingAt, every: config.ripplesOn ? Float(config.ringEvery) : 0,
+                into: &ringClicks, simTime: simTime)
+        advance(&nextAutoWaveAt, every: config.wavesOn ? Float(config.waveEvery) : 0,
+                into: &waveClicks, simTime: simTime)
+    }
+
+    /// One timer. The gap is jittered by a fifth either way so they do not
+    /// arrive like a metronome; the average is what was asked for.
+    private func advance(_ next: inout Float, every: Float,
+                         into list: inout [(position: SIMD2<Float>, time: Float)],
+                         simTime: Float) {
+        guard every > 0 else { next = -1; return }
         // Not on the very first frame: a ripple in the opening moment lands on
         // rain that has barely started falling. And a jump backwards in time —
         // a fresh renderer, or a preview restarting — reschedules rather than
         // firing everything it thinks it missed.
-        if nextAutoRippleAt < 0 || simTime < nextAutoRippleAt - every * 1.2 {
-            nextAutoRippleAt = simTime + every * .random(in: 0.8...1.2)
+        if next < 0 || simTime < next - every * 1.2 {
+            next = simTime + every * .random(in: 0.8...1.2)
             return
         }
-        guard simTime >= nextAutoRippleAt else { return }
-        fire(at: RainRenderer.somewhere())
-        nextAutoRippleAt = simTime + every * .random(in: 0.8...1.2)
+        guard simTime >= next else { return }
+        fire(&list, at: RainRenderer.somewhere())
+        next = simTime + every * .random(in: 0.8...1.2)
     }
 
     private func clickRippleUniforms() -> ClickRipplesUniforms {
         var u = ClickRipplesUniforms()
-        guard ripplesArePossible else { return u }
-        // In wave style the ring is not drawn at all: the wave *is* what a
-        // click does. `both` keeps them together, which is the only reason
-        // this is a choice of three rather than a switch.
-        guard config.clickRippleStyle != "wave" else { return u }
+        guard config.ringsPlay else { return u }
 
-        // Whatever shape the version's own ripples are, so a click looks like
-        // it belongs. With ripples switched off there is no shape to borrow,
-        // and a circle is the one a click suggests.
-        switch config.rippleTypeName {
-        case "box": u.type = 0
-        case "circle": u.type = 1
-        default: u.type = 1
-        }
-        u.scale = Float(config.rippleScale)
-        u.speed = Float(config.rippleSpeed * config.clickRippleSpeed)
-        u.thickness = Float(config.rippleThickness)
+        // Its own shape, or whatever shape the version's own ripples are, so
+        // a ring looks like it belongs. With no shape to borrow, a circle is
+        // the one a click suggests.
+        u.type = (config.ringShape ?? config.rippleTypeName) == "box" ? 0 : 1
+        // Six half-screens a second at speed 1: the pace of a version's own
+        // ripple (its scale of 30 at its speed of 0.2), now the ring's own.
+        u.scale = 6
+        u.speed = Float(config.ringSpeed)
+        u.thickness = Float(config.ringWidth)
         u.glyphHeightToWidth = Float(config.glyphHeightToWidth)
 
         // Long enough for the ring to reach the far corner and fade, however
@@ -1607,7 +1619,7 @@ final class RainRenderer {
         u.lifetime = Float(min(60, max(1, 1.5 * 2.9 / rate)))
 
         var slots = [SIMD3<Float>](repeating: SIMD3(0, 0, -1e9), count: 5)
-        for (i, click) in clicks.suffix(5).enumerated() {
+        for (i, click) in ringClicks.suffix(5).enumerated() {
             slots[i] = SIMD3(click.position.x, click.position.y, click.time)
         }
         u.clicks = (slots[0], slots[1], slots[2], slots[3], slots[4])
@@ -2437,25 +2449,15 @@ final class RainRenderer {
     /// it — so about four seconds at speed 1 to reach everywhere, and this
     /// leaves a little after that to fade out in.
     private var waveLifetime: Double {
-        min(60, max(2, 5 / max(0.05, config.clickRippleSpeed)))
+        min(60, max(2, 5 / max(0.05, config.waveSpeed)))
     }
 
     private func waveIsLive(simTime: Float) -> Bool {
-        guard ripplesArePossible, wavePlays else { return false }
+        guard config.wavesPlay else { return false }
         // The film's own never quite ends, so it is given a flat horizon; the
         // travelling one ends on its own and is asked when.
-        let horizon = config.clickWaveTravels ? Float(waveLifetime) : 30
-        return clicks.contains { simTime - $0.time < horizon && simTime >= $0.time }
-    }
-
-    /// Whether anything can set a ripple off: a click, or the interval that
-    /// fires them on its own.
-    private var ripplesArePossible: Bool {
-        config.clickRipples || config.autoRippleEvery > 0
-    }
-
-    private var wavePlays: Bool {
-        config.clickRippleStyle == "wave" || config.clickRippleStyle == "both"
+        let horizon = config.waveTravels ? Float(waveLifetime) : 30
+        return waveClicks.contains { simTime - $0.time < horizon && simTime >= $0.time }
     }
 
     /// The buffer the colouring pass writes into while the wave is running.
@@ -2477,16 +2479,17 @@ final class RainRenderer {
         var u = WaveUniformsSwift()
         u.time = simTime
         u.aspectRatio = aspect
-        u.strength = Float(max(0, config.clickWaveStrength))
-        u.speed = Float(max(0.01, config.clickRippleSpeed))
-        u.travels = config.clickWaveTravels ? 1 : 0
+        u.strength = Float(max(0, config.waveStrength))
+        u.speed = Float(max(0.01, config.waveSpeed))
+        u.travels = config.waveTravels ? 1 : 0
+        u.width = Float(max(0.005, config.waveWidth))
         u.lifetime = Float(waveLifetime)
 
         // The clicks are stored with y measured from the bottom, matching the
         // `screenPos` the simulation passes work in; a screen pass has v = 0 at
         // the top, so they are turned over here rather than in the shader.
         var slots = [SIMD3<Float>](repeating: SIMD3(0, 0, -1e9), count: 5)
-        for (i, click) in clicks.suffix(5).enumerated() {
+        for (i, click) in waveClicks.suffix(5).enumerated() {
             slots[i] = SIMD3(click.position.x, 1 - click.position.y, click.time)
         }
         u.clicks = (slots[0], slots[1], slots[2], slots[3], slots[4])

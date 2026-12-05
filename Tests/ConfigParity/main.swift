@@ -491,6 +491,17 @@ let deepMatrixFields: [(String, (MatrixConfig) -> Double)] = [
     ("crtJitterHeight", { $0.crtJitterHeight }), ("crtVertical", { $0.crtVertical ? 1 : 0 }),
     ("crtLens", { $0.crtLens }),
     ("filmGrain", { $0.filmGrain }), ("filmGrainSize", { $0.filmGrainSize }),
+    // Rings and waves, each on its own terms (a790004); the shape as a number,
+    // 0 for the version's own
+    ("ripplesOn", { $0.ripplesOn ? 1 : 0 }), ("wavesOn", { $0.wavesOn ? 1 : 0 }),
+    ("ringOnClick", { $0.ringOnClick ? 1 : 0 }), ("ringAtPointer", { $0.ringAtPointer ? 1 : 0 }),
+    ("ringEvery", { $0.ringEvery }),
+    ("ringShape", { ["circle": 1.0, "box": 2.0][$0.ringShape ?? ""] ?? 0 }),
+    ("ringSpeed", { $0.ringSpeed }), ("ringWidth", { $0.ringWidth }),
+    ("waveOnClick", { $0.waveOnClick ? 1 : 0 }), ("waveAtPointer", { $0.waveAtPointer ? 1 : 0 }),
+    ("waveEvery", { $0.waveEvery }), ("waveSpeed", { $0.waveSpeed }),
+    ("waveStrength", { $0.waveStrength }), ("waveTravels", { $0.waveTravels ? 1 : 0 }),
+    ("waveWidth", { $0.waveWidth }),
 ]
 
 let deepMatrixCases: [(String, String)] = [
@@ -505,6 +516,17 @@ let deepMatrixCases: [(String, String)] = [
     ("an old screen on its side", "crt=true&crtVertical=true&crtLens=0.7&crtJitter=0.2"
         + "&crtJitterHeight=6"),
     ("film grain", "filmGrain=0.4&filmGrainSize=3"),
+    ("rings of their own", "ringOnClick=true&ringAtPointer=false&ringEvery=7&ringShape=box"
+        + "&ringSpeed=0.4&ringWidth=0.5&ripplesOn=false"),
+    ("waves of their own", "waveOnClick=true&waveEvery=3&waveSpeed=2&waveStrength=1.5"
+        + "&waveTravels=false&waveWidth=0.3&wavesOn=false"),
+    // Older links, read into today's names the way the web reads them
+    ("an old link's rings", "clickRipples=true&clickRippleSpeed=0.5&autoRippleEvery=9"),
+    ("an old link's waves", "clickRipples=true&clickRippleStyle=wave&clickWaveStrength=2"
+        + "&clickWaveTravels=false&clickRipplesAtPointer=false"),
+    ("an old link's both", "clickRippleStyle=both&autoRippleEvery=4&clickRippleSpeed=2"),
+    ("an old link beside a new name", "clickRipples=true&clickRippleStyle=both"
+        + "&waveOnClick=false"),
     ("out of range", "mainTint=3&mainTintHue=400"),
 ]
 
@@ -514,6 +536,19 @@ let deepMatrixCases: [(String, String)] = [
 /// the same and only the stored number differs.
 let deepMatrixDeviations: [String: Set<String>] = [
     "out of range": ["mainTint", "mainTintHue"],
+    "rings of their own": ["ringOnClick", "ringEvery"],
+    "waves of their own": ["waveOnClick", "waveEvery"],
+]
+
+/// Why each of those deviates.
+let deepMatrixReasons: [String: String] = [
+    "out of range": "the box takes anything; the renderer clamps where it uses the value, "
+        + "so the picture matches",
+    "rings of their own": "the web switches a section off by zeroing what sets one off as "
+        + "it builds; here the settings stay as written (the window shows them) and the "
+        + "renderer checks the switch, so no ring plays either way",
+    "waves of their own": "as for rings: the switch is checked where waves are set off, "
+        + "not by zeroing the settings",
 ]
 
 let deepMatrixRoots = [
@@ -545,9 +580,14 @@ if let root = deepMatrixRoots.first(where: {
     let keys = deepMatrixFields.map { "\"\($0.0)\"" }.joined(separator: ",")
     context.evaluateScript("""
         function __dumpDeep(paramsJSON) {
-            var cfg = buildConfig(JSON.parse(paramsJSON));
+            var params = JSON.parse(paramsJSON);
+            // Older ripple names are read on the page as its address is,
+            // before the config is built.
+            if (typeof migrateParams === "function") params = migrateParams(params);
+            var cfg = buildConfig(params);
             var out = {};
             [\(keys)].forEach(function (k) { out[k] = cfg[k]; });
+            out.ringShape = ({ circle: 1, box: 2 })[cfg.ringShape] || 0;
             return JSON.stringify(out);
         }
         """)
@@ -583,8 +623,7 @@ if let root = deepMatrixRoots.first(where: {
                 deviations += 1
                 print("≈ deep-matrix \(label)  — deviates on purpose")
                 for d in declared { print("      \(d)") }
-                print("      reason: the box takes anything; the renderer clamps where it "
-                      + "uses the value, so the picture matches")
+                print("      reason: \(deepMatrixReasons[label] ?? "declared above")")
             } else {
                 failures += 1
                 print("✗ deep-matrix \(label)  [\(link)]")

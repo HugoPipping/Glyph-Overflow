@@ -243,70 +243,87 @@ enum ParameterReference {
                   values: "true or false", defaultValue: "false",
                   example: "glyphFlip=true"),
 
-            Entry(name: "clickRipples",
-                  summary: "A click sends a ripple through the rain.",
+            Entry(name: "ripplesOn",
+                  summary: "The rings' main switch. Off silences every ring, and the version's own ripples, without changing any setting under it.",
+                  values: "true or false", defaultValue: "true",
+                  note: "Not in the original. Spelled as on deep-matrix.",
+                  example: "version=bugs&ripplesOn=false"),
+
+            Entry(name: "ringOnClick",
+                  summary: "A click or tap sends a ring through the rain: a hoop of lit glyphs, spreading and fading.",
                   values: "true or false", defaultValue: "false",
-                  note: "Not in the original. The screensaver never sees a click — one "
-                      + "dismisses it — so this is for the app and the full screen view. "
-                      + "There, a double click goes full screen and back, and any key "
-                      + "still leaves.",
-                  example: "clickRipples=true"),
+                  note: "Not in the original. The screensaver never sees a click — one dismisses it — so this is for the app and the full screen view. There, a double click goes full screen and back. Links that say clickRipples are read into this and waveOnClick, as their clickRippleStyle said.",
+                  example: "ringOnClick=true"),
 
-            Entry(name: "clickRipplesAtPointer",
-                  summary: "Start a click's ripple where the pointer is. With this off, "
-                         + "each click starts somewhere new at random.",
+            Entry(name: "ringAtPointer",
+                  summary: "Start a clicked ring where the pointer is. With this off, each starts somewhere new at random.",
                   values: "true or false", defaultValue: "true",
-                  note: "Not in the original.",
-                  example: "clickRipples=true&clickRipplesAtPointer=false"),
+                  example: "ringOnClick=true&ringAtPointer=false"),
 
-            Entry(name: "clickRippleStyle",
-                  summary: "What a ripple looks like. ring is this app's own expanding "
-                         + "hoop of lit glyphs; wave is the one the original's mirror "
-                         + "effect answers a click with — a train of concentric rings "
-                         + "that bends the picture as well as brightening it, and reads "
-                         + "as water; both fires them together.",
-                  values: "ring · wave · both", defaultValue: "ring",
-                  note: "The wave's maths is the original's, lifted out of the mirror "
-                      + "pass so it works under every effect. It is drawn over the "
-                      + "finished picture, so unlike the original it ripples the "
-                      + "background photograph too.",
-                  example: "clickRipples=true&clickRippleStyle=wave"),
+            Entry(name: "ringEvery",
+                  summary: "Average seconds between rings that set themselves off, with nothing clicked. 0 is never.",
+                  values: "0 or more", defaultValue: "0",
+                  note: "The only kind the installed screensaver can show, since a click dismisses it. The gap is jittered a fifth either way so they do not arrive like a metronome.",
+                  example: "ringEvery=6"),
 
-            Entry(name: "clickWaveStrength",
-                  summary: "How hard the wave pushes — the bend and the brightening "
-                         + "together.",
-                  values: "0 to 4", defaultValue: "1",
-                  note: "Not in the original, which has no control for it. 1 is the "
-                      + "figure its own shader uses.",
-                  example: "clickRipples=true&clickRippleStyle=wave&clickWaveStrength=2.5"),
+            Entry(name: "ringShape",
+                  summary: "The ring's shape. Unset, it follows the version's own ripple, and is a circle if the version has none.",
+                  values: "circle · box", defaultValue: "the version's",
+                  example: "ringOnClick=true&ringShape=box"),
 
-            Entry(name: "clickWaveTravels",
-                  summary: "Carry the wave in a packet that starts at the click and "
-                         + "moves outward, instead of the film's own maths.",
+            Entry(name: "ringSpeed",
+                  summary: "How fast a ring spreads. 1 is six half-screens a second, the pace of a version's own ripple.",
+                  values: "any number above 0", defaultValue: "1",
+                  note: "A slow ring is given longer to live, so it still reaches the edge of the screen before it fades.",
+                  example: "ringOnClick=true&ringSpeed=0.3"),
+
+            Entry(name: "ringWidth",
+                  summary: "How thick the ring's hoop is, as a share of half the screen.",
+                  values: "any number above 0", defaultValue: "0.2",
+                  example: "ringOnClick=true&ringWidth=0.5"),
+
+            Entry(name: "wavesOn",
+                  summary: "The waves' main switch. Off silences every wave without changing any setting under it.",
                   values: "true or false", defaultValue: "true",
-                  note: "Not in the original, and the reason it exists is that the "
-                      + "original's sin(t*40)/t is a sinc — not zero anywhere — so the "
-                      + "instant a click lands the whole screen is already ringing. "
-                      + "Faithful, and it reads as the screen being struck rather than "
-                      + "a place on it. Off gives you that behaviour back.",
-                  example: "clickRipples=true&clickRippleStyle=wave&clickWaveTravels=false"),
+                  example: "waveEvery=6&wavesOn=false"),
 
-            Entry(name: "autoRippleEvery",
-                  summary: "Average seconds between ripples that set themselves off, "
-                         + "with nothing clicked. 0 is never.",
-                  values: "0 to 600", defaultValue: "0",
-                  note: "Not in the original. The only kind the installed screensaver "
-                      + "can show, since a click dismisses it. The gap is jittered a "
-                      + "fifth either way so they do not arrive like a metronome.",
-                  example: "clickRippleStyle=wave&autoRippleEvery=6"),
+            Entry(name: "waveOnClick",
+                  summary: "A click or tap sends a wave over the picture: Rezmason's water from the mirror effect, a train of concentric rings that bends the picture as well as brightening it.",
+                  values: "true or false", defaultValue: "false",
+                  note: "The wave's maths is the original's, lifted out of the mirror pass so it works under every effect. It is drawn over the finished picture, so unlike the original it ripples the background photograph too.",
+                  example: "waveOnClick=true"),
 
-            Entry(name: "clickRippleSpeed",
-                  summary: "How fast a click's ring expands, as a multiple of the "
-                         + "version's own ripple speed.",
-                  values: "0.05 to 10", defaultValue: "1",
-                  note: "Not in the original. A slow ring is given longer to live, so it "
-                      + "still reaches the edge of the screen before it fades.",
-                  example: "clickRipples=true&clickRippleSpeed=0.3"),
+            Entry(name: "waveAtPointer",
+                  summary: "Start a clicked wave where the pointer is. With this off, each starts somewhere new at random.",
+                  values: "true or false", defaultValue: "true",
+                  example: "waveOnClick=true&waveAtPointer=false"),
+
+            Entry(name: "waveEvery",
+                  summary: "Average seconds between waves that set themselves off, with nothing clicked. 0 is never.",
+                  values: "0 or more", defaultValue: "0",
+                  example: "waveEvery=6"),
+
+            Entry(name: "waveSpeed",
+                  summary: "How fast a wave's front travels outward. 1 is the speed it was drawn at.",
+                  values: "any number above 0", defaultValue: "1",
+                  example: "waveOnClick=true&waveSpeed=0.5"),
+
+            Entry(name: "waveStrength",
+                  summary: "How hard the wave pushes — the bend and the brightening together.",
+                  values: "0 or more; 4 is violent", defaultValue: "1",
+                  note: "Not in the original, which has no control for it. 1 is the figure its own shader uses.",
+                  example: "waveOnClick=true&waveStrength=2.5"),
+
+            Entry(name: "waveTravels",
+                  summary: "Carry the wave in a packet that starts at the click and moves outward, instead of the film's own maths.",
+                  values: "true or false", defaultValue: "true",
+                  note: "The original's sin(t*40)/t is a sinc — not zero anywhere — so the instant a click lands the whole screen is already ringing. Faithful, and it reads as the screen being struck rather than a place on it. Off gives you that behaviour back.",
+                  example: "waveOnClick=true&waveTravels=false"),
+
+            Entry(name: "waveWidth",
+                  summary: "How broad the travelling wave is, as a share of the screen's height: more rings riding together.",
+                  values: "any number above 0", defaultValue: "0.11",
+                  example: "waveOnClick=true&waveWidth=0.3"),
 
             Entry(name: "skipBlankGlyphs",
                   summary: "Two of the fonts contain a blank cell, which the rain would "

@@ -15,7 +15,7 @@ import AppKit
 ///   icon, dragging a selection, the right-click menu. All of that is
 ///   Finder's, and a window that swallowed those clicks would break the
 ///   desktop to gain click-ripples. So a click cannot make a ripple here —
-///   `autoRippleEvery` still can.
+///   `ringEvery` and `waveEvery` still can.
 /// - **It is on every Space and stays put.** `.canJoinAllSpaces` and
 ///   `.stationary`: switching desktops must not leave one of them with the
 ///   old picture, and the rain must not slide about during the animation.
