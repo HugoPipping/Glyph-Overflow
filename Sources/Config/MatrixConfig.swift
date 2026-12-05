@@ -280,6 +280,49 @@ struct MatrixConfig {
     /// True when anything beyond the main sheet is being drawn.
     var hasExtraLayers: Bool { layer1On || layer2On || frontLayer }
 
+    // MARK: Each layer's own colour
+    //
+    // From deep-matrix (js/regl/tint.js), and spelled as it is there so a link
+    // from the web gives the same look: `main` is the main rain, `layer0` the
+    // sheet in front (`frontLayer` here), `layer1` and `layer2` the two behind.
+    //
+    // How much of the layer's light is turned to its own hue, keeping how
+    // bright and how white it is — 0 leaves the palette's colours alone — and
+    // the hue, in degrees round the colour wheel (0 red, 120 green, 240 blue).
+    // Its glow takes the colour too. Both are clamped where they are used
+    // (0–1, 0–360, as the web reads them) rather than where they are read, so
+    // the box beside the slider takes whatever is typed into it.
+
+    var mainTint: Double = 0
+    var mainTintHue: Double = 200
+    var layer0Tint: Double = 0
+    var layer0TintHue: Double = 200
+    var layer1Tint: Double = 0
+    var layer1TintHue: Double = 200
+    var layer2Tint: Double = 0
+    var layer2TintHue: Double = 200
+
+    /// Whether any sheet that is actually drawn asks for a colour of its own.
+    ///
+    /// The renderer draws the second picture — the tint — only when this is
+    /// true, so a look with every colour at 0 costs exactly what it did before
+    /// the colours existed. A colour on a sheet that is switched off asks for
+    /// nothing.
+    var anyLayerTint: Bool {
+        guard effectColoursByPalette else { return false }
+        return
+            mainTint > 0 || (frontLayer && layer0Tint > 0)
+            || (layer1On && layer1Tint > 0) || (layer2On && layer2Tint > 0)
+    }
+
+    /// Whether the palette is what colours the rain — the effects the colour
+    /// system works with. The stripes, the image and the mirror bring colours
+    /// of their own, and "none" is the debug view. Matches `EndEffect`.
+    var effectColoursByPalette: Bool {
+        !["none", "customStripes", "stripes", "pride", "transPride", "trans",
+          "image", "mirror"].contains(effect)
+    }
+
     // MARK: Text in the rain
     //
     // Not in the original. Words and a clock, written into the rain's own grid

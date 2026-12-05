@@ -838,6 +838,23 @@ enum ParameterReference {
                   note: "Past 1 is a smear rather than a sheet out of focus. Type it in "
                       + "the box beside the slider, which takes what it is given.",
                   example: "layer1=true&layer1Blur=2"),
+
+            Entry(name: "mainTint", aliases: ["layer0Tint", "layer1Tint", "layer2Tint"],
+                  summary: "A colour of the layer's own: how much of its light is turned to "
+                         + "its hue, keeping how bright and how white it is. Its glow takes "
+                         + "the colour too. mainTint is the main rain, layer0Tint the sheet "
+                         + "in front, layer1Tint and layer2Tint the two behind.",
+                  values: "0 to 1 (more is the same as 1)", defaultValue: "0, the palette's own",
+                  note: "From the deep-matrix fork, and spelled as it is there, so a link "
+                      + "from it gives the same look. The main rain's works with the "
+                      + "palette effect.",
+                  example: "mainTint=1&mainTintHue=0"),
+            Entry(name: "mainTintHue",
+                  aliases: ["layer0TintHue", "layer1TintHue", "layer2TintHue"],
+                  summary: "That colour, in degrees round the colour wheel: 0 red, 60 yellow, "
+                         + "120 green, 180 cyan, 240 blue, 300 magenta.",
+                  values: "0 to 360", defaultValue: "200",
+                  example: "layer1=true&layer1Tint=0.8&layer1TintHue=240"),
         ]),
 
         Section(title: "The screen itself", blurb:

@@ -287,6 +287,24 @@ enum ConfigParams {
             t[name] = number(name, lo: 0, hi: 8, apply)
         }
 
+        // Each layer's own colour, from deep-matrix and spelled as it is there
+        // (`layer0` is the sheet in front). No range of their own: nothing here
+        // can hurt the renderer, which clamps them where it uses them, to the
+        // same 0–1 and 0–360 the web clamps them to as it reads them. So the
+        // stored number can differ for a value out of range; the picture cannot.
+        for (name, apply) in [
+            ("mainTint", { (c: inout MatrixConfig, v: Double) in c.mainTint = v }),
+            ("mainTintHue", { c, v in c.mainTintHue = v }),
+            ("layer0Tint", { c, v in c.layer0Tint = v }),
+            ("layer0TintHue", { c, v in c.layer0TintHue = v }),
+            ("layer1Tint", { c, v in c.layer1Tint = v }),
+            ("layer1TintHue", { c, v in c.layer1TintHue = v }),
+            ("layer2Tint", { c, v in c.layer2Tint = v }),
+            ("layer2TintHue", { c, v in c.layer2TintHue = v }),
+        ] as [(String, (inout MatrixConfig, Double) -> Void)] {
+            t[name] = number(name, apply)
+        }
+
         // The style that writes one character per cell was called "letters"
         // until it was called "glyphs" — the panels say glyphs everywhere now,
         // since that is what the rain is made of and what these actually are.
@@ -672,6 +690,9 @@ enum ConfigParams {
         "layer2CycleSpeed", "layer2Blur",
         "frontScale", "frontBrightness", "frontFallSpeed", "frontDrops",
         "frontCycleSpeed", "frontBlur",
+        // deep-matrix's, which rezmason.github.io does not know
+        "mainTint", "mainTintHue", "layer0Tint", "layer0TintHue",
+        "layer1Tint", "layer1TintHue", "layer2Tint", "layer2TintHue",
         "crt", "crtStrength", "crtCurvature", "crtFillScreen", "crtCorner",
         "crtVignette", "crtBezel",
         "crtScanlineSpacing", "crtScanlineStrength", "crtBeamBloom",

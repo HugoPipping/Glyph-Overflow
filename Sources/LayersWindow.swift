@@ -51,9 +51,16 @@ final class LayersWindow: NSObject, NSWindowDelegate {
         return layers
     }
 
+    // Wider and taller since each sheet got a colour of its own: one row more
+    // per sheet, with the hue beside the amount rather than under it, which
+    // keeps the window short enough for a laptop's screen.
+    private static let width: CGFloat = 870
+    private static let height: CGFloat = 844
+
     override init() {
         window = EditableSheetWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 620, height: 760),
+            contentRect: NSRect(x: 0, y: 0, width: LayersWindow.width,
+                                height: LayersWindow.height),
             styleMask: [.titled, .closable],
             backing: .buffered,
             defer: false)
@@ -83,10 +90,11 @@ final class LayersWindow: NSObject, NSWindowDelegate {
     // MARK: - Layout
 
     private func build() {
-        let content = NSView(frame: NSRect(x: 0, y: 0, width: 620, height: 760))
+        let content = NSView(frame: NSRect(x: 0, y: 0, width: LayersWindow.width,
+                                           height: LayersWindow.height))
         window.contentView = content
 
-        var y: CGFloat = 760 - 44
+        var y: CGFloat = LayersWindow.height - 44
         let labelX: CGFloat = 20
         let controlX: CGFloat = 190
 
@@ -106,7 +114,7 @@ final class LayersWindow: NSObject, NSWindowDelegate {
             "Flat sheets of rain behind and in front of the main one, each at its own "
             + "scale, brightness and speed. Sizes are multiples of the main column count, "
             + "so the stack stays in proportion when you change it.")
-        blurb.frame = NSRect(x: labelX, y: y - 22, width: 580, height: 44)
+        blurb.frame = NSRect(x: labelX, y: y - 22, width: LayersWindow.width - 40, height: 44)
         blurb.font = .systemFont(ofSize: 11)
         blurb.textColor = .secondaryLabelColor
         content.addSubview(blurb)
@@ -162,6 +170,34 @@ final class LayersWindow: NSObject, NSWindowDelegate {
             y -= 28
         }
 
+        // The sheet's own colour: how much, and beside it the hue. Spelled as
+        // on the web, where the sheet in front is `layer0`.
+        func colour(_ prefix: String) {
+            let name = label("Own colour")
+            let amount = ValueSlider(key: "\(prefix)Tint", min: 0, max: 1, decimals: 2)
+                { [weak self] key, text in self?.sliderChanged(key, text) }
+            amount.rowLabel = name
+            amount.toolTip = "How much of the sheet's light is turned to a colour of its "
+                + "own, keeping how bright and how white it is. 0 keeps the palette's "
+                + "colours. Its glow takes the colour too."
+            amount.place(in: content, x: controlX, y: y, width: 300)
+            rows.append(Row(key: amount.key, control: amount, columnsLabel: nil))
+
+            let hueX = controlX + 310
+            let hueName = NSTextField(labelWithString: "Hue")
+            hueName.alignment = .right
+            hueName.frame = NSRect(x: hueX, y: y, width: 40, height: 20)
+            content.addSubview(hueName)
+            let hue = ValueSlider(key: "\(prefix)TintHue", min: 0, max: 360, decimals: 0)
+                { [weak self] key, text in self?.sliderChanged(key, text) }
+            hue.rowLabel = hueName
+            hue.toolTip = "The sheet's colour, round the colour wheel: 0 red, 60 yellow, "
+                + "120 green, 180 cyan, 240 blue, 300 magenta."
+            hue.place(in: content, x: hueX + 48, y: y, width: 300)
+            rows.append(Row(key: hue.key, control: hue, columnsLabel: nil))
+            y -= 28
+        }
+
         // The size slider runs the way the sheet's own depth does, which is not
         // the same direction for a sheet behind and a sheet in front.
         //
@@ -210,6 +246,7 @@ final class LayersWindow: NSObject, NSWindowDelegate {
                    note: "0 is perfectly sharp. Every glyph on the sheet is blurred by "
                        + "the same amount, since a flat sheet has only one distance. The "
                        + "knob stops at 1; type up to 8 in the box for a smear.")
+            colour(inFront ? "layer0" : prefix)
             y -= 10
             return check
         }
@@ -231,7 +268,7 @@ final class LayersWindow: NSObject, NSWindowDelegate {
         warningLabel = NSTextField(labelWithString: "")
         warningLabel.font = .systemFont(ofSize: 11)
         warningLabel.textColor = .systemOrange
-        warningLabel.frame = NSRect(x: labelX, y: 18, width: 580, height: 18)
+        warningLabel.frame = NSRect(x: labelX, y: 18, width: LayersWindow.width - 40, height: 18)
         content.addSubview(warningLabel)
     }
 
@@ -259,10 +296,19 @@ final class LayersWindow: NSObject, NSWindowDelegate {
             // A sheet nobody has switched on should not look as though it is
             // doing anything — but it stays adjustable, so a stack can be set
             // up and then revealed rather than switched on and then fixed.
-            let inUse: Bool
+            var inUse: Bool
             if row.key.hasPrefix("layer1") { inUse = config.layer1On }
             else if row.key.hasPrefix("layer2") { inUse = config.layer2On }
             else { inUse = config.frontLayer }
+            // A colour reaches the picture only through the palette, and a hue
+            // only once there is some of its colour.
+            if row.key.hasSuffix("Tint") || row.key.hasSuffix("TintHue") {
+                inUse = inUse && config.effectColoursByPalette
+            }
+            if row.key.hasSuffix("TintHue") {
+                let amountKey = String(row.key.dropLast(3))
+                inUse = inUse && LayersWindow.value(of: amountKey, in: config) > 0
+            }
             row.control.isInUse = inUse
             row.columnsLabel?.alphaValue = inUse ? 1 : FormLayout.dimmed
         }
@@ -295,6 +341,12 @@ final class LayersWindow: NSObject, NSWindowDelegate {
         case "frontDrops": return config.frontDrops
         case "frontCycleSpeed": return config.frontCycleSpeed
         case "frontBlur": return config.frontBlur
+        case "layer0Tint": return config.layer0Tint
+        case "layer0TintHue": return config.layer0TintHue
+        case "layer1Tint": return config.layer1Tint
+        case "layer1TintHue": return config.layer1TintHue
+        case "layer2Tint": return config.layer2Tint
+        case "layer2TintHue": return config.layer2TintHue
         default: return 1
         }
     }
@@ -343,7 +395,8 @@ final class LayersWindow: NSObject, NSWindowDelegate {
                       front: frontCheck.state == .on)
         } else if let key = sender.identifier?.rawValue,
                   let row = rows.first(where: { $0.key == key }) {
-            settings.set(key, String(format: "%.2f", row.control.value))
+            settings.set(key, ValueSlider.format(row.control.value,
+                                                 decimals: row.control.decimals))
         }
         reload()
     }

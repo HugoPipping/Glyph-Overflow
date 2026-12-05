@@ -828,9 +828,18 @@ Settings.shared.queryString = layersBefore
 let layersWindow = LayersWindow()
 if let layersContent = layersWindow.window.contentView {
     let layerControls = allControls(layersContent)
+    // Six for how each sheet falls and looks, and two for its own colour.
     check("the faux 3D window has a row of controls per sheet",
-          layerControls.filter { $0 is NSSlider }.count == 18,
+          layerControls.filter { $0 is NSSlider }.count == 24,
           "\(layerControls.filter { $0 is NSSlider }.count) sliders")
+    // Spelled as on deep-matrix, so a link from the web gives the same look:
+    // the sheet in front is layer0 there, frontLayer here.
+    let colourKeys = Set(layerControls.compactMap { $0 as? NSSlider }
+        .compactMap { $0.identifier?.rawValue }.filter { $0.contains("Tint") })
+    check("each sheet has its own colour, under the web's names",
+          colourKeys == ["layer0Tint", "layer0TintHue", "layer1Tint", "layer1TintHue",
+                         "layer2Tint", "layer2TintHue"],
+          "\(colourKeys.sorted())")
 
     func layerRect(_ view: NSView) -> NSRect { view.convert(view.bounds, to: layersContent) }
     let boxes = layerControls.filter {

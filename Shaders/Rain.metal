@@ -868,23 +868,27 @@ static inline float3 getBrightness(float4 raindrop, float4 effect,
     return float3(pair, glint) * visible * u.layerBrightness;
 }
 
-fragment float4 rainFragment(RainVaryings in [[stage_in]],
-                             constant RainUniforms &u [[buffer(0)]],
-                             texture2d<float> raindropState [[texture(0)]],
-                             texture2d<float> symbolState [[texture(1)]],
-                             texture2d<float> effectState [[texture(2)]],
-                             texture2d<float> glyphMSDF [[texture(3)]],
-                             texture2d<float> glintMSDF [[texture(4)]],
-                             texture2d<float> baseTexture [[texture(5)]],
-                             texture2d<float> glintTexture [[texture(6)]],
-                             texture2d<float> messageMSDF [[texture(7)]],
-                             texture2d<float> clockMSDF [[texture(8)]]) {
+/// One glyph's light, as both rain fragments draw it. `effectOut` hands the
+/// cell's effect state back, since its B and A say which colour the light is.
+static inline float4 rainLight(RainVaryings in,
+                               constant RainUniforms &u,
+                               texture2d<float> raindropState,
+                               texture2d<float> symbolState,
+                               texture2d<float> effectState,
+                               texture2d<float> glyphMSDF,
+                               texture2d<float> glintMSDF,
+                               texture2d<float> baseTexture,
+                               texture2d<float> glintTexture,
+                               texture2d<float> messageMSDF,
+                               texture2d<float> clockMSDF,
+                               thread float4 &effectOut) {
     float2 uv = getUV(in.uv, u);
 
     bool vol = u.volumetric != 0;
     float4 raindropData = vol ? in.raindrop : raindropState.sample(stateSampler, uv);
     float4 symbolData   = vol ? in.symbol   : symbolState.sample(stateSampler, uv);
     float4 effectData   = vol ? in.effect   : effectState.sample(stateSampler, uv);
+    effectOut = effectData;
 
     float emphasis = symbolData.a;
     float kind = symbolData.b;
@@ -918,6 +922,82 @@ fragment float4 rainFragment(RainVaryings in [[stage_in]],
     // of the *light* — halving something on its way into a threshold would
     // change what the threshold does, and the two halves would not add back up.
     return float4(brightness.rg * symbol.r, brightness.b * symbol.g, 0.0) * in.share;
+}
+
+fragment float4 rainFragment(RainVaryings in [[stage_in]],
+                             constant RainUniforms &u [[buffer(0)]],
+                             texture2d<float> raindropState [[texture(0)]],
+                             texture2d<float> symbolState [[texture(1)]],
+                             texture2d<float> effectState [[texture(2)]],
+                             texture2d<float> glyphMSDF [[texture(3)]],
+                             texture2d<float> glintMSDF [[texture(4)]],
+                             texture2d<float> baseTexture [[texture(5)]],
+                             texture2d<float> glintTexture [[texture(6)]],
+                             texture2d<float> messageMSDF [[texture(7)]],
+                             texture2d<float> clockMSDF [[texture(8)]]) {
+    float4 effect;
+    return rainLight(in, u, raindropState, symbolState, effectState, glyphMSDF, glintMSDF,
+                     baseTexture, glintTexture, messageMSDF, clockMSDF, effect);
+}
+
+// MARK: - The tint
+//
+// Port of deep-matrix's colour system (js/regl/tint.js). A second picture is
+// drawn beside the rain's light, in the same draw, saying which colour each
+// glyph's light is: every pixel holds hue × amount × light, the light being R +
+// G, the glyphs' own and the heads'. Because it is drawn, blended, blurred and
+// scaled exactly as the light is, it goes wherever the light goes — a blurred
+// sheet, the bloom — and the palette pass turns each pixel's share of the light
+// to its hue (`applyTint`). So a glyph keeps its own colour, and its glow's.
+//
+// Who asks for a colour: each layer (its own hue and amount), and each cell —
+// the effect state's B names an entry of a table of sixteen colours (0: none,
+// the layer's own) and its A says how much. Nothing in this build writes B or A
+// yet; the dive's chosen glyph and Agent Hunter's beacons will.
+//
+// Only drawn while something asks for a colour. With every colour at 0 the
+// renderer uses the plain pipelines above and allocates none of this, so the
+// picture and its cost are exactly what they were.
+
+#define TINT_TABLE 16
+
+/// Must match `TintUniformsSwift`.
+struct TintUniforms {
+    float4 layerTint;               // the layer's hue (brightest channel 1), and how much
+    float4 table[TINT_TABLE];       // hues the cells name; entry 0 is never read
+};
+
+/// The colour a cell's light is to be, times how much of it.
+static inline float3 cellTint(float4 effect, constant TintUniforms &t) {
+    int index = int(fmod(floor(abs(effect.b) + 0.5), float(TINT_TABLE)));
+    if (index == 0) { return t.layerTint.rgb * t.layerTint.a; }
+    return t.table[index].rgb * effect.a;
+}
+
+struct RainTintOut {
+    float4 light [[color(0)]];
+    float4 tint [[color(1)]];
+};
+
+fragment RainTintOut rainTintFragment(RainVaryings in [[stage_in]],
+                                      constant RainUniforms &u [[buffer(0)]],
+                                      constant TintUniforms &t [[buffer(1)]],
+                                      texture2d<float> raindropState [[texture(0)]],
+                                      texture2d<float> symbolState [[texture(1)]],
+                                      texture2d<float> effectState [[texture(2)]],
+                                      texture2d<float> glyphMSDF [[texture(3)]],
+                                      texture2d<float> glintMSDF [[texture(4)]],
+                                      texture2d<float> baseTexture [[texture(5)]],
+                                      texture2d<float> glintTexture [[texture(6)]],
+                                      texture2d<float> messageMSDF [[texture(7)]],
+                                      texture2d<float> clockMSDF [[texture(8)]]) {
+    float4 effect;
+    RainTintOut out;
+    out.light = rainLight(in, u, raindropState, symbolState, effectState, glyphMSDF,
+                          glintMSDF, baseTexture, glintTexture, messageMSDF, clockMSDF,
+                          effect);
+    out.tint = float4(cellTint(effect, t) * (out.light.r + out.light.g), 0.0);
+    return out;
 }
 
 // MARK: - Palette pass
@@ -974,6 +1054,77 @@ fragment float4 paletteFragment(ScreenVaryings in [[stage_in]],
     return float4(color, 1.0);
 }
 
+static inline float most3(float3 c) { return max(c.r, max(c.g, c.b)); }
+static inline float least3(float3 c) { return min(c.r, min(c.g, c.b)); }
+
+/// Turns each pixel's share of light that has a colour of its own to that
+/// colour: the picture's and the glow's. Port of the TINT block in
+/// deep-matrix's palettePass.frag.glsl.
+///
+/// The tint holds hue × amount × light, so the tint's brightest channel over the
+/// light is the share of the light here in a colour. That share of the rain's
+/// colour is turned to the hue, keeping how bright and how white it is; and of
+/// the heads' colour, to the hue at the cursor's brightness, going white at a
+/// head's heart as far as `cursorWhite` says (0 all colour, 1 a white glyph in a
+/// coloured glow).
+static inline void applyTint(thread float3 &base, thread float3 &cursor,
+                             float4 primary, float4 bloom, float4 brightness,
+                             float3 tintHere, float3 tintGlow,
+                             texture2d<float> paletteTex,
+                             constant PaletteUniforms &u, float cursorWhite) {
+    float lightHere = primary.r + primary.g;
+    float lightGlow = bloom.r + bloom.g;
+    float shareHere = lightHere > 1e-4 ? clamp(most3(tintHere) / lightHere, 0.0, 1.0) : 0.0;
+    float shareGlow = lightGlow > 1e-4 ? clamp(most3(tintGlow) / lightGlow, 0.0, 1.0) : 0.0;
+    float3 sum = tintHere + tintGlow;
+    float strongest = most3(sum);
+    if (strongest <= 1e-5 || shareHere + shareGlow <= 0.0) { return; }
+
+    float3 hue = sum / strongest;
+    float w = (primary.r * shareHere + bloom.r * shareGlow) / max(primary.r + bloom.r, 1e-4);
+    float wc = (primary.g * shareHere + bloom.g * shareGlow) / max(primary.g + bloom.g, 1e-4);
+    // How white it goes, the palette's least channel, by the glyph's own light
+    // alone and not the glow over it: so a colour that glows more glows more in
+    // its colour, and its glyphs go only as white as their own brightness takes
+    // them.
+    float3 own = paletteTex.sample(linearSampler, float2(primary.r, 0.5)).rgb;
+    base = mix(base, hue * most3(base) + (1.0 - hue) * min(least3(base), least3(own)),
+               saturate(w));
+    float core = smoothstep(0.25, 0.75, primary.g / max(primary.g + bloom.g, 1e-4));
+    float3 head = mix(hue * most3(u.cursorColor), float3(1.0), saturate(cursorWhite * core));
+    cursor = mix(cursor, min(head * u.cursorIntensity * brightness.g, float3(1.0)),
+                 saturate(wc));
+}
+
+/// `paletteFragment`, with the tint. A separate entry point rather than a
+/// branch, so a look without colours runs the plain one untouched.
+fragment float4 paletteTintFragment(ScreenVaryings in [[stage_in]],
+                                    constant PaletteUniforms &u [[buffer(0)]],
+                                    constant float &cursorWhite [[buffer(2)]],
+                                    texture2d<float> tex [[texture(0)]],
+                                    texture2d<float> bloomTex [[texture(1)]],
+                                    texture2d<float> paletteTex [[texture(2)]],
+                                    texture2d<float> tintTex [[texture(3)]],
+                                    texture2d<float> bloomTintTex [[texture(4)]]) {
+    float4 primary = tex.sample(linearSampler, in.uv);
+    float4 bloom = bloomTex.sample(linearSampler, in.uv);
+    float4 brightness = primary + bloom;
+
+    brightness -= randTime(in.position.xy, u.time) * u.ditherMagnitude / 3.0;
+
+    float3 base = paletteTex.sample(linearSampler, float2(brightness.r, 0.5)).rgb;
+    float3 cursor = min(u.cursorColor * u.cursorIntensity * brightness.g, float3(1.0));
+    applyTint(base, cursor, primary, bloom, brightness,
+              tintTex.sample(linearSampler, in.uv).rgb,
+              bloomTintTex.sample(linearSampler, in.uv).rgb,
+              paletteTex, u, cursorWhite);
+
+    float3 color = base + cursor
+        + min(u.glintColor * u.glintIntensity * brightness.b, float3(1.0))
+        + u.backgroundColor;
+    return float4(color, 1.0);
+}
+
 // MARK: - Atlas debug view
 //
 // Renders a glyph atlas straight to the screen with the MSDF decoded, so the
@@ -1001,14 +1152,35 @@ struct HighPassUniforms {
     float threshold;
 };
 
+/// What the high pass keeps of one channel. Shared with the tint's high pass,
+/// which has to keep of the tint exactly what this keeps of the light.
+static inline float highPassed(float x, float threshold) {
+    return x < threshold ? 0.0 : x;
+}
+
 fragment float4 bloomHighPassFragment(ScreenVaryings in [[stage_in]],
                                       constant HighPassUniforms &u [[buffer(0)]],
                                       texture2d<float> tex [[texture(0)]]) {
     float4 color = tex.sample(linearSampler, in.uv);
-    if (color.r < u.threshold) { color.r = 0.0; }
-    if (color.g < u.threshold) { color.g = 0.0; }
-    if (color.b < u.threshold) { color.b = 0.0; }
+    color.r = highPassed(color.r, u.threshold);
+    color.g = highPassed(color.g, u.threshold);
+    color.b = highPassed(color.b, u.threshold);
     return color;
+}
+
+/// The tint kept as the light's high pass keeps the light, so the glow's tint
+/// says which colour the glow's light is, as the picture's says of its light.
+/// Port of deep-matrix's bloomPass.tintHighPass.frag.glsl.
+fragment float4 bloomTintHighPassFragment(ScreenVaryings in [[stage_in]],
+                                          constant HighPassUniforms &u [[buffer(0)]],
+                                          texture2d<float> tintTex [[texture(0)]],
+                                          texture2d<float> lightTex [[texture(1)]]) {
+    float4 tint = tintTex.sample(linearSampler, in.uv);
+    float4 light = lightTex.sample(linearSampler, in.uv);
+    float before = light.r + light.g;
+    float after = highPassed(light.r, u.threshold) + highPassed(light.g, u.threshold);
+    float kept = abs(before) > 1e-5 ? clamp(after / before, 0.0, 1.0) : 0.0;
+    return float4(tint.rgb * kept, 0.0);
 }
 
 struct BlurUniforms {
@@ -1514,6 +1686,38 @@ fragment float4 backgroundPaletteFragment(ScreenVaryings in [[stage_in]],
     // Added, not blended: the rain is light falling on the picture, and the
     // palette's own dark end is already near-black, so it does not wash the
     // picture out where there is no rain.
+    return float4(picture + rain + u.backgroundColor, 1.0);
+}
+
+/// `backgroundPaletteFragment`, with the tint (see `applyTint`).
+fragment float4 backgroundPaletteTintFragment(ScreenVaryings in [[stage_in]],
+                                              constant PaletteUniforms &u [[buffer(0)]],
+                                              constant BackgroundUniforms &b [[buffer(1)]],
+                                              constant float &cursorWhite [[buffer(2)]],
+                                              texture2d<float> tex [[texture(0)]],
+                                              texture2d<float> bloomTex [[texture(1)]],
+                                              texture2d<float> paletteTex [[texture(2)]],
+                                              texture2d<float> backgroundTex [[texture(3)]],
+                                              texture2d<float> tintTex [[texture(4)]],
+                                              texture2d<float> bloomTintTex [[texture(5)]]) {
+    float3 picture = encodeSRGB(
+        backgroundTex.sample(linearSampler, coverUV(in.uv, b.pictureScale)).rgb);
+    picture *= (1.0 - b.dim);
+
+    float4 primary = tex.sample(linearSampler, in.uv);
+    float4 bloom = bloomTex.sample(linearSampler, in.uv);
+    float4 brightness = primary + bloom;
+    brightness -= randTime(in.position.xy, u.time) * u.ditherMagnitude / 3.0;
+
+    float3 base = paletteTex.sample(linearSampler, float2(brightness.r, 0.5)).rgb;
+    float3 cursor = min(u.cursorColor * u.cursorIntensity * brightness.g, float3(1.0));
+    applyTint(base, cursor, primary, bloom, brightness,
+              tintTex.sample(linearSampler, in.uv).rgb,
+              bloomTintTex.sample(linearSampler, in.uv).rgb,
+              paletteTex, u, cursorWhite);
+
+    float3 rain = base + cursor
+        + min(u.glintColor * u.glintIntensity * brightness.b, float3(1.0));
     return float4(picture + rain + u.backgroundColor, 1.0);
 }
 

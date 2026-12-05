@@ -36,7 +36,8 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
     // carried the grey note that went, so shrinking by its 18 points walked the
     // right column into the buttons along the bottom. The taller of the two
     // sets the height.
-    private static let windowHeight: CGFloat = 790
+    // 846 since the main rain's own colour arrived: two rows, under the rest.
+    private static let windowHeight: CGFloat = 846
     private static let leftMargin: CGFloat = 20
     private static let labelWidth: CGFloat = 150
     private static let controlX: CGFloat = 180
@@ -159,6 +160,21 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
                    tip: "How large the rain is drawn before it is scaled to the screen. "
                       + "Below 1 is softer and cheaper — the lever to pull on an old "
                       + "machine. Above 1 costs more and buys very little."),
+
+        // The main rain's own colour, from deep-matrix and spelled as there.
+        // Each faux 3D sheet has the same two rows in its own window.
+        SliderSpec(key: "mainTint", title: "Main rain colour", min: 0, max: 1, decimals: 2,
+                   read: { $0.mainTint }, group: "Colour",
+                   tip: "How much of the rain's light is turned to a colour of its own, "
+                      + "keeping how bright and how white it is. 0 keeps the palette's "
+                      + "colours. Its glow takes the colour too. Works with the palette "
+                      + "effect; the stripes, image and mirror keep their own."),
+        SliderSpec(key: "mainTintHue", title: "Hue", min: 0, max: 360, decimals: 0,
+                   read: { $0.mainTintHue },
+                   toStored: { String(Int($0.rounded())) },
+                   group: "Colour",
+                   tip: "That colour, round the colour wheel: 0 red, 60 yellow, 120 green, "
+                      + "180 cyan, 240 blue, 300 magenta."),
 
         SliderSpec(key: "backgroundDim", title: "Dim", min: 0, max: 1, decimals: 2,
                    read: { $0.backgroundDim }, column: .right,
@@ -1027,6 +1043,17 @@ final class ConfigureSheet: NSObject, NSWindowDelegate {
 
             // Mark rows the user has explicitly set.
             markOverridden(spec.key, settings.isOverridden(spec.key))
+        }
+
+        // The main rain's colour reaches the picture only through the palette,
+        // and its hue only once there is some of it. Dimmed, never disabled.
+        let tintReaches = config.effectColoursByPalette
+        for (key, inUse) in [("mainTint", tintReaches),
+                             ("mainTintHue", tintReaches && config.mainTint > 0)] {
+            let alpha = inUse ? 1 : FormLayout.dimmed
+            sliders[key]?.alphaValue = alpha
+            sliderValueLabels[key]?.alphaValue = alpha
+            sliderTitleLabels[key]?.alphaValue = alpha
         }
 
         cursorWell.color = nsColor(config.cursorColor)

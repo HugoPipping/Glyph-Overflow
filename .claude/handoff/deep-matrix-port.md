@@ -56,6 +56,43 @@ Not in scope: Agent Hunter / the lab, Christmas, Aqua Code, the One (poke), the 
   first: some may already exist in another form.
 - Ring and wave settings of their own (a790004), if Glyph Overflow's ripples lack them.
 
+## State (5 Dec 2026)
+- Hugo's Mac mini: clone at `~/Claude/Glyph Overflow/Glyph-Overflow`; the web fork beside it at
+  `~/Claude/Glyph Overflow/deep-matrix-reference` (branch deep-matrix, reference only, never pushed).
+  Rezmason's original for ConfigParity at `Glyph-Overflow/reference` (gitignored).
+- **Phase 1, the colour system: written.** Not yet built (Xcode's licence/Metal toolchain pending).
+
+### Phase 1: how the tint is built here
+- `Rain.metal`: `rainFragment`'s body is `rainLight()`; `rainTintFragment` draws light and tint at
+  once (MRT, `[[color(1)]]`), tint = `cellTint(effect)` × (R + G), alpha 0 (every layer is still
+  additive here; once glyphs cover (phase 2) the tint must carry the light's alpha, as on the web).
+  `cellTint`: effect B = index into a 16-colour table (0: the layer's own), A = amount.
+  `TintUniforms` (fragment buffer 1): the layer's `float4` then the table's 16.
+- Bloom: `bloomTintHighPassFragment` keeps of the tint what `highPassed()` keeps of the light (at
+  each level against that level's light), then the same blur and combine pipelines into
+  `bloomTintOutput`.
+- Palette: `paletteTintFragment` and `backgroundPaletteTintFragment` call `applyTint()` (port of
+  palettePass.frag.glsl's TINT block; cursor white 0.5, the web's `labCursorWhite` default).
+- Blurred sheets / near-blur bands: `encodeBlurredPass` draws into `sheetTintTargets` beside
+  `sheetTargets`, blurs and composites both.
+- Cost when off: `tintOn` (= `config.anyLayerTint`, which needs the palette effect and a colour on
+  a sheet that is drawn) decides at renderer build: no MRT pipeline, no textures, plain palette.
+- Swift: `Tint` enum (hueRGB, asHue, layer(amount:hue:) clamping 0–1 / 0–360 at the point of use),
+  `RainLayer.tint`, `tintTable` (16 × SIMD4, all 0 until the dive / Agent Hunter fill it).
+- Settings: `mainTint`, `mainTintHue`, `layer0Tint`/`TintHue` (the sheet in front: web's layer0 is
+  our `frontLayer`), `layer1Tint`/`TintHue`, `layer2Tint`/`TintHue`. Parsers uncapped (backstop
+  only); local-only for the rezmason.github.io link. Panel: main page "Main rain colour" + "Hue"
+  (group Colour); Faux 3D window: "Own colour" with "Hue" beside it per sheet (window 870 × 844).
+- Tests: ConfigParity has a deep-matrix section (its config.js run in JavaScriptCore, christmas
+  module inlined) for the tint keys; SettingsPanel counts 24 faux 3D sliders and checks their keys.
+
+## Decisions
+- Tint amount and hue are clamped where used, not parsed (Hugo's rule); the web clamps as it
+  parses, so ConfigParity marks out-of-range as a deliberate deviation (same picture).
+- Front sheet's colour keys are the web's `layer0Tint`/`layer0TintHue`.
+- Per-cell colours: the machinery only (table + effect B/A); nothing in this build writes them
+  yet. The dive (chosen glyph's colour) and Agent Hunter will.
+
 ## Next step
-Waiting on Hugo: where Glyph Overflow is cloned on his Mac mini (builds and tests need macOS).
-Then start with the colour system.
+Build (`make`, `make test` baseline was not possible before the code went in: Xcode arrived
+later), capture frames with each colour on, `make run-app`, commit, push, test. Then phase 2.

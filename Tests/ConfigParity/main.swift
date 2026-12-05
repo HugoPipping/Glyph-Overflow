@@ -462,6 +462,123 @@ if badGrids.isEmpty {
     for line in badGrids.prefix(8) { print("      \(line)") }
 }
 
+// MARK: - deep-matrix's settings
+//
+// The settings ported from Hugo's web fork (HugoPipping/Rezmason-Matrix,
+// branch deep-matrix) are spelled as they are there, so a link from it gives
+// the same look. Their parity is against *its* config.js, not Rezmason's,
+// which has never heard of them. Read from ./reference-deep-matrix, or the
+// path in DEEP_MATRIX_REFERENCE, or a clone beside this one; skipped without.
+
+print("")
+print("— deep-matrix's own settings, against its config.js —")
+
+/// The settings compared, and where each lives in the Swift config.
+let deepMatrixFields: [(String, (MatrixConfig) -> Double)] = [
+    ("mainTint", { $0.mainTint }), ("mainTintHue", { $0.mainTintHue }),
+    ("layer0Tint", { $0.layer0Tint }), ("layer0TintHue", { $0.layer0TintHue }),
+    ("layer1Tint", { $0.layer1Tint }), ("layer1TintHue", { $0.layer1TintHue }),
+    ("layer2Tint", { $0.layer2Tint }), ("layer2TintHue", { $0.layer2TintHue }),
+]
+
+let deepMatrixCases: [(String, String)] = [
+    ("defaults", ""),
+    ("main rain coloured", "mainTint=0.8&mainTintHue=30"),
+    ("every sheet coloured", "layer0=true&layer1=true&layer2=true&layer0Tint=0.5"
+        + "&layer0TintHue=300&layer1Tint=1&layer1TintHue=240&layer2Tint=0.25&layer2TintHue=0"),
+    ("garbage ignored", "mainTint=abc&mainTintHue=xyz"),
+    ("out of range", "mainTint=3&mainTintHue=400"),
+]
+
+/// Hugo's rule: the boxes take anything, and only what would break the engine
+/// is capped. The web clamps these as it reads them; here the renderer clamps
+/// the amount where it uses it and a hue goes round again, so the picture is
+/// the same and only the stored number differs.
+let deepMatrixDeviations: [String: Set<String>] = [
+    "out of range": ["mainTint", "mainTintHue"],
+]
+
+let deepMatrixRoots = [
+    ProcessInfo.processInfo.environment["DEEP_MATRIX_REFERENCE"],
+    FileManager.default.currentDirectoryPath + "/reference-deep-matrix",
+    FileManager.default.currentDirectoryPath + "/../deep-matrix-reference",
+].compactMap { $0 }
+if let root = deepMatrixRoots.first(where: {
+    FileManager.default.fileExists(atPath: $0 + "/js/config.js")
+}),
+   var source = try? String(contentsOfFile: root + "/js/config.js", encoding: .utf8) {
+    // An ES module with one import: christmas/settings.js, inlined as an
+    // object, since JavaScriptCore has no module loader.
+    var christmas = (try? String(contentsOfFile: root + "/js/christmas/settings.js",
+                                 encoding: .utf8)) ?? ""
+    christmas = christmas.replacingOccurrences(of: "export const ", with: "const ")
+    source = source
+        .replacingOccurrences(of: #"import \* as christmas from "./christmas/settings.js";"#,
+                              with: "var christmas = (function () {\n\(christmas)\n"
+                                  + "return { font: font, defaults: defaults, params: params };\n})();",
+                              options: .regularExpression)
+        .replacingOccurrences(of: "export default", with: "var buildConfig =")
+        .replacingOccurrences(of: "export const ", with: "const ")
+        .replacingOccurrences(of: #"export \{[^}]*\};"#, with: "", options: .regularExpression)
+    let context = JSContext()!
+    var jsError: String?
+    context.exceptionHandler = { _, exception in jsError = exception?.toString() }
+    context.evaluateScript(source)
+    let keys = deepMatrixFields.map { "\"\($0.0)\"" }.joined(separator: ",")
+    context.evaluateScript("""
+        function __dumpDeep(paramsJSON) {
+            var cfg = buildConfig(JSON.parse(paramsJSON));
+            var out = {};
+            [\(keys)].forEach(function (k) { out[k] = cfg[k]; });
+            return JSON.stringify(out);
+        }
+        """)
+    if let jsError {
+        failures += 1
+        print("✗ deep-matrix's config.js did not load: \(jsError)")
+    } else {
+        for (label, link) in deepMatrixCases {
+            let params = ConfigParams.parameters(from: link)
+            guard let json = try? JSONSerialization.data(withJSONObject: params),
+                  let text = String(data: json, encoding: .utf8),
+                  let dumped = context.objectForKeyedSubscript("__dumpDeep")?
+                    .call(withArguments: [text])?.toString(),
+                  let data = dumped.data(using: .utf8),
+                  let js = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+            else {
+                failures += 1
+                print("✗ deep-matrix \(label): its config threw")
+                continue
+            }
+            let config = ConfigParams.build(params).config
+            var diffs: [String] = []
+            for (name, read) in deepMatrixFields {
+                compare(name, js[name], read(config), into: &diffs)
+            }
+            checked += 1
+            let allowed = deepMatrixDeviations[label] ?? []
+            let declared = diffs.filter { d in allowed.contains { d.hasPrefix($0 + ":") } }
+            diffs.removeAll { declared.contains($0) }
+            if diffs.isEmpty && declared.isEmpty {
+                print("✓ deep-matrix \(label)")
+            } else if diffs.isEmpty {
+                deviations += 1
+                print("≈ deep-matrix \(label)  — deviates on purpose")
+                for d in declared { print("      \(d)") }
+                print("      reason: the box takes anything; the renderer clamps where it "
+                      + "uses the value, so the picture matches")
+            } else {
+                failures += 1
+                print("✗ deep-matrix \(label)  [\(link)]")
+                for d in diffs.sorted() { print("      \(d)") }
+            }
+        }
+    }
+} else {
+    print("SKIPPED: no deep-matrix checkout — git clone -b deep-matrix "
+          + "https://github.com/HugoPipping/Rezmason-Matrix reference-deep-matrix")
+}
+
 print("")
 print("\(robustness) robustness checks over \(ConfigParams.knownParameterNames.count) parameters")
 print("\(checked - deviations)/\(checked) cases match the original exactly")
