@@ -1355,17 +1355,21 @@ checks += 1
 if let off = renderFrame("numColumns=60&skipIntro=true", width: 480, height: 300),
    let on = renderFrame("numColumns=60&skipIntro=true&crt=true", width: 480, height: 300),
    let plain = meanBrightness(off, x: 0.0...1.0, y: 0.0...1.0),
-   let tube = meanBrightness(on, x: 0.0...1.0, y: 0.0...1.0) {
+   let tube = meanBrightness(on, x: 0.0...1.0, y: 0.0...1.0),
+   let changed = rms(off, on) {
     // Something, but not everything: a tube that came out black, or one that
     // changed nothing, are both failures and they look different from here.
-    if tube > 0.005, abs(tube - plain) > plain * 0.05 {
-        print(String(format: "✓ %-26@ %.3f against %.3f with it off",
-                     "the tube changes the image" as NSString, tube, plain))
+    // Changed is measured pixel by pixel, not as the mean: the scanlines take
+    // light and the afterglow and the mask's pay-back give it again, so a tube
+    // that plainly reshapes the picture can leave its mean nearly where it was.
+    if tube > 0.005, changed > 0.02 {
+        print(String(format: "✓ %-26@ rms %.3f; mean %.3f against %.3f with it off",
+                     "the tube changes the image" as NSString, changed, tube, plain))
     } else {
         failures += 1
-        print(String(format: "✗ the tube %@ (%.3f against %.3f)",
+        print(String(format: "✗ the tube %@ (rms %.3f; mean %.3f against %.3f)",
                      tube <= 0.005 ? "blacked the screen out" : "did nothing at all",
-                     tube, plain))
+                     changed, tube, plain))
     }
 } else {
     failures += 1
@@ -2696,6 +2700,102 @@ if let plain = rippleFrame(quietLink, click: clickCentre, at: 12),
 } else {
     failures += 1
     print("✗ the travelling wave outstays its lifetime")
+}
+
+// MARK: - From deep-matrix: the tube on its side, lensing, 2 px lines, grain, cover
+
+print("— from deep-matrix —")
+
+/// Mean brightness of every column, across the middle of the frame: the
+/// sideways twin of `rowMeans`, for a tube turned on its side.
+func columnMeans(_ image: CGImage) -> [Double]? {
+    let w = image.width, h = image.height
+    guard let px = pixels(image) else { return nil }
+    let from = h / 4, to = h * 3 / 4
+    return (0..<w).map { column in
+        var total = 0.0
+        for row in from..<to {
+            let o = (row * w + column) * 4
+            total += (0.299 * Double(px[o]) + 0.587 * Double(px[o + 1])
+                      + 0.114 * Double(px[o + 2])) / 255
+        }
+        return total / Double(to - from)
+    }
+}
+
+// Lines every seven pixels run across the screen, and down it once the tube is
+// on its side — and only that way.
+checks += 1
+if let level = renderFrame(bareTube + "&crtScanlineSpacing=7"),
+   let side = renderFrame(bareTube + "&crtScanlineSpacing=7&crtVertical=true"),
+   let levelRows = rowMeans(level), let levelColumns = columnMeans(level),
+   let sideRows = rowMeans(side), let sideColumns = columnMeans(side) {
+    let across = periodicity(levelRows, period: 7), acrossCols = periodicity(levelColumns, period: 7)
+    let down = periodicity(sideColumns, period: 7), downRows = periodicity(sideRows, period: 7)
+    if across > 0.15, acrossCols < across / 4, down > 0.15, downRows < down / 4 {
+        print(String(format: "✓ %-34@ rows %.2f / columns %.2f; on its side %.2f / %.2f",
+                     "vertical lines turn the raster" as NSString,
+                     across, acrossCols, downRows, down))
+    } else {
+        failures += 1
+        print(String(format: "✗ vertical lines: rows %.2f / columns %.2f, on its side %.2f / %.2f",
+                     across, acrossCols, downRows, down))
+    }
+} else {
+    failures += 1
+    print("✗ vertical lines: produced no image")
+}
+
+// Lines exactly two pixels apart show: measured from a pixel's middle, every
+// other row is a line's middle and the rows between are its gap.
+checks += 1
+if let two = renderFrame(bareTube + "&crtScanlineSpacing=2"), let rows = rowMeans(two),
+   periodicity(rows, period: 2) > 0.15 {
+    print(String(format: "✓ %-34@ %.2f", "scanlines two pixels apart show" as NSString,
+                 periodicity(rows, period: 2)))
+} else {
+    failures += 1
+    print("✗ scanlines two pixels apart came out as an even grey")
+}
+
+// Lensing bends the picture within each band; off, it costs nothing.
+checks += 1
+if let flat = renderFrame(bareTube + "&crtScanlineSpacing=12"),
+   let lensed = renderFrame(bareTube + "&crtScanlineSpacing=12&crtLens=1"),
+   let none = renderFrame(bareTube + "&crtScanlineSpacing=12&crtLens=0"),
+   let bent = rms(flat, lensed), let same = rms(flat, none), bent > 0.005, same == 0 {
+    print(String(format: "✓ %-34@ rms %.4f, and exactly nothing at 0",
+                 "lensing bends each band" as NSString, bent))
+} else {
+    failures += 1
+    print("✗ lensing did nothing, or changed the picture at 0")
+}
+
+// Grain over the picture, and exactly nothing at 0.
+checks += 1
+let grainBase = "numColumns=60&skipIntro=true"
+if let plain = renderFrame(grainBase), let grained = renderFrame(grainBase + "&filmGrain=0.6"),
+   let zero = renderFrame(grainBase + "&filmGrain=0"),
+   let grain = rms(plain, grained), let none = rms(plain, zero), grain > 0.01, none == 0 {
+    print(String(format: "✓ %-34@ rms %.4f, and exactly nothing at 0",
+                 "film grain lies over the picture" as NSString, grain))
+} else {
+    failures += 1
+    print("✗ film grain did nothing, or changed the picture at 0")
+}
+
+// The faux 3D sheets' glyphs cover what is behind them; at 0 they add, as before.
+checks += 1
+let sheets = "numColumns=60&skipIntro=true&layer1=true&layer2=true&bloomStrength=0"
+if let covering = renderFrame(sheets), let adding = renderFrame(sheets + "&glyphOpacity=0"),
+   let covered = meanBrightness(covering, x: 0.0...1.0, y: 0.0...1.0),
+   let added = meanBrightness(adding, x: 0.0...1.0, y: 0.0...1.0),
+   let apart = rms(covering, adding), apart > 0.005, covered < added {
+    print(String(format: "✓ %-34@ mean %.3f against %.3f adding, rms %.4f",
+                 "nearer glyphs cover the ones behind" as NSString, covered, added, apart))
+} else {
+    failures += 1
+    print("✗ glyphOpacity changed nothing, or covering added light")
 }
 
 print("")

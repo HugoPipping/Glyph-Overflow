@@ -1061,7 +1061,7 @@ enum ParameterReference {
                          + "frays every row on its own; higher tears in thicker strips. "
                          + "Apart from the scanlines, so a fine fraying and coarse lines "
                          + "can be had at once.",
-                  values: "1 or more, in pixels", defaultValue: "1",
+                  values: "1 or more, in pixels", defaultValue: "2",
                   example: "crt=true&crtJitter=0.2&crtJitterHeight=6"),
             Entry(name: "crtRGBShift",
                   summary: "The three guns landing in slightly different places. Worth "

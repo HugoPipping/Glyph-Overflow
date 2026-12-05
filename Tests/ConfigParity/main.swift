@@ -487,6 +487,10 @@ let deepMatrixFields: [(String, (MatrixConfig) -> Double)] = [
     ("layer2Scale", { $0.layer2Scale }), ("layer2Brightness", { $0.layer2Brightness }),
     ("layer2FallSpeed", { $0.layer2FallSpeed }), ("layer2Drops", { $0.layer2Drops }),
     ("layer2CycleSpeed", { $0.layer2CycleSpeed }),
+    // The old screen's additions, and film grain
+    ("crtJitterHeight", { $0.crtJitterHeight }), ("crtVertical", { $0.crtVertical ? 1 : 0 }),
+    ("crtLens", { $0.crtLens }),
+    ("filmGrain", { $0.filmGrain }), ("filmGrainSize", { $0.filmGrainSize }),
 ]
 
 let deepMatrixCases: [(String, String)] = [
@@ -498,6 +502,9 @@ let deepMatrixCases: [(String, String)] = [
     ("sheets that add their light", "layer1=true&glyphOpacity=0&layer0Opacity=0.25"),
     ("sheets of their own size", "layer1=true&layer2=true&layer1Scale=2&layer2Scale=9"
         + "&layer1Brightness=0.3&layer2FallSpeed=0.2&layer1Drops=2"),
+    ("an old screen on its side", "crt=true&crtVertical=true&crtLens=0.7&crtJitter=0.2"
+        + "&crtJitterHeight=6"),
+    ("film grain", "filmGrain=0.4&filmGrainSize=3"),
     ("out of range", "mainTint=3&mainTintHue=400"),
 ]
 

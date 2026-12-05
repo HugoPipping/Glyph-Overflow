@@ -755,7 +755,8 @@ struct MatrixConfig {
     ///
     /// Apart from the scanlines, so a fine fraying and coarse lines can be had
     /// at once. One frays every row on its own; higher tears in thicker strips.
-    var crtJitterHeight: Double = 1
+    /// Two, as on the web.
+    var crtJitterHeight: Double = 2
     /// The three guns landing in slightly different places, 0 to 1.
     ///
     /// Worth knowing before turning it up: the default palette is monochrome
