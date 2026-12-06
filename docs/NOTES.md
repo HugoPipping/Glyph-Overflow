@@ -696,6 +696,44 @@ So the tests for those two do not ask whether the effect happens. They ask
 whether, at the top of its control, it is big enough to be worth having a
 control for.
 
+### From the web fork, and back again
+
+The web fork's tube was this one, ported to WebGL, and it grew a few things
+there that have come home:
+
+- **Lensing** (`crtLens`): each scanline is a little cylinder of glass. The
+  picture is drawn in toward the band's middle and pinched at its edges, by a
+  share of the band's own height, so it is faint on fine lines and plain on
+  coarse ones, with a glint on each ridge's upper shoulder.
+- **Vertical lines** (`crtVertical`): the tube on its side. Everything is
+  worked out in the tube's own frame and `tubeFrame` swaps x and y on the way
+  in and out, so the mask, the jitter, the rolling bar and the static turn with
+  the lines while the curve, corners and vignette, symmetric in the swap, look
+  as before.
+- **Jitter in bands** (`crtJitterHeight`): rows that start late together,
+  apart from the scanline spacing it used to be tied to.
+- **Lines measured from a pixel's middle.** Fragment positions sit on half
+  pixels, so at exactly two pixels apart every pixel fell halfway between a
+  line's middle and its gap and came out the same grey: no lines at all.
+- **Film grain** (`filmGrain`), the last pass of all and nothing to do with the
+  tube, so it works with it off. Strongest in the mid-tones, faint over black.
+  The main page's old "Film grain" was dithering all along and is called that
+  now, as on the web.
+
+The web's own defaults became **Adrian's CRT**, offered here as a built-in look
+in the Screen window; this tube's defaults are unchanged.
+
+### A raster that grows with the dive
+
+With `crtRasterDive`, the scanlines and the mask are painted on the rain being
+dived out of rather than on the glass: each line where it was when the dive
+began, so they grow about the glyph flown into and run past the edges as it
+fills the screen. They hand back to their own size as the rain inside the glyph
+takes over (the share painted follows how much of the world behind has come
+in). Grown lines are coarse lines, so their gaps darken toward
+`crtScanlineDiveStrength` as they grow; at their own size a gap that dark would
+be too much.
+
 ## Knowing when nobody is looking
 
 macOS never calls `stopAnimation` on a third-party screensaver. It calls
@@ -954,6 +992,27 @@ depth buffer, so a sheet is one more pass over the same pixels rather than a
 second scene; its state textures are one texel per cell. Words and the clock
 are written into the main sheet only, since a message repeated at three scales
 is not a message.
+
+### Glyphs that cover
+
+The film's rain adds its light: a glyph in front of another simply sums with it.
+With sheets at distances that reads wrong — a far glyph shows straight through
+a near one. So, as on the web fork, a sheet's glyphs **cover** what is behind
+them: `glyphOpacity` for the main rain and the sheets behind (1, once there is
+a sheet behind to cover), `layer0Opacity` for the sheet in front (0.6). The
+cover travels in the light's alpha and is drawn with an "over" blend, which is
+why the sheets are now drawn back to front; at 0 it is the additive blend as
+before.
+
+How much a glyph covers is measured after the contrast, not from its drop: a
+fading glyph goes dark well before its drop's brightness reaches nothing, and a
+dark glyph should not blot out the rain behind it. It covers
+wholly while it can clearly be seen, however dim its sheet, and turns
+see-through only in the last of its fading.
+
+The sheets' defaults are the web's now too (the sheets behind at three and six
+times the columns, the nearer of them dimmer and slower), and the bloom's high
+pass eases in below its threshold instead of cutting off hard.
 
 ## Words and a clock
 
@@ -1404,6 +1463,103 @@ stuck in it.
 `clickRippleSpeed` sets the pace of both kinds. A slow ring is given
 proportionally longer to live, so it still reaches the edge of the screen
 before it fades; the wave needs no such help, since its own 1/t falloff ends it.
+
+## A colour of its own
+
+Each sheet of rain can have a colour of its own — `mainTint` and `mainTintHue`
+for the main rain, `layer0Tint`/`layer1Tint`/`layer2Tint` and their hues for
+the sheets — and each **cell** can ask for one. Ported from the web fork, where
+it was rebuilt so the dive could go into a golden glyph and Agent Hunter could
+light its beacons.
+
+The palette pass colours light by how bright it is, and that is the only colour
+the picture has ever had: there was nowhere to say "this light is gold". So a
+second picture is drawn beside the light, in the same draw (a second colour
+attachment): every pixel holds hue × amount × the light it is for. Because it is
+drawn, blended, blurred and scaled exactly as the light is, it goes wherever
+the light goes — through a blurred sheet, into the bloom — and at the end the
+palette pass turns each pixel's share of its light to its hue, keeping how
+bright and how white it is. A glyph keeps its own colour, and so does its glow.
+
+A cell asks through its effect state: B names an entry of a table of sixteen
+colours (0: its sheet's own) and A says how much. Nothing writes those yet but
+the dive, which reads the chosen glyph's entry so its front rain and lasting
+glow keep that colour.
+
+None of it costs anything unless something asks for a colour: with every amount
+at 0 the renderer builds the plain pipelines and allocates no second picture,
+and the frames are byte for byte what they were.
+
+## The dive
+
+From the web fork: **every glyph is a window onto a rain of its own.** Click one
+and the camera flies into it, through its strokes, out into the rain behind,
+which slows to rest at its usual size — a screen like the one it left. Click
+again and go on; scroll or pinch to zoom in and back out; or let it dive on its
+own (`diveAuto`), which is the only way the installed screensaver, which never
+sees a click, can. **Dive…** in the settings panel.
+
+### The flight
+
+The rain on screen is a plane at distance 1 from the camera; the rains behind
+the glyphs a plane at distance C (`diveColumns`: that many of their columns
+fit across a glyph when the dive begins). The path is planned in the logarithm
+of the zoom, so the glyph grows at a steady rate rather than lunging at the end;
+the rain behind rises toward its rest in a smooth curve tuned so it never
+outgrows the glyph before going through. A click part way in re-plans from
+where the camera is, and the two paths are blended over a short span so its
+speed and heading carry on instead of jerking.
+
+The camera aims not at the glyph's middle but at the deepest point of its
+strokes — worked out once for every glyph when the rain is made, by a distance
+transform of the atlas sampled the way the shader samples it — so it always
+goes through stroke, never through the gap between two. Letters of the messages
+and the clock are glyphs too, with tables of their own.
+
+### Two real rains, and the rest worked out
+
+Only two rains are simulated: A, the one on screen, and B, the one behind the
+glyph being dived into, each with its own seed. The rains in all the other
+glyphs are worked out in the shader on the spot from a clock and a seed, as the
+raindrop pass would work them out. Arriving, A and B swap their state and B is
+dealt afresh, so the rain arrived at simply *is* the main rain again — and
+backing out swaps them back, with A reseeded as it was and the glyph come
+through put back as the glyph it was.
+
+While the glyph is still to be gone through, B — with faux 3D sheets of its own —
+is drawn first into a picture of its own, the world, and the main rain shows it
+through the chosen glyph's strokes. It is drawn only inside that glyph's cell on
+the screen, the one place it can show; that alone took 7 to 10 percent off a 4K
+frame mid-dive. Drawing it at lower resolution as well, as the web can, saved
+about one percent more, within the noise, and is not here.
+
+### The front rain
+
+What the chosen glyph shows first is not the world behind but **the rain it is
+made of**: the rain every glyph shows once open, glued to this one as the camera
+nears, its own glyphs opening onto rain in turn as they grow. The world behind
+comes in as the glyph loses its own colour (`diveColourFrom`, `diveColourTo`,
+`diveInnerAt`); the front rain is flown through and fades, lingering a moment
+over the rain arrived at, while the glyph's glow washes over it
+(`diveGlowFade`). In polar it runs straight in the glyph's own frame, turned by
+how the curve turns at the glyph.
+
+### Made of rain
+
+`madeOfRain` keeps the glyphs open all the time, dive or not: every glyph lit
+where its small rain's drops are and dark where they have gone, over a glow of
+its own colour. The faux 3D sheet in front is made of rain by default
+(`layer0Rain`), and in a dive the sheets behind open onto rain as they grow
+(`diveSheetRain1`, `diveSheetRain2`).
+
+### Coordinates
+
+The web counts y up; here the rain's uv and its state textures count it down
+(row 0 at the top), and the dive was ported in this app's own terms rather than
+flipped at the edges: cells down, the screen's square ("vUV") down, polar's
+warp written from this app's own `getUV`. The camera works on the flat picture
+and the curve is put on after, so in polar the dive is the same flight with the
+rain bent round it.
 
 ## Glyphs from any font
 

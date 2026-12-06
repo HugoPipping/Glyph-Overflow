@@ -7,7 +7,8 @@ It began as a faithful native port of
 [Rezmason's Matrix](https://github.com/Rezmason/matrix) and has since grown a
 character of its own: a clock and messages written by the falling code itself,
 a CRT to put it behind, depth of field, picture backgrounds the rain takes its
-colour from, and glyph sets built from any font on the Mac. The name changed
+colour from, glyph sets built from any font on the Mac, and glyphs you can dive
+into. The name changed
 when it stopped being only a port — Rezmason's project is the Matrix digital
 rain, and this is no longer only that. If that turns out to be the wrong call,
 it can change again.
@@ -64,6 +65,14 @@ cannot do that the app can, and why.
   the falling code spells them out as it passes, or as a shape the rain fills:
 
   ![The clock as a shape in the rain](docs/images/clock-shape.png)
+
+- **Dive into a glyph.** Every glyph is a window onto a rain of its own:
+  click one (Dive… in the settings, `dive=true`) and fly through its strokes
+  into the rain behind, which becomes the screen. Scroll or pinch to zoom in
+  and back out, or let it dive on its own. *Made of rain* keeps every glyph
+  open all the time.
+- **Faux 3D and colour.** Sheets of rain behind and in front, whose glyphs
+  cover what is behind them, each with a colour of its own if you like.
 
 - **Use it as the desktop wallpaper.** View → *Use as Desktop Wallpaper*
   (⇧⌘D) draws the rain behind your icons on every display, and remembers, so

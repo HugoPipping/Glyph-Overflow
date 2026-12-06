@@ -191,5 +191,21 @@ Not in scope: Agent Hunter / the lab, Christmas, Aqua Code, the One (poke), the 
   tall with "Grows with the dive" + "Darkest in a dive".
 - Not done: the web's world mask and world scaling (performance), Fewer layers, the lab.
 
+## Loose ends (7 Dec)
+- World drawn only inside the chosen glyph's cell (`Frame.pickBox` → scissor), not through,
+  not polar: 7–10% off a 4K run mid-dive. A lower-resolution world (web diveWorldRes, adaptive)
+  measured ~1% on top, within noise: not ported. diveMask is off on the web itself: not ported.
+  Fewer layers: no frame-health machinery here, and the world's sheets now draw in one cell
+  only: not ported.
+- The chosen glyph's colour: `Cells.tint` (effect B/A read back with the cells),
+  `Frame.chosenTint`, `DiveDrawUniforms.chosenTint` (struct now 232 bytes); the over pass
+  (front rain, wash) sets effectOut to it, so its tint is that table entry. Nothing writes
+  per-cell tints yet, so today it is the main rain's colour.
+- Every web dive key now has a control and a link key, except diveMask and diveWorldRes (above).
+  The web's layer0Size/Brightness/FallSpeed/Drops/CycleSpeed are this app's front* names
+  (older, not the dive's).
+- docs/NOTES.md: "From the web fork, and back again", "A raster that grows with the dive",
+  "Glyphs that cover", "A colour of its own", "The dive". README tour has the dive.
+
 ## Next step
-Phase 3b pushed; Hugo is testing it.
+All of the port is in; Hugo is testing.
