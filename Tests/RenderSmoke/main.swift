@@ -2935,6 +2935,76 @@ if let plain = diveFrame(diveBase, after: 6),
     print("✗ after a dive the screen was not rain again")
 }
 
+/// As `diveFrame`, but with the renderer handed to `then` between the stretches,
+/// and the clock carried on from each to the next.
+func diveFrames(_ link: String, _ stretches: [(after: Float, then: (RainRenderer) -> Void)])
+    -> CGImage? {
+    let config = ConfigParams.build(link: link).config
+    guard let renderer = RainRenderer(layer: nil, config: config) else { return nil }
+    var t: Float = 3
+    var image = renderer.renderOffscreen(width: 320, height: 200, time: t, warmupFrames: 180)
+    for stretch in stretches {
+        stretch.then(renderer)
+        image = renderer.renderOffscreen(width: 320, height: 200, time: t + stretch.after,
+                                         warmupFrames: max(2, Int(stretch.after * 60)), from: t)
+        t += stretch.after
+    }
+    return image
+}
+let viewSize = CGSize(width: 320, height: 200)
+
+// Made of rain: every glyph a window onto rain of its own, with no dive.
+checks += 1
+if let plain = diveFrame(diveBase, after: 1),
+   let made = diveFrame(diveBase + "&madeOfRain=true", after: 1),
+   let apart = rms(plain, made), apart > 0.02 {
+    print(String(format: "✓ %-34@ rms %.4f", "made of rain shows rain in glyphs" as NSString, apart))
+} else {
+    failures += 1
+    print("✗ Made of rain left the glyphs as they were")
+}
+
+// The wheel zooms in, and once arrived, back out again: the screen is no
+// longer the rain arrived at.
+checks += 1
+let arrive: (RainRenderer) -> Void = { $0.diveTap(at: clicked, viewSize: viewSize) }
+let none: (RainRenderer) -> Void = { _ in }
+let backOut: (RainRenderer) -> Void = {
+    $0.diveZoom(at: clicked, viewSize: viewSize, factor: exp(-2), notch: false)
+}
+if let stayed = diveFrames(diveBase + "&dive=true&diveSpeed=1", [(6, arrive), (0.5, none)]),
+   let backed = diveFrames(diveBase + "&dive=true&diveSpeed=1", [(6, arrive), (0.5, backOut)]),
+   let apart = rms(stayed, backed), apart > 0.03 {
+    print(String(format: "✓ %-34@ rms %.4f", "the wheel backs out of a dive" as NSString, apart))
+} else {
+    failures += 1
+    print("✗ zooming out after arriving did not back out")
+}
+checks += 1
+let wheelIn: (RainRenderer) -> Void = {
+    $0.diveZoom(at: clicked, viewSize: viewSize, factor: exp(1.5), notch: false)
+}
+if let still = diveFrames(diveBase + "&dive=true", [(0.5, none)]),
+   let zoomed = diveFrames(diveBase + "&dive=true", [(0.5, wheelIn)]),
+   let apart = rms(still, zoomed), apart > 0.03 {
+    print(String(format: "✓ %-34@ rms %.4f", "the wheel zooms into a glyph" as NSString, apart))
+} else {
+    failures += 1
+    print("✗ the wheel did not zoom")
+}
+
+// Polar dives too.
+checks += 1
+if let still = diveFrame("version=paradise&dive=true&diveSpeed=1", after: 2),
+   let flown = diveFrame("version=paradise&dive=true&diveSpeed=1", click: SIMD2(0.5, 0.4),
+                         after: 2),
+   let apart = rms(still, flown), apart > 0.02 {
+    print(String(format: "✓ %-34@ rms %.4f", "a polar rain dives" as NSString, apart))
+} else {
+    failures += 1
+    print("✗ the dive did nothing in polar")
+}
+
 // Where to fly into a glyph: a square's deepest point is its middle, half a
 // cell from every edge.
 checks += 1
