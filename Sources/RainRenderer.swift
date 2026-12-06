@@ -2362,6 +2362,7 @@ final class RainRenderer {
         // glued to the chosen glyph, in front of it all.
         let world: [RainLayer] = innerSheets + (innerLayer.map { [$0] } ?? [])
         let frontOver = config.diveWorks && config.diveFront ? diveFrame.front : 0
+        let worldW = rainWidth, worldH = rainHeight
         if diving, !through, diveFrame.open > 0,
            let worldTexture = ensureDiveWorld(width: rainWidth, height: rainHeight) {
             let pass = MTLRenderPassDescriptor()
@@ -2376,7 +2377,20 @@ final class RainRenderer {
                 pass.colorAttachments[1].clearColor = MTLClearColor(red: 0, green: 0, blue: 0,
                                                                     alpha: 0)
             }
-            if let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: pass) {
+            // Only inside the chosen glyph's cell, the one place it shows
+            // until it is gone through (the web's pick box).
+            var box: MTLScissorRect?
+            if let b = diveFrame.pickBox {
+                let k = Double(worldW) / Double(max(1, target.width))
+                let x0 = max(0, min(worldW, Int(floor(b.x * k))))
+                let y0 = max(0, min(worldH, Int(floor(b.y * k))))
+                let x1 = max(x0, min(worldW, Int(ceil((b.x + b.z) * k))))
+                let y1 = max(y0, min(worldH, Int(ceil((b.y + b.w) * k))))
+                box = MTLScissorRect(x: x0, y: y0, width: x1 - x0, height: y1 - y0)
+            }
+            if box.map({ $0.width > 0 && $0.height > 0 }) ?? true,
+               let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: pass) {
+                if let box { encoder.setScissorRect(box) }
                 let tinted = diveWorldTint != nil
                 for layer in world {
                     let covers = layer.opacity > 0

@@ -1240,6 +1240,10 @@ final class DiveView {
         var heldSymbol = -1
         var shiftA = 0.0
         var rateA = 1.0
+        /// The chosen glyph's cell on the screen, in pixels from the top left
+        /// (x, y, width, height): the only place the world behind it shows
+        /// until it is gone through. Nil for all of it (through, or polar).
+        var pickBox: SIMD4<Double>?
     }
 
     func frame() -> Frame {
@@ -1309,6 +1313,17 @@ final class DiveView {
         f.rasterZoom = f.za
         f.rasterShift = moved - 0.5
         f.rasterShare = w.through ? 0 : settings.front ? 1 - f.inner : f.fill
+        if !w.through, !geo.polar {
+            var lo = SIMD2<Double>(.infinity, .infinity), hi = -lo
+            for corner in [SIMD2(0.0, 0.0), SIMD2(1.0, 0.0), SIMD2(0.0, 1.0), SIMD2(1.0, 1.0)] {
+                let c = SIMD2(Double(dive.pick.x), Double(dive.pick.y)) + corner
+                let v = vuvOf((c - view.x) * f.za)
+                let px = SIMD2((v.x - 0.5) * big + geo.width / 2, (v.y - 0.5) * big + geo.height / 2)
+                lo = simd_min(lo, px)
+                hi = simd_max(hi, px)
+            }
+            f.pickBox = SIMD4(lo.x - 2, lo.y - 2, hi.x - lo.x + 4, hi.y - lo.y + 4)
+        }
         if dive.glyph != nil {
             f.heldCell = dive.pick
             f.heldFreeze = cycleOf(dive) <= 0
