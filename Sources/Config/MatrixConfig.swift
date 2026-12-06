@@ -285,9 +285,81 @@ struct MatrixConfig {
     var diveHold: Double = 1
     /// How dark the rain seen inside a glyph may go as the glyph fades.
     var diveFloor: Double = 0.35
+    /// How far into the dive the glyph opens onto its rain: 0 at once, 1 when
+    /// it fills the screen.
+    var diveOpen: Double = 0.1
+    /// How fast the rain behind grows, against the glyph, until through it.
+    var diveParallax: Double = 0.5
+    /// Over how much of the way in the picked glyph glides to the centre.
+    var diveCentring: Double = 0.33
+    /// Over how much of the way in the aim drifts from the pointer onto a stroke.
+    var diveSnap: Double = 0.2
+    /// How long the rain behind takes to come to rest, once through.
+    var diveSettle: Double = 1
+    /// How bright rain too small to read is shown, against its true brightness.
+    var diveGlow: Double = 1
+    /// With faux 3D sheets, how much slower than their rain they grow.
+    var diveSheetParallax: Double = 0.5
+    /// The glyph dived into stops changing at once; else it slows with the rain.
+    var diveFreeze = true
+    /// How big a glyph has grown (a share of the screen's long side) when the
+    /// rain has slowed to a stop.
+    var diveFreezeSize: Double = 0.1
+    /// A rain in front of the one behind the chosen glyph, its glyphs as big as
+    /// the other glyphs' rains': what the chosen glyph shows first.
+    var diveFront = true
+    /// Seconds before going through that the front rain starts fading.
+    var diveFrontFadeStart: Double = 2
+    /// Seconds it takes to fade away.
+    var diveFrontFadeLength: Double = 3
+    /// Seconds past arriving it may stay, over the rain arrived at.
+    var diveFrontLinger: Double = 2
+    /// How little of its own colour the chosen glyph has left when the rain
+    /// behind starts to show in it (with the front rain).
+    var diveInnerAt: Double = 0.08
+    /// How far in the chosen glyph starts losing its own colour, and has lost it.
+    var diveColourFrom: Double = 0
+    var diveColourTo: Double = 1
+    /// How much further its glow fades on past Colour gone, in shares of the way in.
+    var diveGlowFade: Double = 0.08
+    /// How much slower the auto-dive goes as it crosses into the new rain, and
+    /// over which stretch of the way in.
+    var diveAutoSlow: Double = 0.5
+    var diveAutoSlowFrom: Double = 0.75
+    var diveAutoSlowTo: Double = 1.25
+    /// A scroll wheel's notches glide into the zoom instead of stepping, over
+    /// this many seconds each.
+    var diveWheelSmooth = false
+    var diveWheelGlide: Double = 0.2
+    /// The faux 3D sheets' glyphs open onto rain as they grow in the dive.
+    var diveSheetRain1 = true
+    var diveSheetRain2 = true
+    /// How big a cell of the rain inside a sheet's glyphs is, in pixels, when
+    /// they start to open; and its columns across a glyph.
+    var diveSheetOpenAt: Double = 2
+    var diveSheetColumns: Double = 12
+
+    // MARK: Made of rain (deep-matrix)
+
+    /// Every glyph of the main rain is a small rain of its own, the very rain
+    /// the dive opens onto.
+    var madeOfRain = false
+    /// Columns of that rain across each glyph.
+    var madeColumns: Double = 8
+    /// How much of each glyph's own colour shows behind its rain.
+    var madeOwn: Double = 0.3
+    /// How fast the rain inside falls and cycles, against the main rain.
+    var madeSpeed: Double = 1
+    /// How bright the rain inside is.
+    var madeBright: Double = 1
+    /// The front sheet's glyphs made of rain of their own, that many columns
+    /// across, over that much of their own colour.
+    var layer0Rain = true
+    var layer0Columns: Double = 6
+    var layer0Own: Double = 0.3
 
     /// Whether this rain can be dived into at all: flat rain only.
-    var diveWorks: Bool { dive && !volumetric && !isPolar }
+    var diveWorks: Bool { dive && !volumetric }
 
     // MARK: Faux 3D
     //
@@ -731,6 +803,11 @@ struct MatrixConfig {
     var crtScanlineSpacing: Double = 4
     /// How dark the gaps between scanlines go, 0 to 1.
     var crtScanlineStrength: Double = 0.55
+    /// The scanlines and mask grow with a dive's zoom, painted on the rain, and
+    /// hand back to their own size as the rain inside takes over.
+    var crtRasterDive = false
+    /// With that: how dark the lines get as they grow.
+    var crtScanlineDiveStrength: Double = 1
     /// How far a bright line spills across its gap, 0 to 1.
     ///
     /// This one behaviour is most of the difference between a real tube and a

@@ -224,6 +224,8 @@ struct DiveCellUniforms {
     float2 heldCell;
     float heldFloor;
     float heldFreeze;
+    float heldSymbol;   // the glyph to put back, backing out into it; -1 none
+    float heldPad;
 };
 
 static inline bool isHeldCell(float2 fragCoord, constant DiveCellUniforms &d) {
@@ -383,6 +385,10 @@ fragment float4 symbolFragment(ComputeVaryings in [[stage_in]],
 
     // The glyph a dive is flying into stops changing (Freeze).
     bool frozen = held.heldFreeze > 0.5 && isHeldCell(g.fragCoord, held) && !isFirstFrame;
+    // Backed out into, the glyph come through is the one it was.
+    if (held.heldSymbol >= 0.0 && isHeldCell(g.fragCoord, held)) {
+        symbol = held.heldSymbol;
+    }
     if (!frozen && fmod(u.tick, u.cycleFrameSkip) == 0.0) {
         age += cycleSpeed * u.cycleFrameSkip;
         if (age >= 1.0) {
@@ -832,20 +838,48 @@ struct DiveDrawUniforms {
     float2 home;        // the screen's centre in state uv, unzoomed: h
     float2 pick;        // the chosen glyph's cell (row 0 at the top); -1 none
     float2 worldSize;   // the world behind the glyph, as drawn, in pixels
-    float scale;        // state uv per unzoomed state uv: s (uv = c + (getUV - h - a) s)
+    float scale;        // state uv per unzoomed state uv: s (uv = c + (flat - h - a) s)
     float on;
     float portal;       // the main rain mid-dive: its glyphs open onto rain
     float open;
     float bright;
     float fill;         // how much of their own light the other glyphs keep
-    float chosenFill;   // and the chosen one
+    float chosenFill;   // and the chosen one (its glow)
     float flash;
     float floorLight;   // how dark the rain seen in a glyph may go
     float cellPx;       // this sheet's cell on the screen, in pixels
     float glyphColumns; // columns of the rain inside a glyph, across it
-    float seed;         // the main rain's seed, for the rains in its glyphs
+    float seed;         // this rain's seed, for the rains in its glyphs
     float shape;        // glyphs too small to read drawn as their average
     float workedTime;   // the clock of the rains worked out here
+    // The front rain: glued to the chosen glyph, in its own cells.
+    float2 frontShift;  // its cell at the aim, from home
+    float2 frontAim;    // where the aim is on the screen, main cells from its centre
+    float2 frontTurnX;  // how the curve turns it (polar), by columns
+    float2 frontTurnY;
+    float2 madeFront;   // the glyph whose rain it is, for its seed (Made of rain)
+    float frontLevel;   // how much of it the chosen glyph shows
+    float inner;        // how much of the world behind the chosen glyph shows
+    float frontScale;   // its cells per main cell on the screen: 1 / its zoom
+    float frontPx;      // its cell on the screen, in pixels
+    float frontSeed;
+    float frontOver;    // above 0: this draw is the front rain alone, this bright
+    float madeFrontSeed;
+    float glow;         // rain too small to read, shown this bright
+    float normalPx;     // a main cell at rest, in pixels
+    float made;         // Made of rain: this sheet's glyphs are windows
+    float madeOn;       // Made of rain at all: the worked rains' pace and light
+    float madeOwn;
+    float madeSpeed;
+    float madeBright;
+    float winOn;        // 1: a sheet's glyphs open in the dive; 2: the front sheet's rain
+    float winColumns;
+    float winSeed;
+    float winOwn;
+    float winOpenAt;
+    float winCellPx;
+    float winTime;
+    float wash;         // the chosen glyph's light, washed over everything
 };
 
 static inline bool diveInGrid(float2 uv) {
@@ -906,20 +940,84 @@ static inline float diveStroke(float2 inCell, float index, float cellPx,
 static inline float diveShape(float stroke, float cellPx) {
     return mix(DIVE_AVERAGE, stroke, smoothstep(2.0, 6.0, cellPx));
 }
+/// Rain too small to read is dim, all told; while it is that small it is shown
+/// brighter (Glow), easing to its true brightness as its glyphs take shape.
+static inline float diveGain(float cellPx, constant DiveDrawUniforms &d) {
+    float n = max(d.normalPx, 1e-3);
+    return mix(d.glow, 1.0, smoothstep(min(2.0, 0.25 * n), min(8.0, 0.9 * n), cellPx));
+}
+/// The worked rains' clock: Made of rain's pace.
+static inline float diveWorkedClock(constant DiveDrawUniforms &d) {
+    return d.workedTime * (d.madeOn > 0.5 ? d.madeSpeed : 1.0);
+}
 /// The rain inside any glyph but the chosen one, glued to it.
 static inline float3 diveWorkedRain(float2 q, float cellPx, float seed,
                                     constant RainUniforms &u, constant DiveDrawUniforms &d,
                                     texture2d<float> glyphMSDF, texture2d<float> table) {
     float2 cell = floor(q);
+    float t = diveWorkedClock(d);
     // (Rows down here, up in the rain's sums.)
-    float2 litCell = float2(cell.x, -cell.y);
-    float3 lit = diveLit(d.workedTime, litCell, seed, u);
+    float3 lit = diveLit(t, float2(cell.x, -cell.y), seed, u);
     float shape = DIVE_AVERAGE;
     if (cellPx > 1.5) {
-        shape = diveShape(diveStroke(q - cell, diveSymbol(d.workedTime, cell, seed, u, table),
+        shape = diveShape(diveStroke(q - cell, diveSymbol(t, cell, seed, u, table),
                                      cellPx, u, glyphMSDF), cellPx);
     }
-    return lit * shape;
+    return lit * shape * diveGain(cellPx, d) * (d.madeOn > 0.5 ? d.madeBright : 1.0);
+}
+/// The front rain at a point of its grid (cells): the rain the chosen glyph
+/// held, a glyph in every cell, glued to the glyph as the camera nears it and
+/// flown through after. Grown big, its own glyphs open onto rain of their own.
+static inline float4 diveFrontRain(float2 q, float cellPx, float seed,
+                                   constant RainUniforms &u, constant DiveDrawUniforms &d,
+                                   texture2d<float> glyphMSDF, texture2d<float> table) {
+    float2 cell = floor(q);
+    float s = d.madeOn > 0.5 ? diveSeedOf(d.madeFrontSeed, d.madeFront)
+                             : diveSeedOf(seed, float2(3.0, 7.0));
+    float t = diveWorkedClock(d);
+    float3 lit = diveLit(t, float2(cell.x, -cell.y), s, u);
+    float shape = DIVE_AVERAGE;
+    if (cellPx > 1.5) {
+        shape = diveShape(diveStroke(q - cell, diveSymbol(t, cell, s, u, table), cellPx, u,
+                                     glyphMSDF), cellPx);
+    }
+    float shows = saturate(lit.r + lit.g);
+    float3 color = lit * shape * diveGain(cellPx, d) * (d.madeOn > 0.5 ? d.madeBright : 1.0);
+    float columns = max(6.0, floor(d.glyphColumns / 3.0));
+    float open = smoothstep(1.8, 4.6, cellPx / columns);
+    if (open > 0.0) {
+        float3 seen = float3(0.0);
+        if (shape > 0.0) {
+            float2 home = d.home * u.numColumns;
+            float3 inside = diveWorkedRain(home + (q - cell - 0.5) * columns, cellPx / columns,
+                                           diveSeedOf(seed + 17.31, cell), u, d, glyphMSDF,
+                                           table);
+            float window = max(smoothstep(0.0, 0.35, shows), 0.6);
+            seen = shape * window * inside * 1.4;
+        }
+        color = mix(color, seen + color * 0.3, open);
+    }
+    return float4(color, shape * smoothstep(0.0, 0.4, shows));
+}
+/// Where the curve puts a point of the flat picture (state uv), as `getUV`
+/// does; flat, nothing at all.
+static inline float2 diveWarp(float2 p, constant RainUniforms &u) {
+    if (u.isPolar == 0) return p;
+    float2 uv = float2(p.x, p.y * u.glyphHeightToWidth) - 0.5;
+    uv *= 0.5;
+    uv.y -= 0.5;
+    float radius = length(uv);
+    float angle = atan2(uv.y, uv.x) / (2.0 * PI) + 0.5;
+    return float2(fract(angle * 4.0 - 0.5), 1.5 * (1.0 - sqrt(radius)) / u.glyphHeightToWidth);
+}
+/// The front rain at a point of the screen (the flat picture, in state uv).
+static inline float4 diveFrontAt(float2 flat, constant RainUniforms &u,
+                                 constant DiveDrawUniforms &d,
+                                 texture2d<float> glyphMSDF, texture2d<float> table) {
+    float2 o = (flat - d.home) * u.numColumns - d.frontAim;
+    float2x2 turn = float2x2(d.frontTurnX, d.frontTurnY);
+    float2 q = d.home * u.numColumns + d.frontShift + turn * o * d.frontScale;
+    return diveFrontRain(q, d.frontPx, d.frontSeed, u, d, glyphMSDF, table);
 }
 
 static inline float3 getBrightness(float4 raindrop, float4 effect,
@@ -1021,8 +1119,23 @@ static inline float4 rainLight(RainVaryings in,
 
     bool vol = u.volumetric != 0;
     bool diving = d.on > 0.5 && !vol;
+    // The flat picture: the camera works on it, and in polar the curve is
+    // put on after (deep-matrix's diveUV and diveWarp).
+    bool polar = u.isPolar != 0;
+    float2 flat = polar ? float2(in.uv.x, in.uv.y / u.glyphHeightToWidth) : uv;
+
+    // The front rain alone, over the world behind or the screen: glued to the
+    // glyph come through, lingering after; and the chosen glyph's light,
+    // washed over all of it.
+    if (diving && d.frontOver >= 0.0 && (d.frontOver > 0.0 || d.wash > 0.0)) {
+        effectOut = float4(1.0, 0.0, 0.0, 0.0);
+        float4 front = d.frontOver > 0.0
+            ? diveFrontAt(flat, u, d, glyphMSDF, glyphIndices) * d.frontOver : float4(0.0);
+        return float4(front.rgb + float3(d.wash, 0.0, 0.0), front.a) * in.share;
+    }
+
     if (diving) {
-        uv = d.centre + (uv - d.home - d.aim) * d.scale;
+        uv = diveWarp(d.centre + (flat - d.home - d.aim) * d.scale, u);
     }
     float4 raindropData, symbolData, effectData;
     if (vol) {
@@ -1087,36 +1200,47 @@ static inline float4 rainLight(RainVaryings in,
     // last of its fading. 0 with the opacity off, which the additive blend
     // ignores anyway.
     float cover = 0.0;
+    float shows = saturate(max(brightness.r, brightness.g)
+                           / max(u.layerBrightness, 1e-4));
     if (u.glyphOpacity > 0.0) {
-        float shows = saturate(max(brightness.r, brightness.g)
-                               / max(u.layerBrightness, 1e-4));
         cover = u.glyphOpacity * symbol.r * smoothstep(0.0, 0.4, shows);
     }
 
     float3 color = float3(brightness.rg * symbol.r, brightness.b * symbol.g);
-    if (diving && d.portal > 0.5) {
+    float2 grid = uv * float2(u.numColumns, u.numRows);
+    float2 cell = floor(grid);
+    float2 home = d.home * u.numColumns;
+    bool made = d.made > 0.5 && !vol;
+    if ((diving && d.portal > 0.5) || made) {
         // The glyphs open: the chosen one onto the world behind it, already
-        // drawn; the rest each onto a rain of its own, glued to it. What is
-        // inside shows only through the strokes, never darker than the floor,
-        // brightening to full as the glyph nears.
-        float2 grid = uv * float2(u.numColumns, u.numRows);
-        float2 cell = floor(grid);
-        bool chosen = all(cell == d.pick);
-        float shows = saturate(brightness.r + brightness.g);
+        // drawn, and the front rain until that comes in; the rest each onto a
+        // rain of its own, glued to it. What is inside shows only through the
+        // strokes, never darker than the floor, brightening to full as the
+        // glyph nears. Made of rain, they are open from the start.
+        bool chosen = diving && d.portal > 0.5 && all(cell == d.pick);
+        float opened = made ? 1.0 : d.open;
         float3 own = color;
-        if (d.open > 0.0) {
+        if (opened > 0.0) {
             float3 seen = float3(0.0);
             if (symbol.r > 0.0) {
-                float window = mix(max(smoothstep(0.0, 0.35, shows), d.floorLight), 1.0, d.bright);
+                float lit = saturate(brightness.r + brightness.g);
+                float window = mix(max(smoothstep(0.0, 0.35, lit), d.floorLight), 1.0, d.bright);
                 float3 inside;
                 if (chosen) {
                     float2 at = in.position.xy / max(d.worldSize, float2(1.0));
-                    inside = diveWorld.sample(linearSampler, at).rgb;
-                    float through = d.open * symbol.r * window;
-                    worldLight = through * (inside.r + inside.g);
+                    float3 world = diveWorld.sample(linearSampler, at).rgb;
+                    inside = world;
+                    float worldShare = 1.0;
+                    if (d.inner < 1.0 && d.frontLevel > 0.0) {
+                        float3 front = diveFrontAt(flat, u, d, glyphMSDF, glyphIndices).rgb
+                            * d.frontLevel;
+                        inside = mix(front, world, d.inner);
+                        worldShare = d.inner;
+                    }
+                    float through = opened * symbol.r * window * worldShare;
+                    worldLight = through * (world.r + world.g);
                     worldTint = through * diveWorldTint.sample(linearSampler, at).rgb;
                 } else {
-                    float2 home = d.home * float2(u.numColumns, u.numColumns);
                     inside = diveWorkedRain(home + (grid - cell - 0.5) * d.glyphColumns,
                                             d.cellPx / d.glyphColumns,
                                             diveSeedOf(d.seed, cell), u, d, glyphMSDF,
@@ -1124,9 +1248,9 @@ static inline float4 rainLight(RainVaryings in,
                 }
                 seen = symbol.r * window * inside;
             }
-            float kept = chosen ? d.chosenFill : d.fill;
-            color = mix(own, seen + own * kept, d.open);
-            cover = symbol.r * max(d.open, cover);
+            float kept = (chosen ? d.chosenFill : d.fill) * (made ? d.madeOwn : 1.0);
+            color = mix(own, seen + own * kept, opened);
+            cover = symbol.r * max(opened, cover);
         }
         // The glyph just picked lights up like a drop's head, for a moment.
         if (d.flash > 0.0 && chosen) {
@@ -1134,6 +1258,44 @@ static inline float4 rainLight(RainVaryings in,
             color.r = max(color.r, min(1.0, lit));
             color.g += 0.8 * lit;
             cover = max(cover, min(1.0, lit));
+        }
+    }
+
+    if (d.winOn > 1.5 && !vol) {
+        // The front sheet's glyphs, made of rain of their own: lit where its
+        // drops are, dark where they have gone, over a glow of their own.
+        float2 inner = home + (grid - cell - 0.5) * d.winColumns;
+        float2 innerCell = floor(inner);
+        float seed = diveSeedOf(d.winSeed, cell);
+        float px = d.winCellPx / d.winColumns;
+        float3 lit = float3(0.0);
+        float shape = DIVE_AVERAGE;
+        if (symbol.r > 0.0) {
+            lit = diveLit(d.winTime, float2(innerCell.x, -innerCell.y), seed, u);
+            if (px > 1.5) {
+                shape = diveShape(diveStroke(inner - innerCell,
+                                             diveSymbol(d.winTime, innerCell, seed, u,
+                                                        glyphIndices), px, u, glyphMSDF), px);
+            }
+        }
+        float window = max(smoothstep(0.0, 0.35, shows), 0.6);
+        color = symbol.r * window * lit * shape * 1.4 + color * d.winOwn;
+    } else if (d.winOn > 0.5 && diving && !vol) {
+        // A faux 3D sheet's glyphs, grown in the dive, open onto a rain of
+        // their own, as the main rain's do.
+        float open = smoothstep(d.winOpenAt, d.winOpenAt * 2.5, d.winCellPx / d.winColumns);
+        if (open > 0.0) {
+            float3 seen = float3(0.0);
+            if (symbol.r > 0.0) {
+                float3 inside = diveWorkedRain(home + (grid - cell - 0.5) * d.winColumns,
+                                               d.winCellPx / d.winColumns,
+                                               diveSeedOf(d.winSeed, cell), u, d, glyphMSDF,
+                                               glyphIndices);
+                float window = max(smoothstep(0.0, 0.35, shows), d.floorLight);
+                seen = symbol.r * window * inside;
+            }
+            color = mix(color, seen + color * d.winOwn, open);
+            cover = max(cover, u.glyphOpacity * symbol.r * open);
         }
     }
 
@@ -2050,7 +2212,23 @@ struct CRTUniforms {
     float jitterHeight;     // pixels: how tall a band that starts late together is
     int vertical;           // 1: the tube on its side, lines running down the screen
     float lens;             // ribbed glass, 0…1
+    // The raster growing with a dive (deep-matrix's crtRasterDive): painted on
+    // the main rain, it grows about the point dived into, handing back to its
+    // own size as the rain inside the glyph takes over.
+    float rasterZoom;
+    float rasterShare;      // how much is painted; 0 none
+    float paintedStrength;  // the painted lines' strength, darkening as they grow
+    float rasterPad;
+    float2 rasterShift;     // the point at the centre now, from where it was (vUV)
 };
+
+/// A scanline's beam at a line: thin when dim, blooming across the gap when
+/// bright.
+static inline float crtBeam(float line, float spacing, float width, float strength) {
+    float offCentre = abs(fract(line / max(spacing, 1.0)) - 0.5) * 2.0;
+    float beam = exp2(-4.0 * (offCentre / width) * (offCentre / width));
+    return mix(1.0 - strength, 1.0, beam);
+}
 
 /// The screen's x and y in the tube's own frame, and back: swapped when it is
 /// on its side. Everything along or across the lines turns with them — the
@@ -2248,20 +2426,28 @@ fragment float4 crtFragment(ScreenVaryings in [[stage_in]],
     // separates a tube from a picture of stripes laid over the image: a dim
     // line sits thin inside its scanline and the gap above stays black, while a
     // bright one blooms across the gap until the raster all but disappears.
-    float offCentre = abs(fract(line / max(u.scanSpacing, 1.0)) - 0.5) * 2.0;
     float luma = dot(color, float3(0.2126, 0.7152, 0.0722));
     float width = mix(0.32, 3.0, saturate(luma) * u.beamBloom + (1.0 - u.beamBloom) * 0.25);
-    float beam = exp2(-4.0 * (offCentre / width) * (offCentre / width));
-    color *= mix(1.0 - u.scanStrength, 1.0, beam);
+    // --- and the phosphor mask, on real pixels ---
+    float3 own = crtBeam(line, u.scanSpacing, width, u.scanStrength)
+        * crtMask(pixel, u.maskKind, u.maskPitch, u.maskStrength);
+    if (u.rasterShare > 0.0) {
+        // In a dive, painted on the main rain where each line and mask stripe
+        // was at its start, so they grow with it about the point dived into.
+        float2 shift = tubeFrame(u.rasterShift, vertical) * max(size.x, size.y);
+        float zoom = max(u.rasterZoom, 1.0);
+        float paintedLine = size.y * 0.5 + (uv.y - 0.5) * size.y / zoom + shift.y - 0.5;
+        float2 maskPixel = (pixel - size * 0.5) / zoom + shift + size * 0.5;
+        float3 painted = crtBeam(paintedLine, u.scanSpacing, width, u.paintedStrength)
+            * crtMask(maskPixel, u.maskKind, u.maskPitch, u.maskStrength);
+        own = mix(own, painted, u.rasterShare);
+    }
+    color *= own;
     // Scanlines genuinely dim a tube, so this only gives back half of what they
     // took — enough that turning them up does not send the whole picture dark,
     // not so much that they stop reading as scanlines.
     color /= 1.0 - u.scanStrength * 0.5;
-
-    // --- the phosphor mask ---
-    //
-    // On real pixels, and paid back at its own exact mean.
-    color *= crtMask(pixel, u.maskKind, u.maskPitch, u.maskStrength);
+    // The mask paid back at its own exact mean.
     color *= crtMaskGain(u.maskKind, u.maskStrength);
     // The glint multiplies, so black stays black.
     color *= 1.0 + ridge;

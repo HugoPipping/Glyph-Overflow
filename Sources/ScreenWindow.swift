@@ -49,6 +49,8 @@ final class ScreenWindow: NSObject, NSWindowDelegate {
     private var spacingSlider: ValueSlider!
     private var scanSlider: ValueSlider!
     private var beamSlider: ValueSlider!
+    private var rasterDiveCheck: NSButton!
+    private var rasterDiveSlider: ValueSlider!
     private var maskPopup: NSPopUpButton!
     private var pitchSlider: ValueSlider!
     private var maskSlider: ValueSlider!
@@ -172,7 +174,7 @@ final class ScreenWindow: NSObject, NSWindowDelegate {
         // Two columns. One was taller than the screen it would be configured
         // on by the time the faults were added.
         window = EditableSheetWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 1080, height: 760),
+            contentRect: NSRect(x: 0, y: 0, width: 1080, height: 820),
             styleMask: [.titled, .closable], backing: .buffered, defer: false)
         window.title = "Screen"
         super.init()
@@ -198,7 +200,7 @@ final class ScreenWindow: NSObject, NSWindowDelegate {
     }
 
     private func build() {
-        form = FormLayout(width: 1080, height: 760, target: self,
+        form = FormLayout(width: 1080, height: 820, target: self,
                           action: #selector(changed(_:))) { [weak self] key, text in
             self?.sliderChanged(key, text)
         }
@@ -257,6 +259,14 @@ final class ScreenWindow: NSObject, NSWindowDelegate {
         beamSlider.toolTip = "How far a bright line spills across the gap above it. This is "
             + "most of what separates a tube from a picture of stripes: a dim line stays "
             + "thin, a bright one blooms until the raster all but disappears."
+        rasterDiveCheck = right.check("Grows with the dive", "crtRasterDiveCheck", width: 220)
+        rasterDiveCheck.toolTip = "In a dive, the scanlines and the mask are painted on the "
+            + "rain dived out of, so they grow with it about the glyph flown into, handing "
+            + "back to their own size as the rain inside the glyph takes over."
+        rasterDiveSlider = right.slider("Darkest in a dive", "crtScanlineDiveStrength",
+                                        min: 0, max: 1)
+        rasterDiveSlider.toolTip = "How dark the grown lines' gaps go as they grow, from "
+            + "Scanline strength at the start of the dive: 1 black."
         verticalCheck = right.check("Vertical lines", "crtVerticalCheck")
         verticalCheck.toolTip = "Turns the tube on its side, so the scanlines run down the "
             + "screen, as on some of the monitors in the film. The mask, jitter, rolling bar "
@@ -387,6 +397,8 @@ final class ScreenWindow: NSObject, NSWindowDelegate {
         spacingSlider.value = config.crtScanlineSpacing
         scanSlider.value = config.crtScanlineStrength
         beamSlider.value = config.crtBeamBloom
+        rasterDiveCheck.state = config.crtRasterDive ? .on : .off
+        rasterDiveSlider.value = config.crtScanlineDiveStrength
         maskPopup.selectItem(withTitle: ScreenWindow.masks.contains(config.crtMask)
                              ? config.crtMask : "none")
         if maskPopup.indexOfSelectedItem < 0 { maskPopup.selectItem(at: 0) }
@@ -450,6 +462,8 @@ final class ScreenWindow: NSObject, NSWindowDelegate {
             slider?.isInUse = raster
         }
         form.inUse(verticalCheck, raster)
+        form.inUse(rasterDiveCheck, raster && config.dive)
+        rasterDiveSlider.isInUse = raster && config.dive && config.crtRasterDive
         form.inUse(maskPopup, raster)
         let masked = raster && config.crtMask != "none"
         pitchSlider.isInUse = masked
@@ -536,6 +550,8 @@ final class ScreenWindow: NSObject, NSWindowDelegate {
             settings.set("crtFaults", faultsCheck.state == .on ? nil : "false")
         case verticalCheck:
             settings.set("crtVertical", verticalCheck.state == .on ? "true" : nil)
+        case rasterDiveCheck:
+            settings.set("crtRasterDive", rasterDiveCheck.state == .on ? "true" : nil)
         case fillCheck:
             // The default is on, so it is the *off* case that has to be stored.
             settings.set("crtFillScreen", fillCheck.state == .on ? nil : "false")

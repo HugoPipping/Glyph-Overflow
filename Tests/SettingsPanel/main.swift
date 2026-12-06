@@ -644,6 +644,7 @@ let ownWindows: [(String, NSWindow)] = [
     ("screen", ScreenWindow().window),
     ("glyph set", GlyphSetWindow().window),
     ("ripples", RipplesWindow().window),
+    ("dive", DiveWindow().window),
 ]
 
 for (name, ownWindow) in ownWindows {

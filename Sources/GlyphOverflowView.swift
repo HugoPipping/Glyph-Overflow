@@ -348,6 +348,40 @@ public final class GlyphOverflowView: ScreenSaverView {
         renderer?.diveTap(at: position, viewSize: bounds.size)
     }
 
+    /// Where an event is, as the shaders measure it; nil for an empty view.
+    private func divePosition(_ event: NSEvent) -> SIMD2<Float>? {
+        let point = convert(event.locationInWindow, from: nil)
+        guard bounds.width > 0, bounds.height > 0 else { return nil }
+        return SIMD2(Float(point.x / bounds.width), Float(point.y / bounds.height))
+    }
+
+    /// The scroll wheel zooms the dive: up into the glyph under the pointer,
+    /// down back out, past arriving into the rain come through (deep-matrix's
+    /// wheel: exp(-delta × 0.002) a pixel).
+    public override func scrollWheel(with event: NSEvent) {
+        guard let renderer, renderer.divesOnClick, let position = divePosition(event) else {
+            super.scrollWheel(with: event)
+            return
+        }
+        var delta = Double(event.scrollingDeltaY)
+        // A wheel's notch is a line; a trackpad's deltas are already pixels.
+        if !event.hasPreciseScrollingDeltas { delta *= 40 }
+        guard delta != 0 else { return }
+        renderer.diveZoom(at: position, viewSize: bounds.size, factor: exp(delta * 0.002),
+                          notch: !event.hasPreciseScrollingDeltas)
+    }
+
+    /// A pinch zooms the dive as the wheel does.
+    public override func magnify(with event: NSEvent) {
+        guard let renderer, renderer.divesOnClick, let position = divePosition(event) else {
+            super.magnify(with: event)
+            return
+        }
+        let k = 1 + Double(event.magnification)
+        guard k > 0 else { return }
+        renderer.diveZoom(at: position, viewSize: bounds.size, factor: k, notch: false)
+    }
+
     // MARK: - Settings
 
     /// Held for the lifetime of the view; the host asks for `configureSheet`

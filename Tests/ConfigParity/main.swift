@@ -508,6 +508,31 @@ let deepMatrixFields: [(String, (MatrixConfig) -> Double)] = [
     ("diveSpeed", { $0.diveSpeed }), ("diveColumns", { $0.diveColumns }),
     ("diveSlow", { $0.diveSlow }), ("diveFlash", { $0.diveFlash }),
     ("diveHold", { $0.diveHold }), ("diveFloor", { $0.diveFloor }),
+    // The rest of the dive (Phase 3b)
+    ("diveOpen", { $0.diveOpen }), ("diveParallax", { $0.diveParallax }),
+    ("diveCentring", { $0.diveCentring }), ("diveSnap", { $0.diveSnap }),
+    ("diveSettle", { $0.diveSettle }), ("diveGlow", { $0.diveGlow }),
+    ("diveSheetParallax", { $0.diveSheetParallax }),
+    ("diveFreeze", { $0.diveFreeze ? 1 : 0 }), ("diveFreezeSize", { $0.diveFreezeSize }),
+    ("diveFront", { $0.diveFront ? 1 : 0 }),
+    ("diveFrontFadeStart", { $0.diveFrontFadeStart }),
+    ("diveFrontFadeLength", { $0.diveFrontFadeLength }),
+    ("diveFrontLinger", { $0.diveFrontLinger }), ("diveInnerAt", { $0.diveInnerAt }),
+    ("diveColourFrom", { $0.diveColourFrom }), ("diveColourTo", { $0.diveColourTo }),
+    ("diveGlowFade", { $0.diveGlowFade }), ("diveAutoSlow", { $0.diveAutoSlow }),
+    ("diveAutoSlowFrom", { $0.diveAutoSlowFrom }), ("diveAutoSlowTo", { $0.diveAutoSlowTo }),
+    ("diveWheelSmooth", { $0.diveWheelSmooth ? 1 : 0 }),
+    ("diveWheelGlide", { $0.diveWheelGlide }),
+    ("diveSheetRain1", { $0.diveSheetRain1 ? 1 : 0 }),
+    ("diveSheetRain2", { $0.diveSheetRain2 ? 1 : 0 }),
+    ("diveSheetOpenAt", { $0.diveSheetOpenAt }), ("diveSheetColumns", { $0.diveSheetColumns }),
+    ("madeOfRain", { $0.madeOfRain ? 1 : 0 }), ("madeColumns", { $0.madeColumns }),
+    ("madeOwn", { $0.madeOwn }), ("madeSpeed", { $0.madeSpeed }),
+    ("madeBright", { $0.madeBright }),
+    ("layer0Rain", { $0.layer0Rain ? 1 : 0 }), ("layer0Columns", { $0.layer0Columns }),
+    ("layer0Own", { $0.layer0Own }),
+    ("crtRasterDive", { $0.crtRasterDive ? 1 : 0 }),
+    ("crtScanlineDiveStrength", { $0.crtScanlineDiveStrength }),
 ]
 
 let deepMatrixCases: [(String, String)] = [
@@ -536,6 +561,21 @@ let deepMatrixCases: [(String, String)] = [
     ("a dive", "dive=true&diveSpeed=0.5&diveColumns=12&diveSlow=0.3&diveFlash=0.5"
         + "&diveHold=0.4&diveFloor=0.1"),
     ("an auto-dive", "dive=true&diveAuto=true&diveAutoMin=0.5&diveAutoMax=0.9"),
+    ("a dive's flight", "dive=true&diveOpen=0.3&diveParallax=0.2&diveCentring=0.6"
+        + "&diveSnap=0.4&diveSettle=0.5&diveGlow=2&diveSheetParallax=0.8&diveFreeze=false"
+        + "&diveFreezeSize=0.3&diveWheelSmooth=true&diveWheelGlide=0.5"),
+    ("a dive's front rain", "dive=true&diveFront=false&diveFrontFadeStart=1"
+        + "&diveFrontFadeLength=2&diveFrontLinger=0.5&diveInnerAt=0.3&diveColourFrom=0.2"
+        + "&diveColourTo=0.8&diveGlowFade=0.3"),
+    ("an auto-dive that slows", "dive=true&diveAuto=true&diveAutoSlow=0.8"
+        + "&diveAutoSlowFrom=0.5&diveAutoSlowTo=1.5"),
+    ("sheets in a dive", "dive=true&layer1=true&layer2=true&diveSheetRain1=false"
+        + "&diveSheetRain2=false&diveSheetOpenAt=4&diveSheetColumns=6"),
+    ("made of rain", "madeOfRain=true&madeColumns=5&madeOwn=0.5&madeSpeed=2&madeBright=1.5"),
+    ("the sheet in front made of rain", "frontLayer=true&layer0Rain=false&layer0Columns=9"
+        + "&layer0Own=0.7"),
+    ("an old screen's raster in a dive", "crt=true&dive=true&crtRasterDive=true"
+        + "&crtScanlineDiveStrength=0.6"),
     ("out of range", "mainTint=3&mainTintHue=400"),
 ]
 

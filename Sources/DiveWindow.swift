@@ -5,7 +5,10 @@ import AppKit
 /// Click a glyph and fly into it: its strokes open onto a rain of its own
 /// behind it, the camera goes through, and that rain becomes the screen. Or let
 /// it dive on its own, which is the only way the installed screensaver — which
-/// never sees a click — can.
+/// never sees a click — can. The scroll wheel or a pinch zooms in and back out.
+///
+/// Two columns: the flight on the left, what is seen on the way on the right
+/// (the front rain, Made of rain, the faux 3D sheets).
 final class DiveWindow: NSObject, NSWindowDelegate {
 
     let window: NSWindow
@@ -15,14 +18,16 @@ final class DiveWindow: NSObject, NSWindowDelegate {
     private var form: FormLayout!
     private var diveCheck: NSButton!
     private var autoCheck: NSButton!
-    private var speedSlider: ValueSlider!
-    private var columnsSlider: ValueSlider!
-    private var slowSlider: ValueSlider!
-    private var flashSlider: ValueSlider!
-    private var holdSlider: ValueSlider!
-    private var floorSlider: ValueSlider!
-    private var autoMinSlider: ValueSlider!
-    private var autoMaxSlider: ValueSlider!
+    private var freezeCheck: NSButton!
+    private var wheelCheck: NSButton!
+    private var frontCheck: NSButton!
+    private var madeCheck: NSButton!
+    private var sheet1Check: NSButton!
+    private var sheet2Check: NSButton!
+    private var nearCheck: NSButton!
+
+    /// Every slider, by its key.
+    private var sliders: [String: ValueSlider] = [:]
 
     @discardableResult
     static func show() -> DiveWindow {
@@ -37,8 +42,8 @@ final class DiveWindow: NSObject, NSWindowDelegate {
         return dive
     }
 
-    static let width: CGFloat = 560
-    static let height: CGFloat = 520
+    static let width: CGFloat = 1080
+    static let height: CGFloat = 840
 
     override init() {
         window = EditableSheetWindow(
@@ -63,72 +68,213 @@ final class DiveWindow: NSObject, NSWindowDelegate {
         if DiveWindow.current === self { DiveWindow.current = nil }
     }
 
+    /// What each slider shows, read from the config.
+    private static let values: [String: (MatrixConfig) -> Double] = [
+        "diveSpeed": { $0.diveSpeed }, "diveColumns": { $0.diveColumns },
+        "diveSlow": { $0.diveSlow }, "diveFlash": { $0.diveFlash },
+        "diveHold": { $0.diveHold }, "diveFloor": { $0.diveFloor },
+        "diveOpen": { $0.diveOpen }, "diveParallax": { $0.diveParallax },
+        "diveCentring": { $0.diveCentring }, "diveSnap": { $0.diveSnap },
+        "diveSettle": { $0.diveSettle }, "diveFreezeSize": { $0.diveFreezeSize },
+        "diveAutoMin": { $0.diveAutoMin }, "diveAutoMax": { $0.diveAutoMax },
+        "diveAutoSlow": { $0.diveAutoSlow }, "diveAutoSlowFrom": { $0.diveAutoSlowFrom },
+        "diveAutoSlowTo": { $0.diveAutoSlowTo }, "diveWheelGlide": { $0.diveWheelGlide },
+        "diveFrontFadeStart": { $0.diveFrontFadeStart },
+        "diveFrontFadeLength": { $0.diveFrontFadeLength },
+        "diveFrontLinger": { $0.diveFrontLinger }, "diveInnerAt": { $0.diveInnerAt },
+        "diveColourFrom": { $0.diveColourFrom }, "diveColourTo": { $0.diveColourTo },
+        "diveGlow": { $0.diveGlow }, "diveGlowFade": { $0.diveGlowFade },
+        "madeColumns": { $0.madeColumns }, "madeOwn": { $0.madeOwn },
+        "madeSpeed": { $0.madeSpeed }, "madeBright": { $0.madeBright },
+        "diveSheetParallax": { $0.diveSheetParallax },
+        "diveSheetOpenAt": { $0.diveSheetOpenAt }, "diveSheetColumns": { $0.diveSheetColumns },
+        "layer0Columns": { $0.layer0Columns }, "layer0Own": { $0.layer0Own },
+    ]
+
     private func build() {
         form = FormLayout(width: DiveWindow.width, height: DiveWindow.height,
                           target: self, action: #selector(changed(_:))) { [weak self] key, text in
             self?.sliderChanged(key, text)
         }
         window.contentView = form.content
+        let right = form.column(offsetBy: 540)
 
+        func slider(_ column: FormLayout, _ title: String, _ key: String, _ min: Double,
+                    _ max: Double, decimals: Int = 2, _ tip: String) {
+            let s = column.slider(title, key, min: min, max: max, decimals: decimals)
+            s.toolTip = tip
+            sliders[key] = s
+        }
+
+        // --- the flight ---
         diveCheck = form.heading("The dive", check: "on", "diveCheck")
-        diveCheck.toolTip = "Click a glyph to fly into it, out into a rain of its own. "
-            + "A click never reaches the installed screensaver, so there it needs "
-            + "Dives on its own. Flat rain only: not in 3D or polar."
-        _ = form.note("From deep-matrix: every glyph is a window onto a rain of its own.")
+        diveCheck.toolTip = "Click a glyph to fly into it, out into a rain of its own; the "
+            + "scroll wheel or a pinch zooms in and back out. A click never reaches the "
+            + "installed screensaver, so there it needs Dives on its own. Not in 3D."
+        form.note("From deep-matrix: every glyph is a window onto a rain of its own.")
         autoCheck = form.check("Dives on its own", "diveAutoCheck", width: 260)
         autoCheck.toolTip = "Again and again, into well-lit glyphs near the middle, "
             + "carrying straight on into the next."
-        speedSlider = form.slider("Speed", "diveSpeed", min: 0.05, max: 2)
-        speedSlider.toolTip = "How fast a click flies in, and the auto-dive goes. "
-            + "At 1 a dive takes four seconds."
-        columnsSlider = form.slider("Columns inside", "diveColumns", min: 4, max: 120,
-                                    decimals: 0)
-        columnsSlider.toolTip = "Columns of the rain behind a glyph across it when the "
-            + "dive begins, and so how far behind the glyph that rain lies."
-        slowSlider = form.slider("Slow time", "diveSlow", min: 0, max: 1)
-        slowSlider.toolTip = "How much the rain dived out of slows as its glyphs grow: "
-            + "0 not at all, 1 to a stop."
-        flashSlider = form.slider("Flash", "diveFlash", min: 0, max: 2)
-        flashSlider.toolTip = "How brightly the picked glyph lights up, for a moment, "
-            + "as the dive starts, so a click is seen to have been caught."
-        holdSlider = form.slider("Hold glow", "diveHold", min: 0, max: 1)
-        holdSlider.toolTip = "How low the chosen glyph may fade while it is flown into, "
-            + "as a share of its brightness when picked: 1 not at all, 0 as the rain."
-        floorSlider = form.slider("Floor", "diveFloor", min: 0, max: 1)
-        floorSlider.toolTip = "How dark the rain seen through a glyph's strokes may go "
-            + "as the glyph fades."
+        slider(form, "Speed", "diveSpeed", 0.05, 2, "How fast a click flies in, and the "
+               + "auto-dive goes. At 1 a dive takes four seconds.")
+        slider(form, "Columns inside", "diveColumns", 4, 120, decimals: 0,
+               "Columns of the rain behind a glyph across it when the dive begins, and so "
+               + "how far behind the glyph that rain lies.")
+        slider(form, "Slow time", "diveSlow", 0, 1, "How much the rain dived out of slows "
+               + "as its glyphs grow: 0 not at all, 1 to a stop.")
+        slider(form, "Flash", "diveFlash", 0, 2, "How brightly the picked glyph lights up, "
+               + "for a moment, as the dive starts, so a click is seen to have been caught.")
+        slider(form, "Hold glow", "diveHold", 0, 1, "How low the chosen glyph may fade while "
+               + "it is flown into, as a share of its brightness when picked: 1 not at all, "
+               + "0 as the rain.")
+        slider(form, "Floor", "diveFloor", 0, 1, "How dark the rain seen through a glyph's "
+               + "strokes may go as the glyph fades.")
+
+        form.gap()
+        form.heading("The flight")
+        slider(form, "Glyphs open at", "diveOpen", 0, 1, "How far in the glyphs open onto "
+               + "the rain inside them, as a share of the way to the glyph filling the "
+               + "screen.")
+        slider(form, "Parallax", "diveParallax", 0, 1, "How much the rain behind the glyph "
+               + "grows with it on the way in: 0 it waits, 1 it grows as fast as it can.")
+        slider(form, "Centring", "diveCentring", 0, 1, "How soon a glyph clicked off-centre "
+               + "is brought to the middle, as a share of the way in.")
+        slider(form, "Snap", "diveSnap", 0, 1, "How soon the camera turns to the deepest "
+               + "point of the glyph's strokes, as a share of the way in.")
+        slider(form, "Settle", "diveSettle", 0, 1.5, "How long the rain behind takes to "
+               + "come to rest after going through: 1 as long as it should, less sooner.")
+        freezeCheck = form.check("The chosen glyph stops changing", "diveFreezeCheck",
+                                 width: 300)
+        freezeCheck.toolTip = "Freeze: once picked, the glyph flown into keeps its shape. "
+            + "Off, it slows with the rain to a stop at Freeze at."
+        slider(form, "Freeze at", "diveFreezeSize", 0.001, 1, decimals: 3, "Without Freeze, "
+               + "how big the glyphs are, as a share of the screen, when the rain dived out "
+               + "of has come to a stop.")
 
         form.gap()
         form.heading("The auto-dive picks glyphs")
-        autoMinSlider = form.slider("At least", "diveAutoMin", min: 0, max: 1)
-        autoMinSlider.toolTip = "How bright a glyph the auto-dive picks, at least, as a "
-            + "share of the brightest it sees."
-        autoMaxSlider = form.slider("At most", "diveAutoMax", min: 0, max: 1)
-        autoMaxSlider.toolTip = "And at most."
+        slider(form, "At least", "diveAutoMin", 0, 1, "How bright a glyph the auto-dive "
+               + "picks, at least, as a share of the brightest it sees.")
+        slider(form, "At most", "diveAutoMax", 0, 1, "And at most.")
+        slider(form, "Slows down", "diveAutoSlow", 0, 0.95, "How much the auto-dive slows "
+               + "as it goes through a glyph, so the moment can be seen: 0 not at all.")
+        slider(form, "Slows from", "diveAutoSlowFrom", 0, 2, "Where it starts slowing, as "
+               + "a share of the way in: 1 going through.")
+        slider(form, "Back to speed at", "diveAutoSlowTo", 0, 2, "And where it is back to "
+               + "speed.")
+
+        form.gap()
+        form.heading("The wheel")
+        wheelCheck = form.check("Glides", "diveWheelSmoothCheck", width: 260)
+        wheelCheck.toolTip = "A mouse wheel's steps glide in rather than jumping. A "
+            + "trackpad's scrolling is smooth already."
+        slider(form, "Glide (s)", "diveWheelGlide", 0.02, 1, "How long a step takes to "
+               + "glide in.")
+
+        // --- what is seen on the way ---
+        frontCheck = right.heading("The front rain", check: "on", "diveFrontCheck")
+        frontCheck.toolTip = "The rain the chosen glyph is made of, glued to it as the camera "
+            + "nears, flown through after: the world behind comes in as the glyph loses its "
+            + "own colour. Off, the glyph opens straight onto the rain behind."
+        slider(right, "Fades from", "diveFrontFadeStart", 0, 6, "How long before going "
+               + "through the glyph the front rain starts fading, in seconds of the "
+               + "auto-dive's pace.")
+        slider(right, "Fades over", "diveFrontFadeLength", 0.05, 8, "How long it takes to "
+               + "fade, likewise.")
+        slider(right, "Lingers", "diveFrontLinger", 0, 6, "How long it may last over the "
+               + "rain arrived at.")
+        slider(right, "World comes in", "diveInnerAt", 0.001, 1, decimals: 3, "How much of "
+               + "its own colour the chosen glyph has left when the world behind it has "
+               + "fully come in.")
+        slider(right, "Colour from", "diveColourFrom", 0, 1, "How far in the chosen glyph "
+               + "starts losing its own colour: 0 at the start, 1 going through.")
+        slider(right, "Colour gone", "diveColourTo", 0, 1.5, "And how far in it has lost "
+               + "it all.")
+        slider(right, "Glow", "diveGlow", 0, 5, "How bright rain too small to read is shown, "
+               + "against its true brightness (1).")
+        slider(right, "Slow glow fade", "diveGlowFade", 0, 0.5, decimals: 3, "Stretches the "
+               + "chosen glyph's glow past its colour going, as a share of the way in; it "
+               + "carries on past arriving as a wash over the new rain.")
+
+        right.gap()
+        madeCheck = right.heading("Made of rain", check: "on", "madeOfRainCheck")
+        madeCheck.toolTip = "Every glyph of the main rain is a window onto a small rain of "
+            + "its own, lit where its drops are and dark where they have gone, over a "
+            + "glow of the glyph's own colour. With or without the dive."
+        slider(right, "Columns", "madeColumns", 3, 24, decimals: 0, "Columns of the small "
+               + "rain across a glyph.")
+        slider(right, "Own colour", "madeOwn", 0, 1, "How much of their own colour the "
+               + "glyphs keep under the rain in them.")
+        slider(right, "Speed", "madeSpeed", 0, 3, "How fast the small rains fall, against "
+               + "the main one's.")
+        slider(right, "Brightness", "madeBright", 0, 3, "How bright the small rains are.")
+
+        right.gap()
+        right.heading("Faux 3D sheets in the dive")
+        slider(right, "Sheet parallax", "diveSheetParallax", 0, 1, "How differently the "
+               + "sheets grow from the main rain: the middle one slower, the back one "
+               + "slower still, the front one faster. 0 all together.")
+        sheet1Check = right.check("Middle sheet opens", "diveSheetRain1Check", width: 170,
+                                  sameRow: true)
+        sheet1Check.toolTip = "The sheet behind's glyphs open onto rain of their own as "
+            + "they grow."
+        sheet2Check = right.check("Back sheet opens", "diveSheetRain2Check", width: 170,
+                                  offset: 175)
+        sheet2Check.toolTip = "And the sheet behind that."
+        slider(right, "Opens at (px)", "diveSheetOpenAt", 0.01, 10, "How big a cell of the "
+               + "rain inside is, in pixels, as a sheet's glyphs start opening.")
+        slider(right, "Columns", "diveSheetColumns", 1, 40, decimals: 0, "Columns of the "
+               + "rain inside a sheet's glyph.")
+
+        right.gap()
+        nearCheck = right.heading("The sheet in front", check: "made of rain", "layer0RainCheck")
+        nearCheck.toolTip = "The faux 3D sheet in front: its big glyphs made of rain of "
+            + "their own, with or without the dive."
+        slider(right, "Columns", "layer0Columns", 1, 24, decimals: 0, "Columns of the rain "
+               + "across one of its glyphs.")
+        slider(right, "Own colour", "layer0Own", 0, 1, "How much of their own colour its "
+               + "glyphs keep under the rain in them.")
     }
 
     func reload() {
         let config = settings.effectiveConfig
         diveCheck.state = config.dive ? .on : .off
         autoCheck.state = config.diveAuto ? .on : .off
-        speedSlider.value = config.diveSpeed
-        columnsSlider.value = config.diveColumns
-        slowSlider.value = config.diveSlow
-        flashSlider.value = config.diveFlash
-        holdSlider.value = config.diveHold
-        floorSlider.value = config.diveFloor
-        autoMinSlider.value = config.diveAutoMin
-        autoMaxSlider.value = config.diveAutoMax
+        freezeCheck.state = config.diveFreeze ? .on : .off
+        wheelCheck.state = config.diveWheelSmooth ? .on : .off
+        frontCheck.state = config.diveFront ? .on : .off
+        madeCheck.state = config.madeOfRain ? .on : .off
+        sheet1Check.state = config.diveSheetRain1 ? .on : .off
+        sheet2Check.state = config.diveSheetRain2 ? .on : .off
+        nearCheck.state = config.layer0Rain ? .on : .off
+        for (key, slider) in sliders {
+            if let read = DiveWindow.values[key] { slider.value = read(config) }
+        }
 
         // Dimmed, never disabled — a look is assembled and then revealed.
         let on = config.dive
-        form.inUse(autoCheck, on)
-        for slider in [speedSlider, columnsSlider, slowSlider, flashSlider, holdSlider,
-                       floorSlider] {
-            slider?.isInUse = on
-        }
-        autoMinSlider.isInUse = on && config.diveAuto
-        autoMaxSlider.isInUse = on && config.diveAuto
+        let auto = on && config.diveAuto
+        let front = on && config.diveFront
+        let sheets = on && (config.layer1On || config.layer2On)
+        let inUse: [String: Bool] = [
+            "diveFreezeSize": on && !config.diveFreeze,
+            "diveAutoMin": auto, "diveAutoMax": auto, "diveAutoSlow": auto,
+            "diveAutoSlowFrom": auto && config.diveAutoSlow > 0,
+            "diveAutoSlowTo": auto && config.diveAutoSlow > 0,
+            "diveWheelGlide": on && config.diveWheelSmooth,
+            "diveFrontFadeStart": front, "diveFrontFadeLength": front,
+            "diveFrontLinger": front, "diveInnerAt": front,
+            "madeColumns": config.madeOfRain, "madeOwn": config.madeOfRain,
+            "madeSpeed": config.madeOfRain, "madeBright": config.madeOfRain,
+            "diveSheetParallax": sheets,
+            "diveSheetOpenAt": sheets && (config.diveSheetRain1 || config.diveSheetRain2),
+            "diveSheetColumns": sheets && (config.diveSheetRain1 || config.diveSheetRain2),
+            "layer0Columns": config.frontLayer && config.layer0Rain,
+            "layer0Own": config.frontLayer && config.layer0Rain,
+        ]
+        for (key, slider) in sliders { slider.isInUse = inUse[key] ?? on }
+        form.inUse([autoCheck, freezeCheck, wheelCheck], on)
+        form.inUse([sheet1Check, sheet2Check], sheets)
     }
 
     private func sliderChanged(_ key: String, _ text: String) {
@@ -138,12 +284,20 @@ final class DiveWindow: NSObject, NSWindowDelegate {
 
     @objc private func changed(_ sender: NSControl) {
         // The defaults are stored as nothing, so only a change is written down.
-        func flag(_ key: String, _ button: NSButton) {
-            settings.set(key, button.state == .on ? "true" : nil)
+        func flag(_ key: String, _ button: NSButton, default on: Bool = false) {
+            let isOn = button.state == .on
+            settings.set(key, isOn == on ? nil : (isOn ? "true" : "false"))
         }
         switch sender {
         case diveCheck: flag("dive", diveCheck)
         case autoCheck: flag("diveAuto", autoCheck)
+        case freezeCheck: flag("diveFreeze", freezeCheck, default: true)
+        case wheelCheck: flag("diveWheelSmooth", wheelCheck)
+        case frontCheck: flag("diveFront", frontCheck, default: true)
+        case madeCheck: flag("madeOfRain", madeCheck)
+        case sheet1Check: flag("diveSheetRain1", sheet1Check, default: true)
+        case sheet2Check: flag("diveSheetRain2", sheet2Check, default: true)
+        case nearCheck: flag("layer0Rain", nearCheck, default: true)
         default: break
         }
         reload()

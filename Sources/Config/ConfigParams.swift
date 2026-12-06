@@ -234,6 +234,43 @@ enum ConfigParams {
         t["diveFlash"] = number("diveFlash", lo: 0) { c, v in c.diveFlash = v }
         t["diveHold"] = number("diveHold") { c, v in c.diveHold = v }
         t["diveFloor"] = number("diveFloor") { c, v in c.diveFloor = v }
+        t["diveOpen"] = number("diveOpen") { c, v in c.diveOpen = v }
+        t["diveParallax"] = number("diveParallax") { c, v in c.diveParallax = v }
+        t["diveCentring"] = number("diveCentring") { c, v in c.diveCentring = v }
+        t["diveSnap"] = number("diveSnap") { c, v in c.diveSnap = v }
+        t["diveSettle"] = number("diveSettle") { c, v in c.diveSettle = v }
+        t["diveGlow"] = number("diveGlow", lo: 0) { c, v in c.diveGlow = v }
+        t["diveSheetParallax"] = number("diveSheetParallax") { c, v in c.diveSheetParallax = v }
+        t["diveFreeze"] = flag("diveFreeze") { c, v in c.diveFreeze = v }
+        t["diveFreezeSize"] = number("diveFreezeSize", lo: 0.001) { c, v in c.diveFreezeSize = v }
+        t["diveFront"] = flag("diveFront") { c, v in c.diveFront = v }
+        t["diveFrontFadeStart"] = number("diveFrontFadeStart") { c, v in c.diveFrontFadeStart = v }
+        t["diveFrontFadeLength"] = number("diveFrontFadeLength") { c, v in
+            c.diveFrontFadeLength = v
+        }
+        t["diveFrontLinger"] = number("diveFrontLinger") { c, v in c.diveFrontLinger = v }
+        t["diveInnerAt"] = number("diveInnerAt") { c, v in c.diveInnerAt = v }
+        t["diveColourFrom"] = number("diveColourFrom") { c, v in c.diveColourFrom = v }
+        t["diveColourTo"] = number("diveColourTo") { c, v in c.diveColourTo = v }
+        t["diveGlowFade"] = number("diveGlowFade") { c, v in c.diveGlowFade = v }
+        t["diveAutoSlow"] = number("diveAutoSlow") { c, v in c.diveAutoSlow = v }
+        t["diveAutoSlowFrom"] = number("diveAutoSlowFrom") { c, v in c.diveAutoSlowFrom = v }
+        t["diveAutoSlowTo"] = number("diveAutoSlowTo") { c, v in c.diveAutoSlowTo = v }
+        t["diveWheelSmooth"] = flag("diveWheelSmooth") { c, v in c.diveWheelSmooth = v }
+        t["diveWheelGlide"] = number("diveWheelGlide") { c, v in c.diveWheelGlide = v }
+        t["diveSheetRain1"] = flag("diveSheetRain1") { c, v in c.diveSheetRain1 = v }
+        t["diveSheetRain2"] = flag("diveSheetRain2") { c, v in c.diveSheetRain2 = v }
+        // A cell of nothing never opens, and a glyph needs at least one column.
+        t["diveSheetOpenAt"] = number("diveSheetOpenAt", lo: 0.01) { c, v in c.diveSheetOpenAt = v }
+        t["diveSheetColumns"] = number("diveSheetColumns", lo: 1) { c, v in c.diveSheetColumns = v }
+        t["madeOfRain"] = flag("madeOfRain") { c, v in c.madeOfRain = v }
+        t["madeColumns"] = number("madeColumns", lo: 1) { c, v in c.madeColumns = v }
+        t["madeOwn"] = number("madeOwn") { c, v in c.madeOwn = v }
+        t["madeSpeed"] = number("madeSpeed") { c, v in c.madeSpeed = v }
+        t["madeBright"] = number("madeBright") { c, v in c.madeBright = v }
+        t["layer0Rain"] = flag("layer0Rain") { c, v in c.layer0Rain = v }
+        t["layer0Columns"] = number("layer0Columns", lo: 1) { c, v in c.layer0Columns = v }
+        t["layer0Own"] = number("layer0Own") { c, v in c.layer0Own = v }
 
         // Faux 3D layers. Not in the original.
         // The old count, kept for every link and preset that carries it: one
@@ -450,6 +487,10 @@ enum ConfigParams {
         t["crtBezel"] = number("crtBezel", lo: 0, hi: 1) { c, v in c.crtBezel = v }
         t["crtScanlineSpacing"] = number("crtScanlineSpacing", lo: 1, hi: 16) { c, v in
             c.crtScanlineSpacing = v
+        }
+        t["crtRasterDive"] = flag("crtRasterDive") { c, v in c.crtRasterDive = v }
+        t["crtScanlineDiveStrength"] = number("crtScanlineDiveStrength") { c, v in
+            c.crtScanlineDiveStrength = v
         }
         t["crtScanlineStrength"] = number("crtScanlineStrength", lo: 0, hi: 1) { c, v in
             c.crtScanlineStrength = v
@@ -731,6 +772,13 @@ enum ConfigParams {
         "waveTravels", "waveWidth",
         "dive", "diveAuto", "diveAutoMin", "diveAutoMax", "diveSpeed", "diveColumns",
         "diveSlow", "diveFlash", "diveHold", "diveFloor",
+        "diveOpen", "diveParallax", "diveCentring", "diveSnap", "diveSettle", "diveGlow",
+        "diveSheetParallax", "diveFreeze", "diveFreezeSize", "diveFront", "diveFrontFadeStart",
+        "diveFrontFadeLength", "diveFrontLinger", "diveInnerAt", "diveColourFrom", "diveColourTo",
+        "diveGlowFade", "diveAutoSlow", "diveAutoSlowFrom", "diveAutoSlowTo", "diveWheelSmooth",
+        "diveWheelGlide", "diveSheetRain1", "diveSheetRain2", "diveSheetOpenAt", "diveSheetColumns",
+        "madeOfRain", "madeColumns", "madeOwn", "madeSpeed", "madeBright",
+        "layer0Rain", "layer0Columns", "layer0Own", "crtRasterDive", "crtScanlineDiveStrength",
         "introWritesMessage",
         "fpsCounter", "fpsCorner", "fpsInset", "fpsSize",
         "clock", "clockStyle", "clock24", "clockSeconds", "clockDate", "clockSize",

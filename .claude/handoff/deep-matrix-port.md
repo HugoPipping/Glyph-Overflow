@@ -165,7 +165,31 @@ Not in scope: Agent Hunter / the lab, Christmas, Aqua Code, the One (poke), the 
 - Tests: ConfigParity "a dive", "an auto-dive"; RenderSmoke "the dive" section (unused = rms 0,
   click zooms, off ignores clicks, auto dives, arrived is rain, glyph depth).
 
+## Phase 3b: the rest of the dive, as built here (6 Dec)
+- `DiveView` now has: polar (warp/unwarp/turnAt with GO's getUV sums; the camera works on the
+  flat picture, in.uv.y/ghw), letters and the clock as targets (`Depths` glyph/letter/clock,
+  read off messageMSDF/clockMSDF; cell kinds 1 letter, +3 clock), the back stack + `unarrive`
+  (pending .back: A/B swap again, A reseeded with the old seed, the come-through glyph put back
+  via `heldSymbol`), `zoomBy` (wheel: exp(Δ·0.002), Δ×40 for a notched wheel; pinch: 1+mag;
+  Smooth wheel glides in glide/3 time constants), front fade/left/zoom/shift/turn, linger,
+  glowOn wash, every web setting. F = madeColumns when madeOfRain && diveFront, else C.
+- Shader: `DiveDrawUniforms` grew to 224 bytes (front*, made*, win*, wash). `rainLight`:
+  frontOver > 0 or wash > 0 draws the front rain alone (+ wash) — the "over" pass; the chosen
+  glyph shows mix(front·frontLevel, world, inner); Made of rain (made=1 on main and B, with or
+  without the dive); winOn 1 = a faux 3D sheet's glyphs opening in a dive, 2 = the front
+  sheet's rain (layer0Rain, always). `diveGain` (diveGlow) and madeSpeed/madeBright in the
+  worked rains. Kept for the chosen glyph = chosenGlow (as the web's diveChosenFill).
+- Renderer: `innerSheets` (copies of layer1/2, isInner, seeded seedB × 1.37/1.71; main sheets
+  seedA × the same; layer0 × 1.93, front rain × 2.13) drawn into the world before B at
+  zb^power, swapped with the main sheets on arrive/back. World pass: sheets, B, then the front
+  rain over pass. Through: world layers to the screen + over (front, glow). After: linger and
+  wash over passes. `diveZoom` API; GlyphOverflowView scrollWheel/magnify.
+- CRT: `crtRasterDive`, `crtScanlineDiveStrength` (CRTUniforms + rasterZoom/Share/
+  paintedStrength/Shift); painted line = size/2 + (uv.y−½)·size/zoom + shift.y.
+- Windows: Dive window is two columns (1080×840): flight, auto-dive slowing, wheel | front
+  rain, Made of rain, sheets in the dive, the sheet in front made of rain. Screen window 820
+  tall with "Grows with the dive" + "Darkest in a dive".
+- Not done: the web's world mask and world scaling (performance), Fewer layers, the lab.
+
 ## Next step
-Phase 3a pushed. Phase 3b, if Hugo wants it: the front rain (diveFront, what the chosen glyph
-shows first), backing out and wheel/pinch zoom, Made of rain, the world's own sheets, polar and
-slant checks, the chosen glyph's colour (tint table entry), CRT raster growing with the dive.
+Phase 3b pushed; Hugo is testing it.
