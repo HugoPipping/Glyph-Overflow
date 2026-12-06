@@ -162,6 +162,8 @@ struct DiveDrawUniformsSwift {
     var winCellPx: Float = 10
     var winTime: Float = 0
     var wash: Float = 0
+    /// The chosen glyph's colour: its tint table entry and how much.
+    var chosenTint = SIMD2<Float>(0, 0)
 }
 
 /// Must match `struct HighPassUniforms` in Rain.metal.
@@ -1286,6 +1288,7 @@ final class RainRenderer {
     /// The main rain's cells, read back for the dive to pick from.
     private var diveReadRaindrop: MTLTexture?
     private var diveReadSymbol: MTLTexture?
+    private var diveReadEffect: MTLTexture?
     private let diveCellsLock = NSLock()
     private var diveCellsLatest: DiveView.Cells?
     private var lastDiveTime: Float?
@@ -3411,6 +3414,7 @@ extension RainRenderer {
         }
         diveReadRaindrop = shared()
         diveReadSymbol = shared()
+        diveReadEffect = shared()
     }
 
     /// A point of the view, where the shaders measure it (a share of it
@@ -3635,6 +3639,7 @@ extension RainRenderer {
         d.frontSeed = DiveView.seedOffset(f.seedB) * Self.frontSeedScale
         d.madeFront = SIMD2(Float(f.made.y), Float(f.made.z))
         d.madeFrontSeed = Float(f.made.x)
+        d.chosenTint = f.chosenTint
     }
 
     /// The front rain alone, at `level`, and the chosen glyph's light washed
@@ -3687,10 +3692,12 @@ extension RainRenderer {
     private func readDiveCells(_ layer: RainLayer, front: Int,
                                    commandBuffer: MTLCommandBuffer) {
         guard let raindrop = diveReadRaindrop, let symbol = diveReadSymbol,
+              let effect = diveReadEffect,
               let blit = commandBuffer.makeBlitCommandEncoder() else { return }
         let size = MTLSize(width: min(layer.columns, raindrop.width),
                            height: min(layer.rows, raindrop.height), depth: 1)
-        for (from, to) in [(layer.raindrop[front], raindrop), (layer.symbol[front], symbol)] {
+        for (from, to) in [(layer.raindrop[front], raindrop), (layer.symbol[front], symbol),
+                           (layer.effect[front], effect)] {
             blit.copy(from: from, sourceSlice: 0, sourceLevel: 0,
                       sourceOrigin: MTLOrigin(x: 0, y: 0, z: 0), sourceSize: size,
                       to: to, destinationSlice: 0, destinationLevel: 0,
@@ -3701,7 +3708,8 @@ extension RainRenderer {
         let override = uniforms.brightnessOverride, threshold = uniforms.brightnessThreshold
         commandBuffer.addCompletedHandler { [weak self] _ in
             guard let self else { return }
-            let cells = Self.diveCells(raindrop: raindrop, symbol: symbol, contrast: contrast,
+            let cells = Self.diveCells(raindrop: raindrop, symbol: symbol, effect: effect,
+                                       contrast: contrast,
                                        brightness: brightness, override: override,
                                        threshold: threshold)
             self.diveCellsLock.lock()
@@ -3713,6 +3721,7 @@ extension RainRenderer {
     /// The cells as the dive reads them: how lit each is as shown, its raw
     /// drop, its glyph and its kind.
     fileprivate static func diveCells(raindrop: MTLTexture, symbol: MTLTexture,
+                                      effect: MTLTexture,
                                       contrast: Float, brightness: Float, override: Float,
                                       threshold: Float) -> DiveView.Cells {
         let w = raindrop.width, h = raindrop.height
@@ -3724,7 +3733,8 @@ extension RainRenderer {
             }
             return pixels
         }
-        let r = read(raindrop), s = read(symbol)
+        let r = read(raindrop), s = read(symbol), e = read(effect)
+        var tint = [SIMD2<Float>](repeating: .zero, count: w * h)
         var lit = [Float](repeating: 0, count: w * h)
         var raw = [Float](repeating: 0, count: w * h)
         var index = [Int](repeating: 0, count: w * h)
@@ -3739,7 +3749,9 @@ extension RainRenderer {
             raw[i] = drop
             index[i] = Int(Float(s[i * 4]).rounded())
             kind[i] = Int(Float(s[i * 4 + 2]).rounded())
+            tint[i] = SIMD2(Float(e[i * 4 + 2]), Float(e[i * 4 + 3]))
         }
-        return DiveView.Cells(columns: w, rows: h, lit: lit, raw: raw, index: index, kind: kind)
+        return DiveView.Cells(columns: w, rows: h, lit: lit, raw: raw, index: index, kind: kind,
+                              tint: tint)
     }
 }

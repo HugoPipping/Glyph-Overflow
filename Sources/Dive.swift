@@ -255,6 +255,9 @@ final class DiveView {
         let raw: [Float]
         let index: [Int]
         let kind: [Int]
+        /// The colour the cell asks for: an entry of the tint table (0 the
+        /// layer's own) and how much (its effect state's B and A).
+        let tint: [SIMD2<Float>]
     }
 
     /// Every glyph's shape, and the messages' and the clock's letters'.
@@ -265,6 +268,9 @@ final class DiveView {
     }
 
     private var cells: Cells?
+    /// The colour the glyph last chosen asks for, kept for its front rain and
+    /// its glow past arriving.
+    private var chosenTint = SIMD2<Float>(0, 0)
     private var waiting: [() -> Void] = []
     private var depths: Depths?
 
@@ -550,6 +556,7 @@ final class DiveView {
         var fixed: Bool
         var symbol: Int
         var letter: Letter?
+        var tint: SIMD2<Float>
     }
 
     /// What a cell of the main rain shows, as last read: nil past the grid, or
@@ -572,7 +579,8 @@ final class DiveView {
             : own == 1 ? entry(clock ? depths.clock : depths.letter) : nil
         return CellInfo(lit: Double(cells.lit[i]), raw: cells.raw[i], shape: shape,
                         fixed: kind == 0, symbol: isGlyph ? index : -1,
-                        letter: own == 1 ? Letter(index: index, clock: clock) : nil)
+                        letter: own == 1 ? Letter(index: index, clock: clock) : nil,
+                        tint: i < cells.tint.count ? cells.tint[i] : .zero)
     }
 
     private func pickable(_ info: CellInfo?) -> Bool {
@@ -684,6 +692,7 @@ final class DiveView {
         d.symbol = info.symbol
         d.letter = info.letter
         d.aimed = true
+        chosenTint = info.tint
         let p = shape.nearestPoint(to: near)
         let point = SIMD2(Double(cell.x), Double(cell.y)) + p
         if w.through {
@@ -1225,6 +1234,8 @@ final class DiveView {
         var wash = 0.0
         /// The chosen glyph's raw brightness, for the light it washes over.
         var chosenRaw: Float = 0
+        /// The chosen glyph's colour: its tint table entry, and how much.
+        var chosenTint = SIMD2<Float>(0, 0)
         /// The front rain's made-of-rain seed: the main rain's, and the glyph.
         var made = SIMD3<Double>(0, 0, 0)
         /// The old screen's raster: the main rain's zoom, how far the point that
@@ -1261,6 +1272,7 @@ final class DiveView {
         f.shiftA = shiftA
         f.rateA = rateA
         f.made = SIMD3(Double(seedA % 30000), 0, 0)
+        f.chosenTint = chosenTint
         let p = settings.sheetParallax
         f.powers = SIMD3(1 - 0.4 * p, 1 - 0.7 * p, 1 + 0.5 * p)
         f.nearIn = Self.smooth(0, 1.2, now - arrivedAt)

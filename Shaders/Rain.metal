@@ -880,6 +880,7 @@ struct DiveDrawUniforms {
     float winCellPx;
     float winTime;
     float wash;         // the chosen glyph's light, washed over everything
+    float2 chosenTint;  // the chosen glyph's colour: tint table entry, how much
 };
 
 static inline bool diveInGrid(float2 uv) {
@@ -1128,7 +1129,8 @@ static inline float4 rainLight(RainVaryings in,
     // glyph come through, lingering after; and the chosen glyph's light,
     // washed over all of it.
     if (diving && d.frontOver >= 0.0 && (d.frontOver > 0.0 || d.wash > 0.0)) {
-        effectOut = float4(1.0, 0.0, 0.0, 0.0);
+        // In the chosen glyph's own colour (the tint table entry it asks for).
+        effectOut = float4(1.0, 0.0, d.chosenTint);
         float4 front = d.frontOver > 0.0
             ? diveFrontAt(flat, u, d, glyphMSDF, glyphIndices) * d.frontOver : float4(0.0);
         return float4(front.rgb + float3(d.wash, 0.0, 0.0), front.a) * in.share;
