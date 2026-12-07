@@ -1325,6 +1325,33 @@ before it changes — not for the renderer's sake, which now pays the same
 whatever the number is, but because a figure flickering between 59 and 60 sixty
 times a second cannot be read at all.
 
+### The performance box
+
+The web's performance overlay, in the app only: **P** shows and hides a box in
+a corner of the window (View › Performance Box Corner picks which), in the
+colour of the drops' tails worked out the web's way. It gives the frame rate
+and the slowest 1 in 100, the time between frames and the app's own work on
+each, the graphics card's time on each part of a frame, the drawable and the
+size the rain is drawn at, the rain's columns, glyphs and sheets, and the dive:
+in or through, its zoom, how many arrivals deep, and how big the world behind
+the chosen glyph is drawn.
+
+**Metal's own times, not a guess.** The web asks the browser for timer queries,
+which a browser may not offer, and has a bottleneck test that changes one thing
+at a time to infer what holds the frame back. Here, while the box is up or a
+recording runs, the renderer cuts the frame into a command buffer a part —
+state, dive world, rain, bloom, colour, tube, grain — and each buffer reports
+when the graphics card started and finished it. That says outright what the
+bottleneck test guessed at, so it is not ported. Hidden, nothing is cut and
+nothing timed: the frame pays one clock read.
+
+**R** records (up to two minutes), and Copy summary, Copy all and Save… hand
+over the same report as the web's: the Mac, its chip and its thermal state, the
+settings as a link, the frames' spread, each part's graphics and encoding time,
+the frames by dive phase, the twelve worst, and what happened — dives,
+arrivals, backing out, clicks, the wheel, pinches, keys, window changes, and
+each setting changed by name and value. The screensaver gets none of it.
+
 ## A repeat is a frequency
 
 **The characters box weights the rain.** "0111" gives one cell of nought and

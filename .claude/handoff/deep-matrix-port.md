@@ -207,5 +207,15 @@ Not in scope: Agent Hunter / the lab, Christmas, Aqua Code, the One (poke), the 
 - docs/NOTES.md: "From the web fork, and back again", "A raster that grows with the dive",
   "Glyphs that cover", "A colour of its own", "The dive". README tour has the dive.
 
+## Performance box (7 Dec)
+- `Sources/Perf.swift`: PerfProbe (frames, recording, report, tailTint) and PerfOverlay (NSView
+  over the rain view). App/main.swift: P/R via a local key monitor on the rain window only,
+  View menu item + corner submenu, shown/corner in UserDefaults (`perfOverlay`, `perfCorner`),
+  input/window/settings events. Not a config key: toggling must not rebuild the renderer.
+- RainRenderer.encode returns its last command buffer; `perfCut` commits a buffer a part only
+  while `perfFrame` is set (box up or recording). Parts: state, dive world, rain, bloom,
+  colour, tube, grain (the last buffer, with present).
+- Not ported: the bottleneck test, Auto scale lines, draw-call counts, gl.finish wait.
+
 ## Next step
 All of the port is in; Hugo is testing.
