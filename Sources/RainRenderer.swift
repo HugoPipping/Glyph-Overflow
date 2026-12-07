@@ -1149,6 +1149,7 @@ final class RainRenderer {
         configureUniforms()
         configureCamera(aspect: 1)
         configureDive()
+        if layer != nil { describeForPerf() }
     }
 
     /// Builds the projection and model transform for volumetric mode.
@@ -2157,9 +2158,13 @@ final class RainRenderer {
     private var uniformsForFrame = RainUniforms()
 
     /// Renders one frame into `target`.
+    @discardableResult
     private func encode(into finalTarget: MTLTexture,
-                        commandBuffer: MTLCommandBuffer,
-                        time: Float) {
+                        commandBuffer firstBuffer: MTLCommandBuffer,
+                        time: Float) -> MTLCommandBuffer {
+        // Cut into a buffer a part while the performance box times the frame
+        // (`perfCut`); the last one, which the caller commits, is returned.
+        var commandBuffer = firstBuffer
         // With film grain on, everything below draws into a buffer of its own
         // and the grain is laid over it on the way to the screen.
         let grainInto = grainTarget(like: finalTarget)
@@ -2239,10 +2244,14 @@ final class RainRenderer {
         }
 
         // --- glyphs ---
+        commandBuffer = perfCut(commandBuffer, "state")
+
         let scale = max(0.05, config.resolution)
         let rainWidth = max(1, Int(Double(target.width) * scale))
         let rainHeight = max(1, Int(Double(target.height) * scale))
-        guard let output = ensureOutput(width: rainWidth, height: rainHeight) else { return }
+        guard let output = ensureOutput(width: rainWidth, height: rainHeight) else {
+            return commandBuffer
+        }
 
         let rainPass = MTLRenderPassDescriptor()
         rainPass.colorAttachments[0].texture = output
@@ -2411,6 +2420,7 @@ final class RainRenderer {
         }
         // Through the glyph, the world behind is the screen; the main rain
         // and its sheets are behind the camera.
+        commandBuffer = perfCut(commandBuffer, "dive world")
         let drawn: [RainLayer] = through ? world : layers
 
         var sharp: MTLRenderCommandEncoder?
@@ -2491,6 +2501,8 @@ final class RainRenderer {
             }
         }
 
+        commandBuffer = perfCut(commandBuffer, "rain")
+
         // Leave the shared uniforms describing the main sheet, since
         // everything after this point is about the finished image.
         uniforms = layerUniforms(mainLayer)
@@ -2502,6 +2514,7 @@ final class RainRenderer {
         let bloom = encodeBloom(source: output, commandBuffer: commandBuffer) ?? blackTexture
         // The glow's tint, or none: with no bloom there is no glow to colour.
         let bloomTint = bloom === blackTexture ? blackTexture : (bloomTintOutput ?? blackTexture)
+        commandBuffer = perfCut(commandBuffer, "bloom")
 
         // --- colour ---
         //
@@ -2629,10 +2642,14 @@ final class RainRenderer {
         // the picture: scanlines, curvature and phosphor all reach it.
         encodeCounter(into: colourInto, commandBuffer: commandBuffer)
 
+        commandBuffer = perfCut(commandBuffer, "colour")
+
         // --- the screen it is being shown on ---
         if tube {
             encodeCRT(into: target, commandBuffer: commandBuffer, time: time, showing: showing)
         }
+
+        commandBuffer = perfCut(commandBuffer, "tube")
 
         // --- the film it was shot on ---
         if let grainInto {
@@ -2641,6 +2658,63 @@ final class RainRenderer {
 
         lastFrameTime = time
         tick += 1
+        return commandBuffer
+    }
+
+    // MARK: - The performance box's timing (Perf.swift)
+
+    /// The frame being timed, while the performance box is shown or a
+    /// recording runs; nil otherwise, and then `perfCut` does nothing.
+    private var perfFrame: PerfProbe.Frame?
+    private var perfMark: CFTimeInterval = 0
+
+    /// Ends a part of the frame: its encoding time on the processor, and its
+    /// buffer committed with a note of how long the graphics card took over
+    /// it. Returns the buffer to go on in.
+    private func perfCut(_ buffer: MTLCommandBuffer, _ part: String) -> MTLCommandBuffer {
+        guard let frame = perfFrame, let next = queue.makeCommandBuffer() else { return buffer }
+        let now = CACurrentMediaTime()
+        frame.cpu[part, default: 0] += (now - perfMark) * 1000
+        perfMark = now
+        PerfProbe.shared.timeGPU(buffer, part: part, of: frame)
+        buffer.commit()
+        return next
+    }
+
+    /// What was drawn this frame, for the box and the recording.
+    private func perfNote(drawable: MTLTexture) -> PerfProbe.Note {
+        var n = PerfProbe.Note()
+        n.drawable = SIMD2(drawable.width, drawable.height)
+        n.rain = SIMD2(outputWidth, outputHeight)
+        n.sheets = layers.filter { !$0.isMain }.count
+        let diving = config.diveWorks && diveFrame.active
+        n.diving = diving
+        n.through = diving && diveFrame.through
+        n.zoom = diveFrame.za
+        n.arrivals = dive.arrivals
+        if diving, !n.through, diveFrame.open > 0 {
+            if let b = diveFrame.pickBox {
+                let k = Double(outputWidth) / Double(max(1, drawable.width))
+                n.world = SIMD2(Int((b.z * k).rounded()), Int((b.w * k).rounded()))
+            } else {
+                n.world = n.rain
+            }
+        }
+        return n
+    }
+
+    /// What doesn't change between frames, for the box: set when made.
+    private func describeForPerf() {
+        let probe = PerfProbe.shared
+        probe.about = PerfProbe.About(
+            columns: config.numColumns,
+            glyphs: Int(uniforms.glyphSequenceLength),
+            mode: config.volumetric ? "3D" : config.isPolar ? "polar"
+                : abs(config.slant) > 1e-6 ? "slanted" : "flat",
+            fps: config.fps,
+            resolution: config.resolution,
+            gpu: device.name,
+            tint: PerfProbe.tailTint(config.palette))
     }
 
     // MARK: - Film grain
@@ -3092,15 +3166,26 @@ final class RainRenderer {
         let size = layer.drawableSize
         guard size.width >= 1, size.height >= 1 else { return }
         measureFrameRate()
+        let timed = PerfProbe.shared.frameBegin()
         guard let drawable = layer.nextDrawable(),
-              let commandBuffer = queue.makeCommandBuffer() else { return }
+              let firstBuffer = queue.makeCommandBuffer() else { return }
+        perfFrame = timed
+        perfMark = timed?.at ?? 0
 
-        encode(into: drawable.texture,
-               commandBuffer: commandBuffer,
-               time: Float(CACurrentMediaTime() - startTime))
+        let commandBuffer = encode(into: drawable.texture,
+                                   commandBuffer: firstBuffer,
+                                   time: Float(CACurrentMediaTime() - startTime))
 
+        if let timed {
+            let now = CACurrentMediaTime()
+            timed.cpu["grain", default: 0] += (now - perfMark) * 1000
+            PerfProbe.shared.timeGPU(commandBuffer, part: "grain", of: timed)
+            timed.note = perfNote(drawable: drawable.texture)
+            perfFrame = nil
+        }
         commandBuffer.present(drawable)
         commandBuffer.commit()
+        if let timed { PerfProbe.shared.frameEnd(timed) }
     }
 
     /// Headless path. Runs `warmupFrames` state steps first, because the rain

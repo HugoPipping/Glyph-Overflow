@@ -17,6 +17,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var settingsSheet: ConfigureSheet?
     private var wallpaperItem: NSMenuItem!
     private var doubleClickItem: NSMenuItem!
+    private let perf = PerfOverlay()
+    private var perfItem: NSMenuItem!
+    private var cornerItems: [NSMenuItem] = []
+    private var inputMonitor: Any?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         buildMenu()
@@ -60,9 +64,126 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             return
         }
 
+        setUpPerf()
         window.makeKeyAndOrderFront(nil)
         rainView.startAnimation()
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    // MARK: - The performance box (Perf.swift)
+
+    private static let perfShownKey = "perfOverlay"
+    private static let perfCornerKey = "perfCorner"
+
+    /// P shows and hides it, and with it up R records, as on the web. Keys
+    /// are read off the rain's window only, and never while a field there is
+    /// being typed in; ⌘, ⌃ and ⌥ keep their own meanings.
+    private func setUpPerf() {
+        let defaults = UserDefaults.standard
+        perf.link = { Settings.shared.queryString }
+        perf.corner = PerfOverlay.Corner(rawValue: defaults.string(forKey: Self.perfCornerKey) ?? "")
+            ?? .bottomLeft
+        PerfProbe.shared.settingsChanged(link: Settings.shared.queryString)
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(settingsChangedForPerf),
+            name: Settings.didChange, object: nil)
+        inputMonitor = NSEvent.addLocalMonitorForEvents(
+            matching: [.keyDown, .leftMouseDown, .rightMouseDown, .scrollWheel, .magnify]
+        ) { [weak self] event in
+            self?.perfInput(event) ?? event
+        }
+        if defaults.bool(forKey: Self.perfShownKey) { setPerf(shown: true) }
+        updatePerfItems()
+    }
+
+    private func perfInput(_ event: NSEvent) -> NSEvent? {
+        let probe = PerfProbe.shared
+        guard event.window === window else { return event }
+        if event.type == .keyDown {
+            let held = event.modifierFlags.intersection([.command, .control, .option])
+            let typing = window.firstResponder is NSText
+            if held.isEmpty, !typing, let key = event.charactersIgnoringModifiers?.lowercased() {
+                if key == "p" {
+                    setPerf(shown: !perf.isShown)
+                    return nil
+                }
+                if key == "r", perf.isShown {
+                    perf.toggleRecording()
+                    return nil
+                }
+            }
+            if probe.recording != nil {
+                probe.event("key", event.charactersIgnoringModifiers ?? "")
+            }
+            return event
+        }
+        guard probe.recording != nil, let view = rainView else { return event }
+        let at = view.convert(event.locationInWindow, from: nil)
+        let x = at.x / max(1, view.bounds.width)
+        let y = 1 - at.y / max(1, view.bounds.height)
+        let place = String(format: "x %.3f y %.3f", x, y)
+        switch event.type {
+        case .leftMouseDown, .rightMouseDown:
+            probe.event("click", place)
+        case .scrollWheel:
+            if PerfProbe.now() - lastWheelEvent > 0.1 {
+                lastWheelEvent = PerfProbe.now()
+                probe.event("wheel", place + String(format: " dy %.0f", event.scrollingDeltaY))
+            }
+        case .magnify:
+            probe.event("pinch", place + String(format: " by %.3f", event.magnification))
+        default:
+            break
+        }
+        return event
+    }
+
+    private var lastWheelEvent = 0.0
+
+    @objc private func settingsChangedForPerf() {
+        PerfProbe.shared.settingsChanged(link: Settings.shared.queryString)
+    }
+
+    private func setPerf(shown: Bool) {
+        if shown {
+            perf.setTint(PerfProbe.shared.about.tint)
+            perf.show(in: rainView)
+        } else {
+            perf.hide()
+        }
+        UserDefaults.standard.set(shown, forKey: Self.perfShownKey)
+        updatePerfItems()
+    }
+
+    @objc private func togglePerf() { setPerf(shown: !perf.isShown) }
+
+    @objc private func choosePerfCorner(_ item: NSMenuItem) {
+        guard let corner = item.representedObject as? String,
+              let c = PerfOverlay.Corner(rawValue: corner) else { return }
+        perf.corner = c
+        UserDefaults.standard.set(corner, forKey: Self.perfCornerKey)
+        updatePerfItems()
+    }
+
+    private func updatePerfItems() {
+        perfItem?.state = perf.isShown ? .on : .off
+        for item in cornerItems {
+            item.state = (item.representedObject as? String) == perf.corner.rawValue ? .on : .off
+        }
+    }
+
+    func windowDidResize(_ notification: Notification) {
+        guard notification.object as AnyObject? === window else { return }
+        let size = window.contentView?.bounds.size ?? .zero
+        PerfProbe.shared.event("window resized", "\(Int(size.width)) × \(Int(size.height)) pt")
+    }
+
+    func windowDidEnterFullScreen(_ notification: Notification) {
+        PerfProbe.shared.event("full screen")
+    }
+
+    func windowDidExitFullScreen(_ notification: Notification) {
+        PerfProbe.shared.event("left full screen")
     }
 
     /// True unless the rain is on the desktop, where there is no window to
@@ -221,6 +342,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         wallpaperItem.keyEquivalentModifierMask = [.command, .shift]
         wallpaperItem.target = self
         wallpaperItem.toolTip = "Draw the rain behind your icons, on every display"
+
+        viewMenu.addItem(.separator())
+        perfItem = viewMenu.addItem(withTitle: "Performance Box (P)",
+                                    action: #selector(togglePerf), keyEquivalent: "")
+        perfItem.target = self
+        perfItem.toolTip = "A box of live figures over the rain: frames a second, how long "
+            + "the graphics card takes over each part of a frame, and a recording to copy. "
+            + "P shows and hides it; with it up, R records"
+        let cornerItem = viewMenu.addItem(withTitle: "Performance Box Corner",
+                                          action: nil, keyEquivalent: "")
+        let cornerMenu = NSMenu(title: "Performance Box Corner")
+        for corner in PerfOverlay.Corner.allCases {
+            let item = cornerMenu.addItem(withTitle: corner.title,
+                                          action: #selector(choosePerfCorner(_:)),
+                                          keyEquivalent: "")
+            item.target = self
+            item.representedObject = corner.rawValue
+            cornerItems.append(item)
+        }
+        cornerItem.submenu = cornerMenu
 
         viewMenu.addItem(.separator())
         doubleClickItem = viewMenu.addItem(withTitle: "Double-Click Leaves Full Screen",
