@@ -988,7 +988,7 @@ final class RainRenderer {
                       overBlend: Bool = false,
                       tintAttachment: Bool = false) -> MTLRenderPipelineState? {
             guard let vf = library.makeFunction(name: vertexName),
-                  let ff = library.makeFunction(name: fragmentName) else {
+                  let ff = Self.fragment(fragmentName, in: library, config: config) else {
                 RainRenderer.fail("missing shader function \(vertexName)/\(fragmentName)")
                 return nil
             }
@@ -2759,6 +2759,30 @@ final class RainRenderer {
         lastFrameTime = time
         tick += 1
         return commandBuffer
+    }
+
+    // MARK: - The lean shader
+
+    /// The rain's fragment functions, specialised with its fixed settings as
+    /// function constants (leanShader, on by default as on the web), so the
+    /// code they switch off is left out; the rest as they are.
+    private static let leanFunctions: Set<String> = ["rainFragment", "rainTintFragment"]
+    fileprivate static func fragment(_ name: String, in library: MTLLibrary,
+                                     config: MatrixConfig) -> MTLFunction? {
+        guard leanFunctions.contains(name) else { return library.makeFunction(name: name) }
+        let values = MTLFunctionConstantValues()
+        func set(_ on: Bool, _ index: Int) {
+            var v = on
+            values.setConstantValue(&v, type: .bool, index: index)
+        }
+        set(config.leanShader, 20)
+        set(config.diveWorks, 21)
+        set(config.madeOfRain && !config.volumetric, 22)
+        set((config.layer0Rain && !config.volumetric) || config.diveWorks, 23)
+        set(config.volumetric, 24)
+        set(config.isPolar, 25)
+        set(config.effect == "none", 26)
+        return try? library.makeFunction(name: name, constantValues: values)
     }
 
     // MARK: - Each layer's resolution

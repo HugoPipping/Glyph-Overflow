@@ -1101,6 +1101,26 @@ static inline float3 getBrightness(float4 raindrop, float4 effect,
 
 /// One glyph's light, as both rain fragments draw it. `effectOut` hands the
 /// cell's effect state back, since its B and A say which colour the light is.
+// MARK: - The lean shader (deep-matrix's leanShader, 8 Dec)
+//
+// The rain's fixed settings written into its shader as function constants
+// when its pipelines are made, so the code they switch off is left out. Not
+// given (leanShader=false), every branch is kept and decided as it runs.
+constant bool fcLean [[function_constant(20)]];
+constant bool fcDive [[function_constant(21)]];
+constant bool fcMade [[function_constant(22)]];
+constant bool fcWin [[function_constant(23)]];
+constant bool fcVol [[function_constant(24)]];
+constant bool fcPolar [[function_constant(25)]];
+constant bool fcDebug [[function_constant(26)]];
+constant bool kLean = is_function_constant_defined(fcLean) && fcLean;
+constant bool kDive = !kLean || (is_function_constant_defined(fcDive) && fcDive);
+constant bool kMade = !kLean || (is_function_constant_defined(fcMade) && fcMade);
+constant bool kWin = !kLean || (is_function_constant_defined(fcWin) && fcWin);
+constant bool kVol = !kLean || (is_function_constant_defined(fcVol) && fcVol);
+constant bool kPolar = !kLean || (is_function_constant_defined(fcPolar) && fcPolar);
+constant bool kDebug = !kLean || (is_function_constant_defined(fcDebug) && fcDebug);
+
 static inline float4 rainLight(RainVaryings in,
                                constant RainUniforms &u,
                                texture2d<float> raindropState,
@@ -1123,11 +1143,11 @@ static inline float4 rainLight(RainVaryings in,
     worldLight = 0.0;
     worldTint = float3(0.0);
 
-    bool vol = u.volumetric != 0;
-    bool diving = d.on > 0.5 && !vol;
+    bool vol = kVol && u.volumetric != 0;
+    bool diving = kDive && d.on > 0.5 && !vol;
     // The flat picture: the camera works on it, and in polar the curve is
     // put on after (deep-matrix's diveUV and diveWarp).
-    bool polar = u.isPolar != 0;
+    bool polar = kPolar && u.isPolar != 0;
     float2 flat = polar ? float2(in.uv.x, in.uv.y / u.glyphHeightToWidth) : uv;
 
     // The front rain alone, over the world behind or the screen: glued to the
@@ -1190,7 +1210,7 @@ static inline float4 rainLight(RainVaryings in,
         symbol.r = diveShape(symbol.r, d.cellPx);
     }
 
-    if (u.showDebugView != 0) {
+    if (kDebug && u.showDebugView != 0) {
         float3 debug = float3(
             raindropData.g,
             float2(1.0 - ((1.0 - raindropData.r) * 3.0),
@@ -1217,7 +1237,7 @@ static inline float4 rainLight(RainVaryings in,
     float2 grid = uv * float2(u.numColumns, u.numRows);
     float2 cell = floor(grid);
     float2 home = d.home * u.numColumns;
-    bool made = d.made > 0.5 && !vol;
+    bool made = kMade && d.made > 0.5 && !vol;
     if ((diving && d.portal > 0.5) || made) {
         // The glyphs open: the chosen one onto the world behind it, already
         // drawn, and the front rain until that comes in; the rest each onto a
@@ -1268,7 +1288,7 @@ static inline float4 rainLight(RainVaryings in,
         }
     }
 
-    if (d.winOn > 1.5 && !vol) {
+    if (kWin && d.winOn > 1.5 && !vol) {
         // The front sheet's glyphs, made of rain of their own: lit where its
         // drops are, dark where they have gone, over a glow of their own.
         float2 inner = home + (grid - cell - 0.5) * d.winColumns;
@@ -1287,7 +1307,7 @@ static inline float4 rainLight(RainVaryings in,
         }
         float window = max(smoothstep(0.0, 0.35, shows), 0.6);
         color = symbol.r * window * lit * shape * 1.4 + color * d.winOwn;
-    } else if (d.winOn > 0.5 && diving && !vol) {
+    } else if (kWin && d.winOn > 0.5 && diving && !vol) {
         // A faux 3D sheet's glyphs, grown in the dive, open onto a rain of
         // their own, as the main rain's do.
         float open = smoothstep(d.winOpenAt, d.winOpenAt * 2.5, d.winCellPx / d.winColumns);

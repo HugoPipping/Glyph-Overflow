@@ -347,6 +347,9 @@ struct MatrixConfig {
     var diveWorldSheetResolution: Double = 1
     /// Space pauses the rain and sets it going again (deep-matrix's spacePauses).
     var spacePauses = true
+    /// The rain's fixed settings written into its shader as function constants
+    /// (deep-matrix's leanShader).
+    var leanShader = true
     /// The faux 3D sheets' glyphs open onto rain as they grow in the dive.
     var diveSheetRain1 = true
     var diveSheetRain2 = true

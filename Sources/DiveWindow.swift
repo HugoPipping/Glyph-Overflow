@@ -26,6 +26,7 @@ final class DiveWindow: NSObject, NSWindowDelegate {
     private var sheet2Check: NSButton!
     private var nearCheck: NSButton!
     private var maskCheck: NSButton!
+    private var leanCheck: NSButton!
 
     /// Every slider, by its key.
     private var sliders: [String: ValueSlider] = [:]
@@ -180,9 +181,14 @@ final class DiveWindow: NSObject, NSWindowDelegate {
 
         form.gap()
         form.heading("What it costs")
-        maskCheck = form.check("One-glyph mask", "diveGlyphMaskCheck", width: 260)
+        maskCheck = form.check("One-glyph mask", "diveGlyphMaskCheck", width: 130,
+                               sameRow: true)
         maskCheck.toolTip = "The world inside the chosen glyph is drawn only where its "
             + "strokes are, where it can be seen. The same picture, for less."
+        leanCheck = form.check("Lean shader", "leanShaderCheck", width: 130, offset: 135)
+        leanCheck.toolTip = "The rain's fixed settings written into its shader as it's "
+            + "made, so the code they switch off is left out: the same picture, about a "
+            + "tenth quicker. With or without the dive."
         slider(form, "Stop in a dive (%)", "diveSheetsStop", 0, 20, decimals: 1, "Mid-dive, "
                + "the sheets behind fade out and stop being drawn once less than this share "
                + "of the screen can still show them. 0 draws them till through.")
@@ -276,6 +282,7 @@ final class DiveWindow: NSObject, NSWindowDelegate {
         sheet2Check.state = config.diveSheetRain2 ? .on : .off
         nearCheck.state = config.layer0Rain ? .on : .off
         maskCheck.state = config.diveGlyphMask ? .on : .off
+        leanCheck.state = config.leanShader ? .on : .off
         for (key, slider) in sliders {
             if let read = DiveWindow.values[key] { slider.value = read(config) }
         }
@@ -307,6 +314,7 @@ final class DiveWindow: NSObject, NSWindowDelegate {
         ]
         for (key, slider) in sliders { slider.isInUse = inUse[key] ?? on }
         form.inUse([autoCheck, freezeCheck, wheelCheck, maskCheck], on)
+        form.inUse([leanCheck], true)
         form.inUse([sheet1Check, sheet2Check], sheets)
     }
 
@@ -332,6 +340,7 @@ final class DiveWindow: NSObject, NSWindowDelegate {
         case sheet2Check: flag("diveSheetRain2", sheet2Check, default: true)
         case nearCheck: flag("layer0Rain", nearCheck, default: true)
         case maskCheck: flag("diveGlyphMask", maskCheck, default: true)
+        case leanCheck: flag("leanShader", leanCheck, default: true)
         default: break
         }
         reload()

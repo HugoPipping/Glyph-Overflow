@@ -523,7 +523,7 @@ let deepMatrixFields: [(String, (MatrixConfig) -> Double?)] = [
     ("diveAutoSlowFrom", { $0.diveAutoSlowFrom }), ("diveAutoSlowTo", { $0.diveAutoSlowTo }),
     ("diveWheelSmooth", { $0.diveWheelSmooth ? 1 : 0 }),
     ("diveWheelGlide", { $0.diveWheelGlide }),
-    ("spacePauses", { $0.spacePauses ? 1 : 0 }),
+    ("spacePauses", { $0.spacePauses ? 1 : 0 }), ("leanShader", { $0.leanShader ? 1 : 0 }),
     ("diveGlyphMask", { $0.diveGlyphMask ? 1 : 0 }), ("diveSheetsStop", { $0.diveSheetsStop }),
     ("sheetResolution", { $0.sheetResolution }),
     ("sheetResolutionMiddle", { $0.sheetResolutionMiddle }),
@@ -574,7 +574,7 @@ let deepMatrixCases: [(String, String)] = [
     ("a dive's front rain", "dive=true&diveFront=false&diveFrontFadeStart=1"
         + "&diveFrontFadeLength=2&diveFrontLinger=0.5&diveInnerAt=0.3&diveColourFrom=0.2"
         + "&diveColourTo=0.8&diveGlowFade=0.3"),
-    ("space doesn't pause", "spacePauses=false"),
+    ("space doesn't pause", "spacePauses=false&leanShader=false"),
     ("a dive's cost", "dive=true&diveGlyphMask=false&diveSheetsStop=7&sheetResolution=0.5"
         + "&sheetResolutionBack=0.25&diveWorldResolution=0.4&diveWorldSheetResolution=0.6"),
     ("resolutions out of range", "sheetResolution=0&sheetResolutionMiddle=5"
