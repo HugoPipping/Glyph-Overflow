@@ -1352,6 +1352,36 @@ the frames by dive phase, the twelve worst, and what happened — dives,
 arrivals, backing out, clicks, the wheel, pinches, keys, window changes, and
 each setting changed by name and value. The screensaver gets none of it.
 
+### What a dive costs, and the lean shader (8 Dec)
+
+From the web's 8 Dec round, measured here at 4K on an M1 with the offscreen
+capture (600 frames each, wall time):
+
+- **The one-glyph mask** (`diveGlyphMask`). Before the world behind the chosen
+  glyph is drawn, the chosen glyph alone is drawn into a small two-channel
+  mask inside its own cell; the world then skips every pixel outside the
+  strokes, where it is never seen. 10.7 s → 10.0 s mid-dive, the picture the
+  same to the bit. The web also has the sheets behind skip what the strokes
+  cover wholly; here that changed the picture slightly (the main rain's
+  covering is not quite whole at the stroke edges) and saved under 1%, so it
+  is left out.
+- **Stop in a dive** (`diveSheetsStop`, 3%). Late in a dive the chosen glyph
+  covers nearly the whole screen; once less than this share can still show
+  the sheets behind, they fade out over half a second and are not drawn.
+- **Each layer's resolution**. The sheets behind drawn small and stretched up
+  (`sheetResolution`, or each its own): at a half, 7.2 s → 6.1 s with two
+  sheets, softer as the web's are. The world inside the glyph
+  (`diveWorldResolution`) drawn small into a corner of its texture, eased to
+  full as the glyph fills the screen: within the noise here, since the mask
+  and the scissor already keep the world to the glyph's few pixels.
+- **The lean shader** (`leanShader`). The web writes each layer's fixed
+  settings into its shader source; Metal's equivalent is function constants.
+  The rain's two fragment functions take seven (dive, made of rain, the sheets'
+  own rain, volumetric, polar, the debug view) set from the config when the
+  pipelines are made, and the compiler drops the code they switch off. The
+  renderer is rebuilt on every change of settings, so they never go stale.
+  4.6 s → 4.1 s plain, 7.0 s → 6.2 s with two sheets; the picture identical.
+
 ## A repeat is a frequency
 
 **The characters box weights the rain.** "0111" gives one cell of nought and

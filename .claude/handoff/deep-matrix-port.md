@@ -217,5 +217,31 @@ Not in scope: Agent Hunter / the lab, Christmas, Aqua Code, the One (poke), the 
   colour, tube, grain (the last buffer, with present).
 - Not ported: the bottleneck test, Auto scale lines, draw-call counts, gl.finish wait.
 
+## The web's 5–8 Dec changes (8 Dec)
+- Dive picking (GlyphDepth.swift, Dive.swift): spots per 8-connected piece (≥70% of the
+  piece's deepest, pieces ≥50% as thick as the thickest); first pick at the upper middle
+  (y = 1 − 0.7, GO's y runs down), within 0.2 cell of the deepest; a second click/scroll/pinch
+  on the glyph steers (`steer`); early pick of the next glyph once the rain behind shows and
+  the glyph fills ≥70% (`earlyNow`, `pickNext`, `hurry`, carry flights).
+- Cost (RainRenderer): `diveMaskFragment` → rg8 mask scissored to the pick box; the world pass
+  reads it (`diveMasked`, mask 2) and skips outside the strokes. The sheets' half (mask 1)
+  is left off: it changed the picture slightly for <1%. Stop in a dive: `hideOuterSheets`,
+  `outerShown` faded 0.5 s, `fadeOut` in DiveDraw; outer sheets skipped once gone.
+- Resolution: `encodeScaledSheet` draws a sharp sheet into its own smaller target, then
+  composites with the sheet composite pipelines. World: drawn into the texture's corner via
+  viewport (`worldScale`, eased by 1 − sheetsShow); shader samples at pos·scale/size.
+  `diveWorldSheetResolution` is taken but has no effect yet (the world's sheets share its pass).
+- Perf box: short/long view (More/Less), Hide into a glyph (UserDefaults `perfFolded`,
+  `perfVerbose`), dive %, P from any app window; Space pauses (`RainRenderer.paused`, clock
+  eased over 0.5 s in `rainClock()`), View › Space Pauses the Rain.
+- Lean shader: function constants 20–26 on rainFragment/rainTintFragment (dive, made, win,
+  vol, polar, debug), set from the config in `RainRenderer.fragment`. The renderer is rebuilt
+  on every settings change, so the constants can't go stale.
+- Measured at 4K on the M1 (wall time of 600 offscreen frames): mask 10.7 → 10.0 s mid-dive;
+  sheetResolution 0.5: 7.2 → 6.1 s; diveWorldResolution: within noise; lean: 7.0 → 6.2 s
+  with two sheets, 4.6 → 4.1 s plain. Pictures checked identical for mask and lean.
+- New keys: diveGlyphMask, diveSheetsStop, sheetResolution(+Middle/Back), diveWorldResolution,
+  diveWorldSheetResolution, spacePauses, leanShader. Dive window: "What it costs".
+
 ## Next step
 All of the port is in; Hugo is testing.
