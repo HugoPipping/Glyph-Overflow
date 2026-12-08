@@ -224,13 +224,15 @@ Not in scope: Agent Hunter / the lab, Christmas, Aqua Code, the One (poke), the 
   on the glyph steers (`steer`); early pick of the next glyph once the rain behind shows and
   the glyph fills ≥70% (`earlyNow`, `pickNext`, `hurry`, carry flights).
 - Cost (RainRenderer): `diveMaskFragment` → rg8 mask scissored to the pick box; the world pass
-  reads it (`diveMasked`, mask 2) and skips outside the strokes. The sheets' half (mask 1)
-  is left off: it changed the picture slightly for <1%. Stop in a dive: `hideOuterSheets`,
+  reads it (`diveMasked`, mask 2) and skips outside the strokes; outer sharp sheets skip
+  full cover (mask 1). The mask pass draws the main layer with rainVertex via `draw()` (a
+  screen-pass version mismatched coordinates late in a dive; fixed 8 Dec evening). Stop in a dive: `hideOuterSheets`,
   `outerShown` faded 0.5 s, `fadeOut` in DiveDraw; outer sheets skipped once gone.
 - Resolution: `encodeScaledSheet` draws a sharp sheet into its own smaller target, then
   composites with the sheet composite pipelines. World: drawn into the texture's corner via
   viewport (`worldScale`, eased by 1 − sheetsShow); shader samples at pos·scale/size.
-  `diveWorldSheetResolution` is taken but has no effect yet (the world's sheets share its pass).
+  `diveWorldSheetResolution`: inner sheets drawn into `scaledSheetTargets[100]`, then
+  composited at the start of the world pass (untinted only).
 - Perf box: short/long view (More/Less), Hide into a glyph (UserDefaults `perfFolded`,
   `perfVerbose`), dive %, P from any app window; Space pauses (`RainRenderer.paused`, clock
   eased over 0.5 s in `rainClock()`), View › Space Pauses the Rain.

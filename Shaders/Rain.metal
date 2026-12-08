@@ -1481,7 +1481,7 @@ vertex ScreenVaryings screenVertex(uint vertexID [[vertex_id]]) {
     return out;
 }
 
-fragment float4 diveMaskFragment(ScreenVaryings in [[stage_in]],
+fragment float4 diveMaskFragment(RainVaryings in [[stage_in]],
                                  constant RainUniforms &u [[buffer(0)]],
                                  texture2d<float> symbolState [[texture(1)]],
                                  texture2d<float> glyphMSDF [[texture(3)]],

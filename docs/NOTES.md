@@ -1360,11 +1360,12 @@ capture (600 frames each, wall time):
 - **The one-glyph mask** (`diveGlyphMask`). Before the world behind the chosen
   glyph is drawn, the chosen glyph alone is drawn into a small two-channel
   mask inside its own cell; the world then skips every pixel outside the
-  strokes, where it is never seen. 10.7 s → 10.0 s mid-dive, the picture the
-  same to the bit. The web also has the sheets behind skip what the strokes
-  cover wholly; here that changed the picture slightly (the main rain's
-  covering is not quite whole at the stroke edges) and saved under 1%, so it
-  is left out.
+  strokes, where it is never seen; and the sheets behind skip what the strokes
+  cover wholly. 10.7 s → 10.0 s mid-dive with Stop in a dive, about 3% from
+  the mask alone; the picture the same. The mask is the main rain drawn once
+  more with its own vertex shader: a first try with a screen pass worked its
+  coordinates out slightly differently, and late in a dive (front rain off)
+  whole strokes were masked out and the world went missing there.
 - **Stop in a dive** (`diveSheetsStop`, 3%). Late in a dive the chosen glyph
   covers nearly the whole screen; once less than this share can still show
   the sheets behind, they fade out over half a second and are not drawn.
@@ -1373,7 +1374,10 @@ capture (600 frames each, wall time):
   sheets, softer as the web's are. The world inside the glyph
   (`diveWorldResolution`) drawn small into a corner of its texture, eased to
   full as the glyph fills the screen: within the noise here, since the mask
-  and the scissor already keep the world to the glyph's few pixels.
+  and the scissor already keep the world to the glyph's few pixels; late in
+  a dive, about 3%. The world's own sheets (`diveWorldSheetResolution`) are
+  drawn first into a smaller picture of their own and laid in under the
+  world's rain: about 3% at a half. Not with the colour system on.
 - **The lean shader** (`leanShader`). The web writes each layer's fixed
   settings into its shader source; Metal's equivalent is function constants.
   The rain's two fragment functions take seven (dive, made of rain, the sheets'

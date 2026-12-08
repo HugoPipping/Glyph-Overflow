@@ -177,7 +177,8 @@ final class DiveWindow: NSObject, NSWindowDelegate {
         maskCheck = form.check("One-glyph mask", "diveGlyphMaskCheck", width: 130,
                                sameRow: true)
         maskCheck.toolTip = "The world inside the chosen glyph is drawn only where its "
-            + "strokes are, where it can be seen. The same picture, for less."
+            + "strokes are, and the sheets behind skip what they cover wholly. The same "
+            + "picture, for less."
         leanCheck = form.check("Lean shader", "leanShaderCheck", width: 130, offset: 135)
         leanCheck.toolTip = "The rain's fixed settings written into its shader as it's "
             + "made, so the code they switch off is left out: the same picture, about a "
@@ -195,8 +196,8 @@ final class DiveWindow: NSObject, NSWindowDelegate {
                + "the dive's glyph drawn at this share, eased to full as the glyph fills the "
                + "screen.")
         slider(form, "World's sheets'", "diveWorldSheetResolution", 0.1, 1, "The world's "
-               + "own sheets at this share of what they'd otherwise be (taken on the web; "
-               + "here they're drawn with the world).")
+               + "own sheets at this share of what they'd otherwise be. Not with the colour "
+               + "system on.")
 
         // --- what is seen on the way ---
         frontCheck = right.heading("The front rain", check: "on", "diveFrontCheck")
@@ -310,7 +311,7 @@ final class DiveWindow: NSObject, NSWindowDelegate {
             "diveSheetsStop": sheets,
             "sheetResolution": config.layer1On || config.layer2On,
             "sheetResolutionMiddle": config.layer1On, "sheetResolutionBack": config.layer2On,
-            "diveWorldSheetResolution": false,
+            "diveWorldSheetResolution": on && !config.anyLayerTint,
         ]
         for (key, slider) in sliders { slider.isInUse = inUse[key] ?? on }
         form.inUse([autoCheck, freezeCheck, wheelCheck, maskCheck], on)
