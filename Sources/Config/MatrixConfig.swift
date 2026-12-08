@@ -345,6 +345,8 @@ struct MatrixConfig {
     var diveWorldResolution: Double = 1
     /// The world's own sheets at this share of what they'd otherwise be.
     var diveWorldSheetResolution: Double = 1
+    /// Space pauses the rain and sets it going again (deep-matrix's spacePauses).
+    var spacePauses = true
     /// The faux 3D sheets' glyphs open onto rain as they grow in the dive.
     var diveSheetRain1 = true
     var diveSheetRain2 = true

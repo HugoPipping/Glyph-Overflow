@@ -258,6 +258,7 @@ enum ConfigParams {
         t["diveAutoSlowTo"] = number("diveAutoSlowTo") { c, v in c.diveAutoSlowTo = v }
         t["diveWheelSmooth"] = flag("diveWheelSmooth") { c, v in c.diveWheelSmooth = v }
         t["diveWheelGlide"] = number("diveWheelGlide") { c, v in c.diveWheelGlide = v }
+        t["spacePauses"] = flag("spacePauses") { c, v in c.spacePauses = v }
         t["diveGlyphMask"] = flag("diveGlyphMask") { c, v in c.diveGlyphMask = v }
         t["diveSheetsStop"] = number("diveSheetsStop", lo: 0) { c, v in c.diveSheetsStop = v }
         t["sheetResolution"] = number("sheetResolution", lo: 0.1, hi: 1) { c, v in c.sheetResolution = v }
@@ -785,7 +786,7 @@ enum ConfigParams {
         "diveSheetParallax", "diveFreeze", "diveFreezeSize", "diveFront", "diveFrontFadeStart",
         "diveFrontFadeLength", "diveFrontLinger", "diveInnerAt", "diveColourFrom", "diveColourTo",
         "diveGlowFade", "diveAutoSlow", "diveAutoSlowFrom", "diveAutoSlowTo", "diveWheelSmooth",
-        "diveWheelGlide", "diveGlyphMask", "diveSheetsStop", "sheetResolution", "sheetResolutionMiddle",
+        "diveWheelGlide", "diveGlyphMask", "diveSheetsStop", "spacePauses", "sheetResolution", "sheetResolutionMiddle",
         "sheetResolutionBack", "diveWorldResolution", "diveWorldSheetResolution", "diveSheetRain1", "diveSheetRain2", "diveSheetOpenAt", "diveSheetColumns",
         "madeOfRain", "madeColumns", "madeOwn", "madeSpeed", "madeBright",
         "layer0Rain", "layer0Columns", "layer0Own", "crtRasterDive", "crtScanlineDiveStrength",

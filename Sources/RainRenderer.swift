@@ -1474,7 +1474,39 @@ final class RainRenderer {
 
     func resetClock() {
         startTime = CACurrentMediaTime()
+        clock = nil
         tick = 0
+    }
+
+    // MARK: - Space pauses the rain (deep-matrix's spacePauses, 8 Dec)
+
+    /// Paused, for every renderer, and outlasting one made afresh for a
+    /// changed setting.
+    static var paused = false
+    /// How long the easing to a stop, and back up, takes, in seconds.
+    static let pauseEase = 0.5
+    private var clock: Double?
+    private var clockWall: CFTimeInterval = 0
+    private var clockRate = 1.0
+
+    /// The rain's clock: wall time since the start, slowed to a standstill
+    /// over half a second while paused, and back up.
+    private func rainClock() -> Double {
+        let wall = CACurrentMediaTime()
+        guard var c = clock else {
+            clock = wall - startTime
+            clockWall = wall
+            return clock!
+        }
+        let dt = max(0, min(0.25, wall - clockWall))
+        clockWall = wall
+        let target = Self.paused ? 0.0 : 1.0
+        let step = dt / Self.pauseEase
+        clockRate = target > clockRate ? min(target, clockRate + step)
+            : max(target, clockRate - step)
+        c += dt * clockRate
+        clock = c
+        return c
     }
 
     // MARK: - Per-frame
@@ -2913,6 +2945,7 @@ final class RainRenderer {
         n.through = diving && diveFrame.through
         n.zoom = diveFrame.za
         n.arrivals = dive.arrivals
+        n.progress = dive.progress
         if diving, !n.through, diveFrame.open > 0 {
             if let b = diveFrame.pickBox {
                 let k = Double(outputWidth) / Double(max(1, drawable.width))
@@ -3395,7 +3428,7 @@ final class RainRenderer {
 
         let commandBuffer = encode(into: drawable.texture,
                                    commandBuffer: firstBuffer,
-                                   time: Float(CACurrentMediaTime() - startTime))
+                                   time: Float(rainClock()))
 
         if let timed {
             let now = CACurrentMediaTime()

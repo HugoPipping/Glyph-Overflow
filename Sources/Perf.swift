@@ -46,6 +46,8 @@ final class PerfProbe {
         var through = false
         var zoom = 1.0
         var arrivals = 0
+        /// How far into the dive, 0 to 1.
+        var progress = 0.0
     }
 
     /// What doesn't change from frame to frame: set when a renderer is made.
@@ -457,6 +459,12 @@ final class PerfOverlay: NSView {
     private let status = NSTextField(labelWithString: "")
     private var record: NSButton!
     private var needsRecording: [NSButton] = []
+    private var more: NSButton!
+    /// The glyph the box folds into (Hide), and the long view (More): both
+    /// kept for next time, as on the web.
+    private var glyph: NSButton!
+    private(set) var isFolded = UserDefaults.standard.bool(forKey: "perfFolded")
+    private var isVerbose = UserDefaults.standard.bool(forKey: "perfVerbose")
     private var timer: Timer?
     private var flash: (text: String, until: Double)?
     private let probe = PerfProbe.shared
@@ -484,6 +492,46 @@ final class PerfOverlay: NSView {
             button("Copy all", #selector(copyAll), "Copies the summary and every frame recorded"),
             button("Save…", #selector(save), "Saves the summary and every frame as a text file"),
         ]
+        more = button("More", #selector(toggleVerbose),
+                      "Every figure; Less goes back to the short view")
+        _ = button("Hide", #selector(fold),
+                   "Folds the box into its glyph in the corner; click the glyph, or press P, "
+                   + "to bring it back")
+        glyph = NSButton(image: Self.glyphImage(), target: self, action: #selector(unfoldClicked))
+        glyph.isBordered = false
+        glyph.toolTip = "Shows the performance box (P)"
+        glyph.frame = NSRect(x: 6, y: 6, width: 22, height: 22)
+        addSubview(glyph)
+    }
+
+    /// The numbers sign the box folds into: three bars on a line.
+    private static func glyphImage() -> NSImage {
+        let image = NSImage(size: NSSize(width: 22, height: 22), flipped: true) { r in
+            NSColor.white.setFill()
+            for (i, h) in [0.4, 0.62, 0.28].enumerated() {
+                NSRect(x: (0.17 + Double(i) * 0.25) * r.width, y: (0.82 - h) * r.height,
+                       width: 0.16 * r.width, height: h * r.height).fill()
+            }
+            NSRect(x: 0.1 * r.width, y: 0.82 * r.height, width: 0.8 * r.width,
+                   height: 0.07 * r.height).fill()
+            return true
+        }
+        image.isTemplate = true
+        return image
+    }
+
+    @objc private func fold() { setFolded(true) }
+    @objc private func unfoldClicked() { setFolded(false) }
+    func setFolded(_ on: Bool) {
+        isFolded = on
+        UserDefaults.standard.set(on, forKey: "perfFolded")
+        refresh()
+    }
+
+    @objc private func toggleVerbose() {
+        isVerbose.toggle()
+        UserDefaults.standard.set(isVerbose, forKey: "perfVerbose")
+        refresh()
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -532,6 +580,7 @@ final class PerfOverlay: NSView {
         status.textColor = tint.withAlphaComponent(0.75)
         layer?.borderColor = tint.withAlphaComponent(0.45).cgColor
         for b in buttons { b.contentTintColor = tint }
+        glyph?.contentTintColor = tint
     }
 
     private func place() {
@@ -568,11 +617,21 @@ final class PerfOverlay: NSView {
         let n = s?.note ?? PerfProbe.Note()
         let pad = { (s: String) in Self.pad(s) }
         var lines: [String] = []
+        let divePct = pad("dive") + (n.diving
+            ? (n.through ? "through" : String(format: "%.0f %%", 100 * n.progress)) : "–")
         if let s {
             lines.append(String(format: "%.0f fps   1%% low %.0f", s.fps, s.low)
                 + (a.fps < 60 ? "   (capped at \(Int(a.fps)))" : ""))
             lines.append(pad("frame") + "\(Self.ms(s.frame)) · worst \(Self.ms(s.worst))")
             lines.append(pad("app work") + "\(Self.ms(s.work)) · worst \(Self.ms(s.workWorst))")
+        } else {
+            lines.append("– fps")
+        }
+        lines.append(divePct)
+        if !isVerbose {
+            // The short view: the figures that matter most, and the drawn size.
+            lines.append(pad("drawn") + "\(n.rain.x) × \(n.rain.y) px")
+        } else if let s {
             if let gpu = s.gpu {
                 let total = gpu.values.reduce(0, +)
                 lines.append(pad("gpu time") + Self.ms(total))
@@ -582,9 +641,8 @@ final class PerfOverlay: NSView {
             } else {
                 lines.append(pad("gpu time") + "measuring…")
             }
-        } else {
-            lines.append("– fps")
         }
+        if isVerbose {
         lines.append(pad("gpu") + a.gpu)
         lines.append(pad("drawable") + "\(n.drawable.x) × \(n.drawable.y) px")
         lines.append(pad("drawn") + "\(n.rain.x) × \(n.rain.y) px (resolution "
@@ -595,10 +653,12 @@ final class PerfOverlay: NSView {
             var dive = (n.through ? "through" : "in") + " · zoom " + String(format: "%.2f", n.zoom)
                 + " · arrivals \(n.arrivals)"
             if let w = n.world { dive += " · world \(w.x) × \(w.y) px" }
-            lines.append(pad("dive") + dive)
+            lines.append(pad("  dive") + dive)
         } else {
-            lines.append(pad("dive") + (n.arrivals > 0 ? "resting · arrivals \(n.arrivals)" : "–"))
+            lines.append(pad("  dive") + (n.arrivals > 0 ? "resting · arrivals \(n.arrivals)" : "–"))
         }
+        }
+        more.title = isVerbose ? "Less" : "More"
         stats.stringValue = lines.joined(separator: "\n")
 
         let rec = probe.recording
@@ -613,13 +673,23 @@ final class PerfOverlay: NSView {
             status.stringValue = String(format: "recorded %.1f s · %d frames",
                                         (last.end ?? now) - last.start, last.frames.count)
         } else {
-            status.stringValue = "P hides this · R records"
+            status.stringValue = "P hides this · R records · Space pauses"
         }
         for b in needsRecording { b.isEnabled = rec != nil || probe.lastRecording != nil }
         layoutBox()
     }
 
     private func layoutBox() {
+        // Folded: only the glyph shows.
+        for v in [stats, status] as [NSView] + buttons { v.isHidden = isFolded }
+        glyph.isHidden = !isFolded
+        layer?.backgroundColor = NSColor(white: 0, alpha: isFolded ? 0.5 : 0.78).cgColor
+        if isFolded {
+            let size = NSSize(width: 34, height: 34)
+            if frame.size != size { setFrameSize(size) }
+            place()
+            return
+        }
         let pad: CGFloat = 10
         let w = Self.width - 2 * pad
         stats.preferredMaxLayoutWidth = w

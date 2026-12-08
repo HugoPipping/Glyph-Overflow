@@ -495,7 +495,7 @@ final class DiveView {
         return path.length
     }
 
-    private var progress: Double { dive?.u ?? 0 }
+    var progress: Double { dive?.u ?? 0 }
     private func zoom() -> Double {
         guard let dive else { return 1 }
         return min(1e9, exp(at(dive.path, dive.u).la))

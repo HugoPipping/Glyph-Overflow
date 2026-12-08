@@ -19,6 +19,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var doubleClickItem: NSMenuItem!
     private let perf = PerfOverlay()
     private var perfItem: NSMenuItem!
+    private var spaceItem: NSMenuItem!
     private var cornerItems: [NSMenuItem] = []
     private var inputMonitor: Any?
 
@@ -98,13 +99,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private func perfInput(_ event: NSEvent) -> NSEvent? {
         let probe = PerfProbe.shared
+        // P works in any of the app's windows, settings open or not (as on
+        // the web); the rest only over the rain.
+        if event.type == .keyDown, event.window !== window,
+           event.modifierFlags.intersection([.command, .control, .option]).isEmpty,
+           !(event.window?.firstResponder is NSText),
+           event.charactersIgnoringModifiers?.lowercased() == "p" {
+            pressedP()
+            return nil
+        }
         guard event.window === window else { return event }
         if event.type == .keyDown {
             let held = event.modifierFlags.intersection([.command, .control, .option])
             let typing = window.firstResponder is NSText
             if held.isEmpty, !typing, let key = event.charactersIgnoringModifiers?.lowercased() {
                 if key == "p" {
-                    setPerf(shown: !perf.isShown)
+                    pressedP()
+                    return nil
+                }
+                if key == " ", Settings.shared.effectiveConfig.spacePauses {
+                    if !event.isARepeat { RainRenderer.paused.toggle() }
+                    if probe.recording != nil {
+                        probe.event("pause", RainRenderer.paused ? "on" : "off")
+                    }
                     return nil
                 }
                 if key == "r", perf.isShown {
@@ -142,6 +159,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     @objc private func settingsChangedForPerf() {
         PerfProbe.shared.settingsChanged(link: Settings.shared.queryString)
+        updatePerfItems()
     }
 
     private func setPerf(shown: Bool) {
@@ -157,6 +175,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     @objc private func togglePerf() { setPerf(shown: !perf.isShown) }
 
+    /// P: hides the box; folded into its glyph, or hidden, opens it out.
+    private func pressedP() {
+        if perf.isShown && !perf.isFolded {
+            setPerf(shown: false)
+        } else {
+            perf.setFolded(false)
+            setPerf(shown: true)
+        }
+    }
+
     @objc private func choosePerfCorner(_ item: NSMenuItem) {
         guard let corner = item.representedObject as? String,
               let c = PerfOverlay.Corner(rawValue: corner) else { return }
@@ -165,8 +193,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         updatePerfItems()
     }
 
+    @objc private func toggleSpacePauses() {
+        let on = !Settings.shared.effectiveConfig.spacePauses
+        Settings.shared.set("spacePauses", on ? nil : "false")
+        if !on { RainRenderer.paused = false }
+        updatePerfItems()
+    }
+
     private func updatePerfItems() {
         perfItem?.state = perf.isShown ? .on : .off
+        spaceItem?.state = Settings.shared.effectiveConfig.spacePauses ? .on : .off
         for item in cornerItems {
             item.state = (item.representedObject as? String) == perf.corner.rawValue ? .on : .off
         }
@@ -344,6 +380,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         wallpaperItem.toolTip = "Draw the rain behind your icons, on every display"
 
         viewMenu.addItem(.separator())
+        spaceItem = viewMenu.addItem(withTitle: "Space Pauses the Rain",
+                                     action: #selector(toggleSpacePauses), keyEquivalent: "")
+        spaceItem.target = self
+        spaceItem.toolTip = "Space stops the rain, easing it to a standstill over half a "
+            + "second, and sets it going again: handy for looking at a moment closely"
         perfItem = viewMenu.addItem(withTitle: "Performance Box (P)",
                                     action: #selector(togglePerf), keyEquivalent: "")
         perfItem.target = self
