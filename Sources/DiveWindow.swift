@@ -45,7 +45,7 @@ final class DiveWindow: NSObject, NSWindowDelegate {
     }
 
     static let width: CGFloat = 1080
-    static let height: CGFloat = 1000
+    static let height: CGFloat = 960
 
     override init() {
         window = EditableSheetWindow(
@@ -171,13 +171,6 @@ final class DiveWindow: NSObject, NSWindowDelegate {
         slider(form, "Back to speed at", "diveAutoSlowTo", 0, 2, "And where it is back to "
                + "speed.")
 
-        form.gap()
-        form.heading("The wheel")
-        wheelCheck = form.check("Glides", "diveWheelSmoothCheck", width: 260)
-        wheelCheck.toolTip = "A mouse wheel's steps glide in rather than jumping. A "
-            + "trackpad's scrolling is smooth already."
-        slider(form, "Glide (s)", "diveWheelGlide", 0.02, 1, "How long a step takes to "
-               + "glide in.")
 
         form.gap()
         form.heading("What it costs")
@@ -268,6 +261,13 @@ final class DiveWindow: NSObject, NSWindowDelegate {
                + "across one of its glyphs.")
         slider(right, "Own colour", "layer0Own", 0, 1, "How much of their own colour its "
                + "glyphs keep under the rain in them.")
+        right.gap()
+        right.heading("The wheel")
+        wheelCheck = right.check("Glides", "diveWheelSmoothCheck", width: 260)
+        wheelCheck.toolTip = "A mouse wheel's steps glide in rather than jumping. A "
+            + "trackpad's scrolling is smooth already."
+        slider(right, "Glide (s)", "diveWheelGlide", 0.02, 1, "How long a step takes to "
+               + "glide in.")
     }
 
     func reload() {
