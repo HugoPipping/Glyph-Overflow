@@ -114,6 +114,9 @@ final class DiveView {
         var zIn, tauIn, start, rate, rise, lbIn, rest, settle, slope, length: Double
         var steady: Bool
         var blend: Blend?
+        /// Hurried on to carry straight on into the next glyph picked early:
+        /// from where, and over how much of the path.
+        var hurry: (tau0: Double, span: Double)?
     }
 
     struct Where {
@@ -159,6 +162,11 @@ final class DiveView {
         /// Backed out into, rather than picked.
         var isBack = false
         var lastAt: SIMD2<Double>?
+        /// The point of the glyph aimed at.
+        var spot: GlyphShape.Spot?
+        /// The next glyph, picked early in the rain behind: its point there, in
+        /// that rain's own grid.
+        var next: SIMD2<Double>?
 
         init(id: Int, pick: SIMD2<Int>, anchor: SIMD2<Double>, from: SIMD2<Double>,
              tau0: Double, snap: Double, path: Path, u: Double, aimed: Bool, began: Double,
@@ -197,12 +205,20 @@ final class DiveView {
             d.letter = letter
             d.isBack = isBack
             d.lastAt = lastAt
+            d.spot = spot
+            d.next = next
             return d
         }
     }
 
     struct Flight {
         var steady: Bool
+        /// A click's dive hurrying on into the next glyph picked early: the
+        /// pace and acceleration it had, and the pace it rises to.
+        var carry = false
+        var r0 = 0.0
+        var a0 = 0.0
+        var r1 = 0.0
         var from = 0.0
         var t = 0.0
         var duration = 0.0
@@ -434,7 +450,7 @@ final class DiveView {
             : min(3 * rest, max(rest, 2 * rest * max(0.1, settings.settle)))
         return Path(zIn: zIn, tauIn: tauIn, start: start, rate: rate, rise: rise, lbIn: lbIn,
                     rest: rest, settle: settle, slope: settle / rest, length: tauIn + settle,
-                    steady: steady, blend: nil)
+                    steady: steady, blend: nil, hurry: nil)
     }
 
     private func at(_ path: Path, _ u: Double) -> Where {
@@ -448,8 +464,18 @@ final class DiveView {
                          through: false, tau: tau)
         }
         let x = (tau - path.tauIn) / path.settle
-        let f = path.steady ? x
+        var f = path.steady ? x
             : (x * x * x - 2 * x * x + x) * path.slope + (-2 * x * x * x + 3 * x * x)
+        // Hurried on to carry straight on into the next glyph: instead of
+        // easing to a stop, it arrives at the rate it went through at (a cubic,
+        // slowing a little between), taken over from the easing with no jolt
+        // (all at once, if it's not through yet).
+        if let h = path.hurry, !path.steady {
+            let on = (x * x * x - 2 * x * x + x) * path.slope + (-2 * x * x * x + 3 * x * x)
+                + (x * x * x - x * x) * path.slope
+            let w = h.tau0 <= path.tauIn ? 1 : Self.smoother(h.tau0, h.tau0 + h.span, tau)
+            f += (on - f) * w
+        }
         return Where(la: .infinity, lb: path.lbIn + path.rest * f, through: true, tau: tau)
     }
 
@@ -618,7 +644,14 @@ final class DiveView {
             gw.x > Double(c.x) - e && gw.x < Double(c.x + 1) + e
                 && gw.y > Double(c.y) - e && gw.y < Double(c.y + 1) + e
         }
-        if let dive, within(dive.pick) || within(dive.pointed) { return false }
+        if let dive, !dive.onward, within(dive.pick) || within(dive.pointed) {
+            // (Pointed at again: it steers to the allowed point of the glyph
+            // nearest there.)
+            if within(dive.pick) {
+                steer(gw - SIMD2(Double(dive.pick.x), Double(dive.pick.y)))
+            }
+            return false
+        }
         let previous = dive
         let tau = dive.map { at_($0).tau } ?? 0
         let anchor = offsetOf(at)
@@ -679,11 +712,14 @@ final class DiveView {
             }
             let local = SIMD2(min(1, max(0, g.x - Double(best.cell.x))),
                               min(1, max(0, g.y - Double(best.cell.y))))
-            self.aimInto(picked, best.cell, best.info, local)
+            // (A glyph clicked is first gone through near its upper middle, on
+            // the side clicked.)
+            self.aimInto(picked, best.cell, best.info, local, first: true)
         }
     }
 
-    private func aimInto(_ d: Dive, _ cell: SIMD2<Int>, _ info: CellInfo, _ near: SIMD2<Double>) {
+    private func aimInto(_ d: Dive, _ cell: SIMD2<Int>, _ info: CellInfo, _ near: SIMD2<Double>,
+                         first: Bool = false) {
         guard let shape = info.shape else { return }
         let w = at_(d)
         d.pick = cell
@@ -693,8 +729,9 @@ final class DiveView {
         d.letter = info.letter
         d.aimed = true
         chosenTint = info.tint
-        let p = shape.nearestPoint(to: near)
-        let point = SIMD2(Double(cell.x), Double(cell.y)) + p
+        let spot = first ? shape.firstPoint(x: near.x) : shape.nearestPoint(to: near)
+        d.spot = spot
+        let point = SIMD2(Double(cell.x), Double(cell.y)) + spot.at
         if w.through {
             d.aim = unwarp(point, near: d.aim)
             d.from = d.aim
@@ -706,7 +743,9 @@ final class DiveView {
         d.from = aimOf(d, w.tau)
         d.tau0 = w.tau
         d.aim = unwarp(point, near: d.from)
-        let edge = shape.depth / warpScale(d.aim)
+        // (As deep as the point aimed at is: a floating bar's may be less than
+        // the glyph's deepest.)
+        let edge = spot.depth / warpScale(d.aim)
         d.path = d.glide ? plan(edge, .zero, w.tau, d.steady)
             : planFor(edge, d.anchor, w.tau, d.steady, d.c0)
         d.snap = max(0.05, settings.snap) * d.path.tauIn
@@ -753,7 +792,9 @@ final class DiveView {
             r -= c.weight
             if r <= 0 { picked = c; break }
         }
-        let p = picked.info.shape!.nearestPoint(to: SIMD2(0.5, 0.5))
+        // Pointed at its first point: near its upper middle, in the middle of
+        // the deepest there.
+        let p = picked.info.shape!.firstPoint(x: 0.5).at
         let point = unwarp(SIMD2(Double(picked.cell.x), Double(picked.cell.y)) + p, near: view.x)
         return Known(cell: picked.cell, info: picked.info, at: vuvOf((point - view.x) * view.za))
     }
@@ -817,17 +858,19 @@ final class DiveView {
             if fade.to > dive.path.length { glowOn = (fade, dive.path.length, max(0, dive.raw)) }
             let kept = dive.copy()
             kept.isBack = true
+            kept.next = nil
             back.append((seedA, kept))
             if back.count > 40 { back.removeFirst() }
         }
+        let next = dive?.next
         pending = .arrive
         seedA = seedB
         seedB = nextSeed
         nextSeed += 1
         reseedB = true
         shiftA = 0
-        var steady = flight?.steady == true ? flight : nil
-        if steady != nil, let dive, steady!.cross == nil {
+        var steady = flight?.steady == true || flight?.carry == true ? flight : nil
+        if steady?.steady == true, let dive, steady!.cross == nil {
             steady!.cross = (dive.path.length / dive.path.tauIn, dive.path.tauIn)
         }
         arrivedAt = now
@@ -845,6 +888,7 @@ final class DiveView {
                          aimed: true, began: now, steady: true, glide: true, carrying: false)
             nextId += 1
             d.onward = true
+            d.next = next
             dive = d
             reseedB = true
             flight = steady
@@ -890,8 +934,12 @@ final class DiveView {
 
     private func fly(_ motion: (Double, Double) = (0, 0)) {
         let left = 1 - progress
-        let duration = 4 / max(0.05, settings.speed) * left
-        let scale = dive == nil ? 0 : duration / max(1e-6, left * dive!.path.length)
+        // (Set off quicker than the easing can start at, it's over sooner, so
+        // it needn't slow at once.)
+        let span = dive == nil ? 0 : max(1e-6, left * dive!.path.length)
+        let duration = min(4 / max(0.05, settings.speed) * left,
+                           motion.0 > 0 ? 2.5 * span / motion.0 : .infinity)
+        let scale = dive == nil ? 0 : duration / span
         let m = max(0, min(2.5, motion.0 * scale))
         var a = motion.1 * scale * duration
         var i = 0
@@ -924,6 +972,9 @@ final class DiveView {
     }
 
     private func flightMotion() -> (Double, Double) {
+        if let flight, flight.carry {
+            return (carryRate(flight), (carryRate(flight, flight.t + 1e-4) - carryRate(flight)) / 1e-4)
+        }
         guard let flight, !flight.steady, let dive else { return (0, 0) }
         let T = max(0.01, flight.duration)
         let s = min(1, flight.t / T)
@@ -996,6 +1047,7 @@ final class DiveView {
     /// into it at its own pace and carries on from there.
     func tap(at: SIMD2<Double>, touch: Bool = false) {
         guard settings.on else { return }
+        if pickNext(at) { return }
         if settings.auto {
             let moving = flight?.steady == true && dive != nil
             pickAt(at, steady: true, glide: true, touch: touch)
@@ -1025,6 +1077,12 @@ final class DiveView {
     }
 
     private func zoomNow(at: SIMD2<Double>, _ k: Double) {
+        // (While a click's dive hurries on into the next glyph it picked,
+        // zooming in moves the point picked, instead of the dive.)
+        if k > 1, let dive, flight?.carry == true {
+            if dive.next != nil, early { dive.next = behindAt(at) }
+            return
+        }
         flight = nil
         restUntil = now + 4
         if dive == nil {
@@ -1036,6 +1094,111 @@ final class DiveView {
         guard let d = dive else { return }
         d.lastAt = at
         setProgress(d.u + log(k) / d.path.length)
+    }
+
+    // MARK: Steering, and picking the next glyph early
+
+    /// Steering (Hugo, 8 Dec 2026): the glyph dived into, clicked again (or
+    /// scrolled or pinched over at another point of it), turns the dive to its
+    /// allowed point nearest there, as smoothly as a turn to another glyph. Only
+    /// while the glyph is aimed, and still fits on the screen: from when the
+    /// next can be picked early, a click on it picks in the rain behind instead.
+    private func steer(_ near: SIMD2<Double>) {
+        guard let d = dive, let glyph = d.glyph, d.aimed, !d.onward, !early else { return }
+        let w = at_(d)
+        if w.through || w.tau > 0.8 * tauInAt(d.path, w.tau) { return }
+        if glyph.nearestPoint(to: near) == d.spot { return }
+        let info = CellInfo(lit: 1, raw: d.raw, shape: glyph, fixed: d.letter == nil,
+                            symbol: d.symbol, letter: d.letter, tint: chosenTint)
+        aimInto(d, d.pick, info, near)
+    }
+
+    /// Picking the next glyph before arriving (Hugo, 8 Dec 2026): once the
+    /// rain behind can be seen (past the front rain) and the chosen glyph fills
+    /// at least `earlyShare` of the screen across or up, as last drawn, a click
+    /// (or scroll or pinch) on the chosen glyph, or anywhere once through,
+    /// picks the glyph of the rain behind there. That rain becomes the main
+    /// rain on arriving, so the point is kept in its grid, the dive hurries on
+    /// to arrive (a click's; the auto-dive keeps its pace) and carries straight
+    /// on into it, as the auto-dive carries on into its next.
+    private static let earlyShare = 0.7
+    private var earlyNow = false
+    private var early: Bool { dive != nil && earlyNow }
+
+    /// The point of the rain behind the glyph at a point of the screen (vUV),
+    /// in its own grid, flat: home + (offset − aim on the screen) / its zoom.
+    private func behindAt(_ at: SIMD2<Double>) -> SIMD2<Double> {
+        let view = camera()
+        let zb = exp(view.where_.lb)
+        return home + (offsetOf(at) - view.onScreen) / zb
+    }
+
+    /// Where a point of the main rain's grid (flat) is on the screen now (vUV).
+    private func screenOf(_ g: SIMD2<Double>) -> SIMD2<Double> {
+        let view = camera()
+        return vuvOf((g - view.x) * view.za)
+    }
+
+    private func onPick(_ at: SIMD2<Double>) -> Bool {
+        guard let dive, let g = gridAt(at) else { return false }
+        return floorCell(warp(g)) == dive.pick
+    }
+
+    private func pickNext(_ at: SIMD2<Double>) -> Bool {
+        guard early, settings.on, let dive else { return false }
+        if !at_(dive).through && !onPick(at) { return false }
+        dive.next = behindAt(at)
+        if flight?.steady != true { hurry() }
+        return true
+    }
+
+    /// A click's dive hurrying on to arrive, from the pace and acceleration it
+    /// had, rising with no jolt over `rise` seconds to a pace that arrives
+    /// within about `hurryTime` seconds (or the pace it had, if quicker), and
+    /// kept to arrive: carried on past it into the next.
+    private static let rise = 0.25
+    private static let hurryTime = 0.6
+
+    private func hurry() {
+        guard let dive, flight?.carry != true else { return }
+        let (r0, a0) = flight == nil ? (0, 0) : flightMotion()
+        let left = (1 - dive.u) * dive.path.length
+        let tau = at_(dive).tau
+        dive.path.hurry = (tau, max(1e-3, 0.5 * (dive.path.length - tau)))
+        flight = Flight(steady: false, carry: true, r0: r0, a0: a0,
+                        r1: max(r0, left / Self.hurryTime, steadyRate()))
+    }
+
+    /// The hurrying pace (in the path's time a second).
+    private func carryRate(_ f: Flight, _ t: Double? = nil) -> Double {
+        let x = min(1, (t ?? f.t) / Self.rise)
+        return f.r0 + f.a0 * Self.rise * x * (1 - x) * (1 - x) * (1 - x)
+            + (f.r1 - f.r0) * Self.smoother(0, 1, x)
+    }
+
+    /// Flying on into a new rain, the glyph to turn toward: the one picked
+    /// early, or the auto-dive's own; looked for every frame till one's found
+    /// (the first look after arriving can come back dark, the frame the rain
+    /// is handed over). A click's flight takes over from the hurry once it's
+    /// picked.
+    private func lookOnward() {
+        guard let carrying = dive, carrying.onward, !carrying.looking else { return }
+        carrying.looking = true
+        askCells { [weak self] in
+            guard let self, self.dive === carrying else { return }
+            carrying.looking = false
+            let next = carrying.next
+            carrying.next = nil
+            let steady = self.flight?.steady == true
+            if let next {
+                self.pickAt(self.screenOf(next), steady: steady, glide: true, touch: true)
+                return
+            }
+            if let chosen = self.choose(),
+               self.pickAt(chosen.at, known: chosen, steady: steady, glide: true) {
+                carrying.onward = false
+            }
+        }
     }
 
     // MARK: Each frame
@@ -1127,7 +1290,14 @@ final class DiveView {
             if all { glideLeft = 0 }
             if k != 0 { zoomNow(at: glideAt, exp(k)) }
         }
-        if var f = flight, f.steady, let d = dive {
+        if var f = flight, f.carry, let d = dive {
+            // A click's dive hurrying on into the next glyph picked early.
+            let rate = carryRate(f)
+            f.t += dt
+            flight = f
+            setProgress((at_(d).tau + rate * dt) / d.path.length)
+            lookOnward()
+        } else if var f = flight, f.steady, let d = dive {
             let step = steadyRate() * slowing(f) * dt
             if var cross = f.cross {
                 cross.q += step / cross.tauIn
@@ -1135,25 +1305,17 @@ final class DiveView {
                 flight = f
             }
             setProgress((at_(d).tau + step) / d.path.length)
-            // Carrying on into a new rain, it looks for the glyph to turn
-            // toward, every frame till it finds one.
-            if let carrying = dive, carrying.onward, !carrying.looking {
-                carrying.looking = true
-                askCells { [weak self] in
-                    guard let self, self.dive === carrying else { return }
-                    carrying.looking = false
-                    if let chosen = self.choose(),
-                       self.pickAt(chosen.at, known: chosen, steady: true, glide: true) {
-                        carrying.onward = false
-                    }
-                }
-            }
+            // Carrying on into a new rain, it looks for the glyph to turn toward.
+            lookOnward()
         } else if var f = flight, dive != nil, !aiming() {
             f.t += dt
             flight = f
             let t = min(1, f.t / max(0.01, f.duration))
             setProgress(t >= 1 ? 1 : f.from + (1 - f.from) * eased(f.m, f.a, t))
             if flight != nil, t >= 1 { flight = nil }
+            // (Carried on into a new rain, with no glyph near the one picked
+            // early lit, it finds another.)
+            lookOnward()
         } else if settings.auto, dive == nil, now >= restUntil, !autoLookAsked {
             autoLookAsked = true
             askCells { [weak self] in
@@ -1255,9 +1417,17 @@ final class DiveView {
         /// (x, y, width, height): the only place the world behind it shows
         /// until it is gone through. Nil for all of it (through, or polar).
         var pickBox: SIMD4<Double>?
+        /// How much of the screen the sheets behind can still be seen in.
+        var sheetsShow = 1.0
     }
 
+    /// The grid the screen is sampled on for how much of it the sheets behind
+    /// can still be seen in.
+    private static let showColumns = 24
+    private static let showRows = 14
+
     func frame() -> Frame {
+        earlyNow = false
         var f = Frame()
         f.home = home
         f.centre = home
@@ -1325,16 +1495,57 @@ final class DiveView {
         f.rasterZoom = f.za
         f.rasterShift = moved - 0.5
         f.rasterShare = w.through ? 0 : settings.front ? 1 - f.inner : f.fill
-        if !w.through, !geo.polar {
+        // Where the chosen glyph's cell is on the screen: its edges followed
+        // round the polar curve, a few points each.
+        var share = 0.0
+        if !w.through {
             var lo = SIMD2<Double>(.infinity, .infinity), hi = -lo
-            for corner in [SIMD2(0.0, 0.0), SIMD2(1.0, 0.0), SIMD2(0.0, 1.0), SIMD2(1.0, 1.0)] {
-                let c = SIMD2(Double(dive.pick.x), Double(dive.pick.y)) + corner
-                let v = vuvOf((c - view.x) * f.za)
-                let px = SIMD2((v.x - 0.5) * big + geo.width / 2, (v.y - 0.5) * big + geo.height / 2)
-                lo = simd_min(lo, px)
-                hi = simd_max(hi, px)
+            let cell = SIMD2(Double(dive.pick.x), Double(dive.pick.y))
+            for i in 0...4 {
+                let t = Double(i) / 4
+                for corner in [SIMD2(t, 0), SIMD2(t, 1), SIMD2(0, t), SIMD2(1, t)] {
+                    let c = geo.polar ? unwarp(cell + corner, near: dive.aim) : cell + corner
+                    let v = vuvOf((c - view.x) * f.za)
+                    let px = SIMD2((v.x - 0.5) * big + geo.width / 2,
+                                   (v.y - 0.5) * big + geo.height / 2)
+                    lo = simd_min(lo, px)
+                    hi = simd_max(hi, px)
+                }
             }
-            f.pickBox = SIMD4(lo.x - 2, lo.y - 2, hi.x - lo.x + 4, hi.y - lo.y + 4)
+            if (lo + hi).x.isFinite, (lo + hi).y.isFinite {
+                share = max((hi.x - lo.x) / geo.width, (hi.y - lo.y) / geo.height)
+                if !geo.polar {
+                    f.pickBox = SIMD4(lo.x - 2, lo.y - 2, hi.x - lo.x + 4, hi.y - lo.y + 4)
+                }
+            }
+        }
+        // (Whether the next glyph can be picked in the rain behind: pickNext.)
+        earlyNow = !dive.onward && (w.through || (f.inner >= 0.5 && share >= Self.earlyShare))
+        // How much of the screen the faux 3D sheets behind the main rain can
+        // still be seen in: all but where the chosen glyph's strokes, opened,
+        // cover it (other glyphs counted as letting them through, so it's never
+        // less than the truth), sampled on a grid of the screen.
+        if w.through {
+            f.sheetsShow = 0
+        } else if f.open > 0, let shape = dive.glyph {
+            var covered = 0
+            let cell = SIMD2(Double(dive.pick.x), Double(dive.pick.y))
+            for j in 0..<Self.showRows {
+                for i in 0..<Self.showColumns {
+                    let at = SIMD2(0.5 + ((Double(i) + 0.5) / Double(Self.showColumns) - 0.5)
+                                    * geo.width / big,
+                                   0.5 + ((Double(j) + 0.5) / Double(Self.showRows) - 0.5)
+                                    * geo.height / big)
+                    let uv = warp(view.x + offsetOf(at) / f.za) - cell
+                    guard uv.x >= 0, uv.x < 1, uv.y >= 0, uv.y < 1 else { continue }
+                    let n = shape.size
+                    if shape.inside[min(n - 1, Int(uv.y * Double(n))) * n
+                                    + min(n - 1, Int(uv.x * Double(n)))] {
+                        covered += 1
+                    }
+                }
+            }
+            f.sheetsShow = 1 - f.open * Double(covered) / Double(Self.showColumns * Self.showRows)
         }
         if dive.glyph != nil {
             f.heldCell = dive.pick

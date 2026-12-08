@@ -164,6 +164,13 @@ struct DiveDrawUniformsSwift {
     var wash: Float = 0
     /// The chosen glyph's colour: its tint table entry and how much.
     var chosenTint = SIMD2<Float>(0, 0)
+    var maskUnused = SIMD2<Float>(0, 0)
+    /// The one-glyph mask: 1 skips where the chosen glyph covers wholly (the
+    /// sheets behind), 2 outside its strokes (the world behind it).
+    var mask: Float = 0
+    /// The sheets behind, faded out late in a dive (Stop in a dive).
+    var fadeOut: Float = 0
+    var maskPad = SIMD2<Float>(0, 0)
 }
 
 /// Must match `struct HighPassUniforms` in Rain.metal.
@@ -1118,6 +1125,11 @@ final class RainRenderer {
             crtPipeline = nil
             crtGlowPipeline = nil
         }
+        // The dive's one-glyph mask, when the dive can be on and it isn't
+        // switched off (diveGlyphMask=false).
+        diveMaskPipeline = config.diveWorks && config.diveGlyphMask
+            ? pipeline("screenVertex", "diveMaskFragment", format: .rg8Unorm) : nil
+
         if config.filmGrain > 0 {
             grainPipeline = pipeline("screenVertex", "grainFragment", format: Self.screenFormat)
             if grainPipeline == nil {
@@ -1286,6 +1298,15 @@ final class RainRenderer {
     /// shows it through the glyph's strokes; and its tint, with the tint on.
     private var diveWorld: MTLTexture?
     private var diveWorldTint: MTLTexture?
+    /// The one-glyph mask (deep-matrix's diveGlyphMask): where the chosen
+    /// glyph covers wholly (R), and where its strokes are at all (G).
+    private var diveMaskPipeline: MTLRenderPipelineState?
+    private var diveMaskTexture: MTLTexture?
+    /// The sheets behind the main rain, faded out late in a dive once its
+    /// chosen glyph leaves less of the screen than Stop in a dive to show
+    /// them in (deep-matrix's hideOuter): 1 shown, 0 gone, and where it heads.
+    private var outerShown = 1.0
+    private var outerTarget = 1.0
     /// The main rain's cells, read back for the dive to pick from.
     private var diveReadRaindrop: MTLTexture?
     private var diveReadSymbol: MTLTexture?
@@ -2267,9 +2288,13 @@ final class RainRenderer {
             rainPass.colorAttachments[1].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
         }
 
+        // (Set below, once the dive's state is known.)
+        var masked = false
+        var outerFade = 1.0
         func draw(_ layer: RainLayer, into encoder: MTLRenderCommandEncoder,
                   slice: (lo: Double, hi: Double, fade: Double)? = nil,
-                  readsWorld: Bool = true, over: DiveDrawUniformsSwift? = nil) {
+                  readsWorld: Bool = true, over: DiveDrawUniformsSwift? = nil,
+                  mask: Float = 0) {
             var u = layerUniforms(layer)
             if let slice {
                 u.sliceLo = Float(slice.lo)
@@ -2308,6 +2333,9 @@ final class RainRenderer {
             // The dive: how this sheet is seen, and the world behind the
             // chosen glyph (never while it is being drawn into).
             var dd = over ?? diveDraw(for: layer)
+            dd.mask = masked ? mask : 0
+            if isOuterSheet(layer), over == nil { dd.fadeOut = Float(1 - outerFade) }
+            encoder.setFragmentTexture(masked ? diveMaskTexture : blackTexture, index: 12)
             encoder.setFragmentBytes(&dd, length: MemoryLayout<DiveDrawUniformsSwift>.stride,
                                      index: 2)
             encoder.setFragmentTexture(glyphIndexTexture, index: 9)
@@ -2375,6 +2403,12 @@ final class RainRenderer {
         let world: [RainLayer] = innerSheets + (innerLayer.map { [$0] } ?? [])
         let frontOver = config.diveWorks && config.diveFront ? diveFrame.front : 0
         let worldW = rainWidth, worldH = rainHeight
+        hideOuterSheets(diving: diving, through: through, time: time)
+        outerFade = Self.smoothstep(outerShown)
+        // The one-glyph mask, drawn first, inside the chosen glyph's cell.
+        masked = diving && !through
+            && encodeDiveMask(width: rainWidth, height: rainHeight, target: target,
+                              front: front, commandBuffer: commandBuffer)
         if diving, !through, diveFrame.open > 0,
            let worldTexture = ensureDiveWorld(width: rainWidth, height: rainHeight) {
             let pass = MTLRenderPassDescriptor()
@@ -2409,11 +2443,11 @@ final class RainRenderer {
                     encoder.setRenderPipelineState(tinted
                         ? (covers ? rainTintCoverPipeline! : rainTintPipeline!)
                         : (covers ? rainCoverPipeline : rainPipeline))
-                    draw(layer, into: encoder, readsWorld: false)
+                    draw(layer, into: encoder, readsWorld: false, mask: 2)
                 }
                 if let over = diveOver(level: frontOver, wash: 0) {
                     encoder.setRenderPipelineState(tinted ? rainTintPipeline! : rainPipeline)
-                    draw(mainLayer, into: encoder, readsWorld: false, over: over)
+                    draw(mainLayer, into: encoder, readsWorld: false, over: over, mask: 2)
                 }
                 encoder.endEncoding()
             }
@@ -2435,6 +2469,8 @@ final class RainRenderer {
             return sharp
         }
         for layer in drawn {
+            // (The sheets behind, once they can no longer be seen: Stop in a dive.)
+            if diving, !through, isOuterSheet(layer), outerShown <= 0 { continue }
             if layer.blur <= 0 {
                 guard let encoder = openSharp() else { continue }
                 // Mid-dive the main rain's open glyphs cover what is behind.
@@ -2443,7 +2479,8 @@ final class RainRenderer {
                     ? (covers ? rainTintCoverPipeline! : rainTintPipeline!)
                     : (covers ? rainCoverPipeline : rainPipeline))
                 draw(layer, into: encoder,
-                     slice: nearBlurActive && layer.isMain ? sharpBand : nil)
+                     slice: nearBlurActive && layer.isMain ? sharpBand : nil,
+                     mask: isOuterSheet(layer) ? 1 : 0)
             } else {
                 // Cleared first, if nothing has been, so it lands on black.
                 if !cleared { _ = openSharp() }
@@ -2659,6 +2696,88 @@ final class RainRenderer {
         lastFrameTime = time
         tick += 1
         return commandBuffer
+    }
+
+    // MARK: - The dive's cost: the one-glyph mask, and Stop in a dive
+
+    private static func smoothstep(_ x: Double) -> Double {
+        let t = max(0, min(1, x))
+        return t * t * (3 - 2 * t)
+    }
+
+    /// A faux 3D sheet behind the main rain (not the world's own).
+    private func isOuterSheet(_ layer: RainLayer) -> Bool {
+        !layer.isInner && (layer.sheet == 1 || layer.sheet == 2)
+    }
+
+    /// Fades the sheets behind out once less of the screen than Stop in a
+    /// dive can still show them (the chosen glyph's strokes cover the rest),
+    /// then they're not drawn at all; back in once more than half as much
+    /// again shows, backing out. 0 draws them till through, as ever.
+    private var lastHideTime: Float?
+    private func hideOuterSheets(diving: Bool, through: Bool, time: Float) {
+        let elapsed = Double(max(0, min(0.1, time - (lastHideTime ?? time))))
+        lastHideTime = time
+        let stop = max(0, config.diveSheetsStop) / 100
+        guard diving else { outerShown = 1; outerTarget = 1; return }
+        if through || stop <= 0 {
+            outerShown = through ? 0 : 1
+            outerTarget = outerShown
+            return
+        }
+        let show = diveFrame.sheetsShow
+        if show < stop { outerTarget = 0 } else if show > stop * 1.5 { outerTarget = 1 }
+        let step = elapsed / 0.5
+        outerShown = outerTarget > outerShown ? min(outerTarget, outerShown + step)
+            : max(outerTarget, outerShown - step)
+    }
+
+    /// The one-glyph mask (deep-matrix's diveMaskAt with diveMaskGlyph): only
+    /// the chosen glyph is looked at, once, inside its own cell's box. The
+    /// sheets behind then skip what its strokes cover wholly, and the world
+    /// behind it what's outside them. False when there's none this frame.
+    private func encodeDiveMask(width: Int, height: Int, target: MTLTexture, front: Int,
+                                commandBuffer: MTLCommandBuffer) -> Bool {
+        guard let pipeline = diveMaskPipeline, diveFrame.open > 0 || config.madeOfRain,
+              diveFrame.pick.x >= 0 else { return false }
+        if diveMaskTexture?.width != width || diveMaskTexture?.height != height {
+            diveMaskTexture = makeRenderTarget(width: width, height: height, format: .rg8Unorm)
+        }
+        guard let mask = diveMaskTexture else { return false }
+        var box: MTLScissorRect?
+        if let b = diveFrame.pickBox {
+            let k = Double(width) / Double(max(1, target.width))
+            let x0 = max(0, min(width, Int(floor(b.x * k))))
+            let y0 = max(0, min(height, Int(floor(b.y * k))))
+            let x1 = max(x0, min(width, Int(ceil((b.x + b.z) * k))))
+            let y1 = max(y0, min(height, Int(ceil((b.y + b.w) * k))))
+            box = MTLScissorRect(x: x0, y: y0, width: x1 - x0, height: y1 - y0)
+        }
+        let pass = MTLRenderPassDescriptor()
+        pass.colorAttachments[0].texture = mask
+        pass.colorAttachments[0].loadAction = .clear
+        pass.colorAttachments[0].storeAction = .store
+        pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
+        guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: pass) else {
+            return false
+        }
+        if let box {
+            if box.width == 0 || box.height == 0 { encoder.endEncoding(); return true }
+            encoder.setScissorRect(box)
+        }
+        var u = layerUniforms(mainLayer)
+        var d = diveDraw(for: mainLayer)
+        encoder.setRenderPipelineState(pipeline)
+        encoder.setFragmentBytes(&u, length: MemoryLayout<RainUniforms>.stride, index: 0)
+        encoder.setFragmentBytes(&d, length: MemoryLayout<DiveDrawUniformsSwift>.stride, index: 2)
+        encoder.setFragmentTexture(mainLayer.symbol[front], index: 1)
+        encoder.setFragmentTexture(glyphMSDF, index: 3)
+        encoder.setFragmentTexture(glintMSDF, index: 4)
+        encoder.setFragmentTexture(messageMSDF, index: 7)
+        encoder.setFragmentTexture(clockMSDF, index: 8)
+        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+        encoder.endEncoding()
+        return true
     }
 
     // MARK: - The performance box's timing (Perf.swift)

@@ -331,6 +331,10 @@ struct MatrixConfig {
     /// this many seconds each.
     var diveWheelSmooth = false
     var diveWheelGlide: Double = 0.2
+    /// The dive's one-glyph mask (deep-matrix's diveGlyphMask).
+    var diveGlyphMask = true
+    /// Stop in a dive, in % of the screen (deep-matrix's diveSheetsStop).
+    var diveSheetsStop: Double = 3
     /// The faux 3D sheets' glyphs open onto rain as they grow in the dive.
     var diveSheetRain1 = true
     var diveSheetRain2 = true

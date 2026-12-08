@@ -881,6 +881,10 @@ struct DiveDrawUniforms {
     float winTime;
     float wash;         // the chosen glyph's light, washed over everything
     float2 chosenTint;  // the chosen glyph's colour: tint table entry, how much
+    float2 maskUnused;
+    float mask;         // the one-glyph mask: 1 skip where the chosen glyph covers, 2 outside its strokes
+    float fadeOut;      // the sheets behind, faded out late in a dive (Stop in a dive)
+    float2 maskPad;
 };
 
 static inline bool diveInGrid(float2 uv) {
@@ -1308,6 +1312,23 @@ static inline float4 rainLight(RainVaryings in,
     return float4(color, cover) * in.share;
 }
 
+// MARK: - The dive's one-glyph mask
+//
+// deep-matrix's diveMaskAt with diveMaskGlyph, its default: drawn first each
+// frame of the dive, inside the chosen glyph's cell only, with the main rain's
+// uniforms. R: the main rain's chosen glyph covers this point wholly (its
+// strokes, opened), so the sheets behind need not be drawn there. G: this point
+// is on its strokes at all, so the world behind the glyph shows there and
+// nowhere else. Worked out exactly as `rainLight` works it out, so a layer
+// skips only where it would have been multiplied by nothing.
+
+static inline bool diveMasked(float4 position, constant DiveDrawUniforms &d,
+                              texture2d<float> mask) {
+    if (d.mask < 0.5) return false;
+    float2 m = mask.read(uint2(position.xy)).rg;
+    return d.mask < 1.5 ? m.r > 0.5 : m.g < 0.5;
+}
+
 fragment float4 rainFragment(RainVaryings in [[stage_in]],
                              constant RainUniforms &u [[buffer(0)]],
                              texture2d<float> raindropState [[texture(0)]],
@@ -1322,11 +1343,13 @@ fragment float4 rainFragment(RainVaryings in [[stage_in]],
                              texture2d<float> glyphIndices [[texture(9)]],
                              texture2d<float> diveWorld [[texture(10)]],
                              texture2d<float> diveWorldTint [[texture(11)]],
+                             texture2d<float> diveMask [[texture(12)]],
                              constant DiveDrawUniforms &d [[buffer(2)]]) {
+    if (diveMasked(in.position, d, diveMask)) return float4(0.0);
     float4 effect;
     float worldLight;
     float3 worldTint;
-    return rainLight(in, u, raindropState, symbolState, effectState, glyphMSDF, glintMSDF,
+    return (1.0 - d.fadeOut) * rainLight(in, u, raindropState, symbolState, effectState, glyphMSDF, glintMSDF,
                      baseTexture, glintTexture, messageMSDF, clockMSDF, d, glyphIndices,
                      diveWorld, diveWorldTint, effect, worldLight, worldTint);
 }
@@ -1385,12 +1408,18 @@ fragment RainTintOut rainTintFragment(RainVaryings in [[stage_in]],
                                       texture2d<float> glyphIndices [[texture(9)]],
                                       texture2d<float> diveWorld [[texture(10)]],
                                       texture2d<float> diveWorldTint [[texture(11)]],
+                                      texture2d<float> diveMask [[texture(12)]],
                                       constant DiveDrawUniforms &d [[buffer(2)]]) {
+    RainTintOut out;
+    if (diveMasked(in.position, d, diveMask)) {
+        out.light = float4(0.0);
+        out.tint = float4(0.0);
+        return out;
+    }
     float4 effect;
     float worldLight;
     float3 worldTint;
-    RainTintOut out;
-    out.light = rainLight(in, u, raindropState, symbolState, effectState, glyphMSDF,
+    out.light = (1.0 - d.fadeOut) * rainLight(in, u, raindropState, symbolState, effectState, glyphMSDF,
                           glintMSDF, baseTexture, glintTexture, messageMSDF, clockMSDF,
                           d, glyphIndices, diveWorld, diveWorldTint,
                           effect, worldLight, worldTint);
@@ -1427,6 +1456,29 @@ vertex ScreenVaryings screenVertex(uint vertexID [[vertex_id]]) {
     // v = 0 at the top, matching every render target we sample.
     out.uv = float2(p.x, 1.0 - p.y);
     return out;
+}
+
+fragment float4 diveMaskFragment(ScreenVaryings in [[stage_in]],
+                                 constant RainUniforms &u [[buffer(0)]],
+                                 texture2d<float> symbolState [[texture(1)]],
+                                 texture2d<float> glyphMSDF [[texture(3)]],
+                                 texture2d<float> glintMSDF [[texture(4)]],
+                                 texture2d<float> messageMSDF [[texture(7)]],
+                                 texture2d<float> clockMSDF [[texture(8)]],
+                                 constant DiveDrawUniforms &d [[buffer(2)]]) {
+    float2 uv = getUV(in.uv, u);
+    bool polar = u.isPolar != 0;
+    float2 flat = polar ? float2(in.uv.x, in.uv.y / u.glyphHeightToWidth) : uv;
+    uv = diveWarp(d.centre + (flat - d.home - d.aim) * d.scale, u);
+    float2 cell = floor(uv * float2(u.numColumns, u.numRows));
+    if (any(cell != d.pick) || !diveInGrid(uv)) return float4(0.0);
+    float4 symbolData = symbolState.sample(stateSampler, uv);
+    float stroke = getSymbol(uv, symbolData.r, u, glyphMSDF, glintMSDF,
+                             messageMSDF, clockMSDF, symbolData.b).r;
+    float opened = d.made > 0.5 ? 1.0 : d.open;
+    float cover = stroke * opened;
+    if (d.flash > 0.0) cover = max(cover, min(1.0, stroke * d.flash));
+    return float4(cover >= 1.0 ? 1.0 : 0.0, stroke > 0.0 ? 1.0 : 0.0, 0.0, 0.0);
 }
 
 static inline float randTime(float2 uv, float t) {

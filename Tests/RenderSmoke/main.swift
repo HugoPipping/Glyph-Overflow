@@ -3014,7 +3014,7 @@ let square = (0..<(16 * 16)).map { i -> Bool in
 }
 if let shape = GlyphDepth.shape(square, size: 16),
    abs(shape.depth - 5.5 / 16) < 0.05,
-   simd_distance(shape.nearestPoint(to: SIMD2(0.5, 0.5)), SIMD2(0.5, 0.5)) < 0.1,
+   simd_distance(shape.nearestPoint(to: SIMD2(0.5, 0.5)).at, SIMD2(0.5, 0.5)) < 0.1,
    GlyphDepth.shape([Bool](repeating: false, count: 256), size: 16) == nil {
     print(String(format: "✓ %-34@ depth %.3f", "a glyph's deepest point is found" as NSString,
                  shape.depth))

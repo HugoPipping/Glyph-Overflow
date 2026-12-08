@@ -12,28 +12,70 @@ import simd
 ///
 /// Points are in the glyph's cell, 0–1 across and **down**, as the state
 /// textures and the rain's `uv` count (row 0 at the top).
+///
+/// Which points may be gone through (Hugo, 8 Dec 2026, from a map of every
+/// glyph): each separate piece of a glyph (strokes not touching the rest) is
+/// judged on its own, its points at least `GlyphDepth.deep` times as deep as
+/// that piece's deepest, if the piece is at least `GlyphDepth.piece` times as
+/// thick as the glyph's thickest. So a floating bar's middle counts, while the
+/// thinner parts of strokes joined to thicker ones don't.
 struct GlyphShape {
+    /// A place the dive may go through: where, how deep (in cells), and which
+    /// allowed area of the glyph it is in.
+    struct Spot: Equatable {
+        var at: SIMD2<Double>
+        var depth: Double
+        var area: Int
+    }
+
     /// How far the deepest point is from the nearest edge, in cells.
     let depth: Double
-    /// The places at least `GlyphDepth.deep` times as deep as the deepest.
-    let points: [SIMD2<Double>]
+    let points: [Spot]
+    /// The strokes themselves, `size` × `size` samples, row by row from the
+    /// top: for how much of the screen the glyph covers, grown over it.
+    let inside: [Bool]
+    let size: Int
 
-    /// The point nearest a point of the cell.
-    func nearestPoint(to p: SIMD2<Double>) -> SIMD2<Double> {
+    /// The allowed point nearest a point of the cell.
+    func nearestPoint(to p: SIMD2<Double>) -> Spot {
+        Self.nearest(points, to: p)
+    }
+
+    private static func nearest(_ points: [Spot], to p: SIMD2<Double>) -> Spot {
         var best = points[0]
         var bestD = Double.infinity
         for q in points {
-            let d = simd_distance(q, p)
+            let d = simd_distance(q.at, p)
             if d < bestD { bestD = d; best = q }
         }
         return best
     }
+
+    /// Where a glyph is first gone through when nothing says where: the
+    /// allowed point nearest its upper middle (across at `x`: the middle for
+    /// the auto-dive, where a click fell for a click, so the click chooses a
+    /// side), then the middle of the deepest of its area within `near` of that,
+    /// so a short bar is gone through at its middle, not its end.
+    func firstPoint(x: Double = 0.5) -> Spot {
+        let q = nearestPoint(to: SIMD2(x, 1 - GlyphDepth.up))
+        let near = points.filter { $0.area == q.area && simd_distance($0.at, q.at) <= GlyphDepth.near }
+        let most = near.map(\.depth).max() ?? q.depth
+        let top = near.filter { $0.depth >= GlyphDepth.top * most }
+        guard !top.isEmpty else { return q }
+        let middle = top.reduce(SIMD2<Double>(0, 0)) { $0 + $1.at } / Double(top.count)
+        return Self.nearest(top, to: middle)
+    }
 }
 
 enum GlyphDepth {
-    static let deep = 0.85
-    /// No more points than this kept a glyph, evenly taken from them all.
-    static let keep = 48
+    static let deep = 0.7
+    static let piece = 0.5
+    /// Where a glyph is gone through when nothing says where: up its cell
+    /// (from the bottom, as the web counts), how near the deepest of that area
+    /// are looked for, and how near the deepest they count as.
+    static let up = 0.7
+    static let near = 0.2
+    static let top = 0.97
     /// Samples a side of a glyph's cell.
     static let tile = 32
 
@@ -103,22 +145,62 @@ enum GlyphDepth {
         return out
     }
 
+    /// The pieces (or areas) a mask falls into, touching corners joined: a
+    /// label for each sample, 0 outside.
+    static func pieces(_ mask: [Bool], size: Int) -> (label: [Int], count: Int) {
+        var label = [Int](repeating: 0, count: size * size)
+        var count = 0
+        var stack: [Int] = []
+        for i in 0..<mask.count where mask[i] && label[i] == 0 {
+            count += 1
+            label[i] = count
+            stack.append(i)
+            while let j = stack.popLast() {
+                let x = j % size, y = j / size
+                for dy in -1...1 {
+                    for dx in -1...1 {
+                        let xx = x + dx, yy = y + dy
+                        guard xx >= 0, yy >= 0, xx < size, yy < size else { continue }
+                        let k = yy * size + xx
+                        if mask[k] && label[k] == 0 {
+                            label[k] = count
+                            stack.append(k)
+                        }
+                    }
+                }
+            }
+        }
+        return (label, count)
+    }
+
     /// One tile's entry, from its strokes; nil for one with none (a space).
     static func shape(_ inside: [Bool], size: Int) -> GlyphShape? {
         let deepest = depths(inside, size: size)
         let most = deepest.max() ?? 0
         guard most > 0 else { return nil }
-        var found: [SIMD2<Double>] = []
-        for (i, value) in deepest.enumerated() where value >= deep * most {
-            found.append(SIMD2((Double(i % size) + 0.5) / Double(size),
-                               (Double(i / size) + 0.5) / Double(size)))
+        let parts = pieces(inside, size: size)
+        var pieceMost = [Double](repeating: 0, count: parts.count + 1)
+        for (i, v) in deepest.enumerated() {
+            pieceMost[parts.label[i]] = max(pieceMost[parts.label[i]], v)
         }
-        let points = found.count <= keep
-            ? found
-            : (0..<keep).map { found[$0 * found.count / keep] }
-        // (A sample's centre is half a sample in from where its strokes' edge
-        // is reckoned to be.)
-        return GlyphShape(depth: max(0.5, most - 0.5) / Double(size), points: points)
+        var allowed = [Bool](repeating: false, count: deepest.count)
+        for i in 0..<deepest.count {
+            let piece = pieceMost[parts.label[i]]
+            allowed[i] = inside[i] && piece >= Self.piece * most && deepest[i] >= deep * piece
+        }
+        let areas = pieces(allowed, size: size)
+        var points: [GlyphShape.Spot] = []
+        for i in 0..<deepest.count where allowed[i] {
+            // (A sample's centre is half a sample in from where its strokes'
+            // edge is reckoned to be.)
+            points.append(GlyphShape.Spot(
+                at: SIMD2((Double(i % size) + 0.5) / Double(size),
+                          (Double(i / size) + 0.5) / Double(size)),
+                depth: max(0.5, deepest[i] - 0.5) / Double(size),
+                area: areas.label[i]))
+        }
+        return GlyphShape(depth: max(0.5, most - 0.5) / Double(size), points: points,
+                          inside: inside, size: size)
     }
 
     /// Every glyph's entry, read off the atlas as `getSymbol` reads it: the
