@@ -25,6 +25,7 @@ final class DiveWindow: NSObject, NSWindowDelegate {
     private var sheet1Check: NSButton!
     private var sheet2Check: NSButton!
     private var nearCheck: NSButton!
+    private var maskCheck: NSButton!
 
     /// Every slider, by its key.
     private var sliders: [String: ValueSlider] = [:]
@@ -43,7 +44,7 @@ final class DiveWindow: NSObject, NSWindowDelegate {
     }
 
     static let width: CGFloat = 1080
-    static let height: CGFloat = 840
+    static let height: CGFloat = 1000
 
     override init() {
         window = EditableSheetWindow(
@@ -89,6 +90,12 @@ final class DiveWindow: NSObject, NSWindowDelegate {
         "diveSheetParallax": { $0.diveSheetParallax },
         "diveSheetOpenAt": { $0.diveSheetOpenAt }, "diveSheetColumns": { $0.diveSheetColumns },
         "layer0Columns": { $0.layer0Columns }, "layer0Own": { $0.layer0Own },
+        "diveSheetsStop": { $0.diveSheetsStop },
+        "sheetResolution": { $0.sheetResolution },
+        "sheetResolutionMiddle": { $0.sheetResolutionMiddle ?? $0.sheetResolution },
+        "sheetResolutionBack": { $0.sheetResolutionBack ?? $0.sheetResolution },
+        "diveWorldResolution": { $0.diveWorldResolution },
+        "diveWorldSheetResolution": { $0.diveWorldSheetResolution },
     ]
 
     private func build() {
@@ -171,6 +178,27 @@ final class DiveWindow: NSObject, NSWindowDelegate {
         slider(form, "Glide (s)", "diveWheelGlide", 0.02, 1, "How long a step takes to "
                + "glide in.")
 
+        form.gap()
+        form.heading("What it costs")
+        maskCheck = form.check("One-glyph mask", "diveGlyphMaskCheck", width: 260)
+        maskCheck.toolTip = "The world inside the chosen glyph is drawn only where its "
+            + "strokes are, where it can be seen. The same picture, for less."
+        slider(form, "Stop in a dive (%)", "diveSheetsStop", 0, 20, decimals: 1, "Mid-dive, "
+               + "the sheets behind fade out and stop being drawn once less than this share "
+               + "of the screen can still show them. 0 draws them till through.")
+        slider(form, "Sheets' resolution", "sheetResolution", 0.1, 1, "The sheets behind "
+               + "drawn at this share of the picture's resolution: softer, and cheaper.")
+        slider(form, "Middle sheet's", "sheetResolutionMiddle", 0.1, 1, "The middle "
+               + "sheet's own share.")
+        slider(form, "Back sheet's", "sheetResolutionBack", 0.1, 1, "The back sheet's own "
+               + "share.")
+        slider(form, "World's resolution", "diveWorldResolution", 0.1, 1, "The world inside "
+               + "the dive's glyph drawn at this share, eased to full as the glyph fills the "
+               + "screen.")
+        slider(form, "World's sheets'", "diveWorldSheetResolution", 0.1, 1, "The world's "
+               + "own sheets at this share of what they'd otherwise be (taken on the web; "
+               + "here they're drawn with the world).")
+
         // --- what is seen on the way ---
         frontCheck = right.heading("The front rain", check: "on", "diveFrontCheck")
         frontCheck.toolTip = "The rain the chosen glyph is made of, glued to it as the camera "
@@ -247,6 +275,7 @@ final class DiveWindow: NSObject, NSWindowDelegate {
         sheet1Check.state = config.diveSheetRain1 ? .on : .off
         sheet2Check.state = config.diveSheetRain2 ? .on : .off
         nearCheck.state = config.layer0Rain ? .on : .off
+        maskCheck.state = config.diveGlyphMask ? .on : .off
         for (key, slider) in sliders {
             if let read = DiveWindow.values[key] { slider.value = read(config) }
         }
@@ -271,9 +300,13 @@ final class DiveWindow: NSObject, NSWindowDelegate {
             "diveSheetColumns": sheets && (config.diveSheetRain1 || config.diveSheetRain2),
             "layer0Columns": config.frontLayer && config.layer0Rain,
             "layer0Own": config.frontLayer && config.layer0Rain,
+            "diveSheetsStop": sheets,
+            "sheetResolution": config.layer1On || config.layer2On,
+            "sheetResolutionMiddle": config.layer1On, "sheetResolutionBack": config.layer2On,
+            "diveWorldSheetResolution": false,
         ]
         for (key, slider) in sliders { slider.isInUse = inUse[key] ?? on }
-        form.inUse([autoCheck, freezeCheck, wheelCheck], on)
+        form.inUse([autoCheck, freezeCheck, wheelCheck, maskCheck], on)
         form.inUse([sheet1Check, sheet2Check], sheets)
     }
 
@@ -298,6 +331,7 @@ final class DiveWindow: NSObject, NSWindowDelegate {
         case sheet1Check: flag("diveSheetRain1", sheet1Check, default: true)
         case sheet2Check: flag("diveSheetRain2", sheet2Check, default: true)
         case nearCheck: flag("layer0Rain", nearCheck, default: true)
+        case maskCheck: flag("diveGlyphMask", maskCheck, default: true)
         default: break
         }
         reload()

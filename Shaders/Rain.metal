@@ -881,7 +881,8 @@ struct DiveDrawUniforms {
     float winTime;
     float wash;         // the chosen glyph's light, washed over everything
     float2 chosenTint;  // the chosen glyph's colour: tint table entry, how much
-    float2 maskUnused;
+    float worldScale;   // the world drawn at this share, in its texture's corner
+    float maskUnused;
     float mask;         // the one-glyph mask: 1 skip where the chosen glyph covers, 2 outside its strokes
     float fadeOut;      // the sheets behind, faded out late in a dive (Stop in a dive)
     float2 maskPad;
@@ -1233,7 +1234,7 @@ static inline float4 rainLight(RainVaryings in,
                 float window = mix(max(smoothstep(0.0, 0.35, lit), d.floorLight), 1.0, d.bright);
                 float3 inside;
                 if (chosen) {
-                    float2 at = in.position.xy / max(d.worldSize, float2(1.0));
+                    float2 at = in.position.xy * d.worldScale / max(d.worldSize, float2(1.0));
                     float3 world = diveWorld.sample(linearSampler, at).rgb;
                     inside = world;
                     float worldShare = 1.0;
@@ -1325,7 +1326,9 @@ static inline float4 rainLight(RainVaryings in,
 static inline bool diveMasked(float4 position, constant DiveDrawUniforms &d,
                               texture2d<float> mask) {
     if (d.mask < 0.5) return false;
-    float2 m = mask.read(uint2(position.xy)).rg;
+    // (The world, drawn small, reads the mask at its own scale.)
+    float2 at = d.mask > 1.5 ? position.xy / max(d.worldScale, 0.01) : position.xy;
+    float2 m = mask.read(uint2(min(at, float2(mask.get_width() - 1, mask.get_height() - 1)))).rg;
     return d.mask < 1.5 ? m.r > 0.5 : m.g < 0.5;
 }
 

@@ -164,7 +164,10 @@ struct DiveDrawUniformsSwift {
     var wash: Float = 0
     /// The chosen glyph's colour: its tint table entry and how much.
     var chosenTint = SIMD2<Float>(0, 0)
-    var maskUnused = SIMD2<Float>(0, 0)
+    /// The world behind the glyph drawn at this share of the picture's size
+    /// (deep-matrix's diveWorldResolution, eased), in the corner of its texture.
+    var worldScale: Float = 1
+    var maskUnused: Float = 0
     /// The one-glyph mask: 1 skips where the chosen glyph covers wholly (the
     /// sheets behind), 2 outside its strokes (the world behind it).
     var mask: Float = 0
@@ -2404,6 +2407,7 @@ final class RainRenderer {
         let frontOver = config.diveWorks && config.diveFront ? diveFrame.front : 0
         let worldW = rainWidth, worldH = rainHeight
         hideOuterSheets(diving: diving, through: through, time: time)
+        worldScale = Float(diveWorldScale())
         outerFade = Self.smoothstep(outerShown)
         // The one-glyph mask, drawn first, inside the chosen glyph's cell.
         masked = diving && !through
@@ -2436,7 +2440,25 @@ final class RainRenderer {
             }
             if box.map({ $0.width > 0 && $0.height > 0 }) ?? true,
                let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: pass) {
-                if let box { encoder.setScissorRect(box) }
+                // At a resolution of its own, drawn small into the corner.
+                let ws = Double(worldScale)
+                if ws < 1 {
+                    encoder.setViewport(MTLViewport(originX: 0, originY: 0,
+                                                    width: Double(worldW) * ws,
+                                                    height: Double(worldH) * ws,
+                                                    znear: 0, zfar: 1))
+                }
+                if var box {
+                    if ws < 1 {
+                        let x1 = min(worldW, Int(ceil(Double(box.x + box.width) * ws)))
+                        let y1 = min(worldH, Int(ceil(Double(box.y + box.height) * ws)))
+                        box.x = Int(floor(Double(box.x) * ws))
+                        box.y = Int(floor(Double(box.y) * ws))
+                        box.width = max(1, x1 - box.x)
+                        box.height = max(1, y1 - box.y)
+                    }
+                    encoder.setScissorRect(box)
+                }
                 let tinted = diveWorldTint != nil
                 for layer in world {
                     let covers = layer.opacity > 0
@@ -2471,16 +2493,25 @@ final class RainRenderer {
         for layer in drawn {
             // (The sheets behind, once they can no longer be seen: Stop in a dive.)
             if diving, !through, isOuterSheet(layer), outerShown <= 0 { continue }
-            if layer.blur <= 0 {
+            if layer.blur <= 0, sheetScale(layer) < 1 {
+                // A sheet at a resolution of its own: drawn small, stretched up.
+                if !cleared { _ = openSharp() }
+                sharp?.endEncoding()
+                sharp = nil
+                encodeScaledSheet(layer, scale: sheetScale(layer), into: output, tint: tint,
+                                  commandBuffer: commandBuffer) { draw($0, into: $1) }
+            } else if layer.blur <= 0 {
                 guard let encoder = openSharp() else { continue }
                 // Mid-dive the main rain's open glyphs cover what is behind.
                 let covers = layer.opacity > 0 || (diving && layer.isMain)
                 encoder.setRenderPipelineState(tint != nil
                     ? (covers ? rainTintCoverPipeline! : rainTintPipeline!)
                     : (covers ? rainCoverPipeline : rainPipeline))
+                // (The sheets behind are not masked where the chosen glyph
+                // covers them, as on the web: here that changed the picture a
+                // little, for under 1% more; the world's mask is the saving.)
                 draw(layer, into: encoder,
-                     slice: nearBlurActive && layer.isMain ? sharpBand : nil,
-                     mask: isOuterSheet(layer) ? 1 : 0)
+                     slice: nearBlurActive && layer.isMain ? sharpBand : nil)
             } else {
                 // Cleared first, if nothing has been, so it lands on black.
                 if !cleared { _ = openSharp() }
@@ -2698,6 +2729,76 @@ final class RainRenderer {
         return commandBuffer
     }
 
+    // MARK: - Each layer's resolution
+
+    /// The share of the picture's resolution a faux 3D sheet behind is drawn
+    /// at (deep-matrix's sheetResolutionMiddle / sheetResolutionBack, falling
+    /// back to sheetResolution).
+    private func sheetScale(_ layer: RainLayer) -> Double {
+        guard layer.sheet == 1 || layer.sheet == 2 else { return 1 }
+        let own = layer.sheet == 1 ? config.sheetResolutionMiddle : config.sheetResolutionBack
+        let s = own ?? config.sheetResolution
+        return s.isFinite ? max(0.1, min(1, s)) : 1
+    }
+
+    /// The world inside the dive's glyph, at diveWorldResolution while it is
+    /// small on screen, eased to full as its glyph fills the screen.
+    private var worldScale: Float = 1
+    private func diveWorldScale() -> Double {
+        let r = config.diveWorldResolution
+        guard r.isFinite, r < 1 else { return 1 }
+        let fill = Self.smoothstep(1 - diveFrame.sheetsShow)
+        return max(0.1, r) + (1 - max(0.1, r)) * fill
+    }
+
+    private var scaledSheetTargets: [Int: (light: MTLTexture, tint: MTLTexture?)] = [:]
+
+    /// Draws a sheet into a target of its own at `scale` of the picture's
+    /// size, then lays it over the rain, stretched up by the sampler: its
+    /// glyphs cover what is behind by their own cover, as when drawn sharp.
+    private func encodeScaledSheet(_ layer: RainLayer, scale: Double, into output: MTLTexture,
+                                   tint: MTLTexture?, commandBuffer: MTLCommandBuffer,
+                                   draw: (RainLayer, MTLRenderCommandEncoder) -> Void) {
+        let w = max(1, Int((Double(output.width) * scale).rounded()))
+        let h = max(1, Int((Double(output.height) * scale).rounded()))
+        let key = layer.sheet ?? 0
+        if scaledSheetTargets[key].map({ $0.light.width != w || $0.light.height != h
+                                         || ($0.tint != nil) != (tint != nil) }) ?? true {
+            guard let light = makeRenderTarget(width: w, height: h, format: Self.outputFormat)
+            else { return }
+            scaledSheetTargets[key] = (light, tint != nil
+                ? makeRenderTarget(width: w, height: h, format: Self.outputFormat) : nil)
+        }
+        guard let targets = scaledSheetTargets[key] else { return }
+        let covers = layer.opacity > 0
+        let pass = MTLRenderPassDescriptor()
+        pass.colorAttachments[0].texture = targets.light
+        pass.colorAttachments[0].loadAction = .clear
+        pass.colorAttachments[0].storeAction = .store
+        pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
+        let tinted = tint != nil && targets.tint != nil
+        if tinted {
+            pass.colorAttachments[1].texture = targets.tint
+            pass.colorAttachments[1].loadAction = .clear
+            pass.colorAttachments[1].storeAction = .store
+            pass.colorAttachments[1].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
+        }
+        if let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: pass) {
+            encoder.setRenderPipelineState(tinted
+                ? (covers ? rainTintCoverPipeline! : rainTintPipeline!)
+                : (covers ? rainCoverPipeline : rainPipeline))
+            draw(layer, encoder)
+            encoder.endEncoding()
+        }
+        let composite = covers ? sheetCompositeCoverPipeline : sheetCompositePipeline
+        screenPass(composite, target: output, textures: [targets.light], load: .load,
+                   uniforms: nil, uniformsLength: 0, commandBuffer: commandBuffer)
+        if tinted, let tint, let small = targets.tint {
+            screenPass(composite, target: tint, textures: [small], load: .load,
+                       uniforms: nil, uniformsLength: 0, commandBuffer: commandBuffer)
+        }
+    }
+
     // MARK: - The dive's cost: the one-glyph mask, and Stop in a dive
 
     private static func smoothstep(_ x: Double) -> Double {
@@ -2733,9 +2834,10 @@ final class RainRenderer {
     }
 
     /// The one-glyph mask (deep-matrix's diveMaskAt with diveMaskGlyph): only
-    /// the chosen glyph is looked at, once, inside its own cell's box. The
-    /// sheets behind then skip what its strokes cover wholly, and the world
-    /// behind it what's outside them. False when there's none this frame.
+    /// the chosen glyph is looked at, once, inside its own cell's box, and the
+    /// world behind it skips what's outside its strokes, where it is never
+    /// seen. Measured at 4K mid-dive: about 7% off a frame, the picture the
+    /// same to the bit. False when there's none this frame.
     private func encodeDiveMask(width: Int, height: Int, target: MTLTexture, front: Int,
                                 commandBuffer: MTLCommandBuffer) -> Bool {
         guard let pipeline = diveMaskPipeline, diveFrame.open > 0 || config.madeOfRain,
@@ -3749,6 +3851,7 @@ extension RainRenderer {
         let diving = config.diveWorks
         d.home = SIMD2(0.5, Float(0.5 / ghw))
         d.worldSize = SIMD2(Float(max(1, outputWidth)), Float(max(1, outputHeight)))
+        d.worldScale = worldScale
         d.floorLight = Float(config.diveFloor)
         d.workedTime = diveClock * Float(config.animationSpeed)
         d.normalPx = Float(diving ? f.normalPx : big / n)

@@ -335,6 +335,16 @@ struct MatrixConfig {
     var diveGlyphMask = true
     /// Stop in a dive, in % of the screen (deep-matrix's diveSheetsStop).
     var diveSheetsStop: Double = 3
+    /// Each layer's resolution (deep-matrix's, 8 Dec): the sheets behind at
+    /// this share of the picture's (each its own, or nil for the shared one),
+    /// and the world inside the dive's glyph, eased to full as it fills the
+    /// screen.
+    var sheetResolution: Double = 1
+    var sheetResolutionMiddle: Double?
+    var sheetResolutionBack: Double?
+    var diveWorldResolution: Double = 1
+    /// The world's own sheets at this share of what they'd otherwise be.
+    var diveWorldSheetResolution: Double = 1
     /// The faux 3D sheets' glyphs open onto rain as they grow in the dive.
     var diveSheetRain1 = true
     var diveSheetRain2 = true

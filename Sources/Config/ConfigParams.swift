@@ -259,7 +259,14 @@ enum ConfigParams {
         t["diveWheelSmooth"] = flag("diveWheelSmooth") { c, v in c.diveWheelSmooth = v }
         t["diveWheelGlide"] = number("diveWheelGlide") { c, v in c.diveWheelGlide = v }
         t["diveGlyphMask"] = flag("diveGlyphMask") { c, v in c.diveGlyphMask = v }
-        t["diveSheetsStop"] = number("diveSheetsStop") { c, v in c.diveSheetsStop = v }
+        t["diveSheetsStop"] = number("diveSheetsStop", lo: 0) { c, v in c.diveSheetsStop = v }
+        t["sheetResolution"] = number("sheetResolution", lo: 0.1, hi: 1) { c, v in c.sheetResolution = v }
+        t["sheetResolutionMiddle"] = number("sheetResolutionMiddle", lo: 0.1, hi: 1) { c, v in c.sheetResolutionMiddle = v }
+        t["sheetResolutionBack"] = number("sheetResolutionBack", lo: 0.1, hi: 1) { c, v in c.sheetResolutionBack = v }
+        t["diveWorldResolution"] = number("diveWorldResolution", lo: 0.1, hi: 1) { c, v in c.diveWorldResolution = v }
+        t["diveWorldSheetResolution"] = number("diveWorldSheetResolution", lo: 0.1, hi: 1) { c, v in
+            c.diveWorldSheetResolution = v
+        }
         t["diveSheetRain1"] = flag("diveSheetRain1") { c, v in c.diveSheetRain1 = v }
         t["diveSheetRain2"] = flag("diveSheetRain2") { c, v in c.diveSheetRain2 = v }
         // A cell of nothing never opens, and a glyph needs at least one column.
@@ -778,7 +785,8 @@ enum ConfigParams {
         "diveSheetParallax", "diveFreeze", "diveFreezeSize", "diveFront", "diveFrontFadeStart",
         "diveFrontFadeLength", "diveFrontLinger", "diveInnerAt", "diveColourFrom", "diveColourTo",
         "diveGlowFade", "diveAutoSlow", "diveAutoSlowFrom", "diveAutoSlowTo", "diveWheelSmooth",
-        "diveWheelGlide", "diveGlyphMask", "diveSheetsStop", "diveSheetRain1", "diveSheetRain2", "diveSheetOpenAt", "diveSheetColumns",
+        "diveWheelGlide", "diveGlyphMask", "diveSheetsStop", "sheetResolution", "sheetResolutionMiddle",
+        "sheetResolutionBack", "diveWorldResolution", "diveWorldSheetResolution", "diveSheetRain1", "diveSheetRain2", "diveSheetOpenAt", "diveSheetColumns",
         "madeOfRain", "madeColumns", "madeOwn", "madeSpeed", "madeBright",
         "layer0Rain", "layer0Columns", "layer0Own", "crtRasterDive", "crtScanlineDiveStrength",
         "introWritesMessage",

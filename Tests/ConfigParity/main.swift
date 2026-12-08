@@ -474,7 +474,7 @@ print("")
 print("— deep-matrix's own settings, against its config.js —")
 
 /// The settings compared, and where each lives in the Swift config.
-let deepMatrixFields: [(String, (MatrixConfig) -> Double)] = [
+let deepMatrixFields: [(String, (MatrixConfig) -> Double?)] = [
     ("mainTint", { $0.mainTint }), ("mainTintHue", { $0.mainTintHue }),
     ("layer0Tint", { $0.layer0Tint }), ("layer0TintHue", { $0.layer0TintHue }),
     ("layer1Tint", { $0.layer1Tint }), ("layer1TintHue", { $0.layer1TintHue }),
@@ -523,6 +523,12 @@ let deepMatrixFields: [(String, (MatrixConfig) -> Double)] = [
     ("diveAutoSlowFrom", { $0.diveAutoSlowFrom }), ("diveAutoSlowTo", { $0.diveAutoSlowTo }),
     ("diveWheelSmooth", { $0.diveWheelSmooth ? 1 : 0 }),
     ("diveWheelGlide", { $0.diveWheelGlide }),
+    ("diveGlyphMask", { $0.diveGlyphMask ? 1 : 0 }), ("diveSheetsStop", { $0.diveSheetsStop }),
+    ("sheetResolution", { $0.sheetResolution }),
+    ("sheetResolutionMiddle", { $0.sheetResolutionMiddle }),
+    ("sheetResolutionBack", { $0.sheetResolutionBack }),
+    ("diveWorldResolution", { $0.diveWorldResolution }),
+    ("diveWorldSheetResolution", { $0.diveWorldSheetResolution }),
     ("diveSheetRain1", { $0.diveSheetRain1 ? 1 : 0 }),
     ("diveSheetRain2", { $0.diveSheetRain2 ? 1 : 0 }),
     ("diveSheetOpenAt", { $0.diveSheetOpenAt }), ("diveSheetColumns", { $0.diveSheetColumns }),
@@ -567,6 +573,10 @@ let deepMatrixCases: [(String, String)] = [
     ("a dive's front rain", "dive=true&diveFront=false&diveFrontFadeStart=1"
         + "&diveFrontFadeLength=2&diveFrontLinger=0.5&diveInnerAt=0.3&diveColourFrom=0.2"
         + "&diveColourTo=0.8&diveGlowFade=0.3"),
+    ("a dive's cost", "dive=true&diveGlyphMask=false&diveSheetsStop=7&sheetResolution=0.5"
+        + "&sheetResolutionBack=0.25&diveWorldResolution=0.4&diveWorldSheetResolution=0.6"),
+    ("resolutions out of range", "sheetResolution=0&sheetResolutionMiddle=5"
+        + "&diveWorldResolution=-1&diveSheetsStop=-3"),
     ("an auto-dive that slows", "dive=true&diveAuto=true&diveAutoSlow=0.8"
         + "&diveAutoSlowFrom=0.5&diveAutoSlowTo=1.5"),
     ("sheets in a dive", "dive=true&layer1=true&layer2=true&diveSheetRain1=false"
